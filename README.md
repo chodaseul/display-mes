@@ -172,6 +172,7 @@ ollama pull nomic-embed-text
 | `db/012_urgency.sql` | 고장 코멘트 긴급도 저장 (LSTM 감성분석 결과) |
 | `db/013_backship_scope.sql` | 백쉽 조회: 기준(원장 · 열처리기 · 포장 · 지그) · 기간별 의심 범위, 그 조건으로 클레임 접수 |
 | `db/014_defect_features.sql` | 불량 예측 학습용 데이터: 셀별 열처리 호기 · 순차 · 그때의 지그 사용 횟수 · 좌석 → 불량 여부 |
+| `db/015_daily_simulation.sql` | 매일 돌아가는 가상 공장: 하루치 생산(LOT 9개)·수주·알람·고장 접수·클레임 생성, 매일 00:05 자동 마감(pg_cron), 불량 집계를 검사 이력 기준으로 변경 |
 | `db/demo_scenario.sql` | 시연용 한 줄씩 실행 시나리오 |
 
 주요 함수
@@ -189,7 +190,7 @@ ollama pull nomic-embed-text
 ### 1. 데이터베이스 (Supabase)
 SQL Editor에서 순서대로 실행합니다. 모두 다시 실행해도 안전합니다.
 ```
-001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012 → 013 → 014
+001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012 → 013 → 014 → 015 → select fn_sim_catchup();
 ```
 
 ### 2. 현장 작업 화면 (내 PC)

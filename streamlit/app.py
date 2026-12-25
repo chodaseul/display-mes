@@ -5,7 +5,8 @@
 """
 import html
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -170,16 +171,14 @@ def workers():
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def last_data_day() -> date:
-    """가상 데이터의 마지막 열처리일. 데이터가 없으면 오늘."""
-    d = query("select max(run_date) d from heat_run")
-    v = d.d.iloc[0] if len(d) else None
-    return pd.to_datetime(v).date() if v is not None and not pd.isna(v) else date.today()
+def today_kst() -> date:
+    """배포 서버(Streamlit Cloud)는 UTC라서 한국 날짜를 따로 계산한다."""
+    return datetime.now(ZoneInfo("Asia/Seoul")).date()
 
 
 def date_range(key):
-    # 기본 기간 = 데이터가 있는 마지막 날 기준 최근 2주 (오래된 가상 데이터라도 첫 화면이 0으로 비지 않게)
-    end = min(last_data_day(), date.today())
+    # 기본 기간 = 오늘 포함 최근 2주 (가상 공장이 매일 00:05에 하루치를 마감한다)
+    end = today_kst()
     c1, c2 = st.columns(2)
     d_from = c1.date_input("시작일", value=end - timedelta(days=13), key=f"{key}_from")
     d_to = c2.date_input("종료일", value=end, key=f"{key}_to")
@@ -270,7 +269,7 @@ def page_order():
         c1, c2, c3 = st.columns(3)
         model = c1.selectbox("모델", models.model_id, format_func=lambda m: f"{m} | {mi.loc[m, 'customer']}")
         qty = c2.number_input("수량 (셀)", min_value=100, step=100, value=1900)
-        due = c3.date_input("납기", value=date.today() + timedelta(days=7), min_value=date.today())
+        due = c3.date_input("납기", value=today_kst() + timedelta(days=7), min_value=today_kst())
         if st.form_submit_button("수주 등록", type="primary"):
             run("select fn_order_create(%s, %s, %s)", (model, int(qty), due), "수주 {result} 등록 · 원장 입고에서 LOT을 만드세요")
     st.divider()
@@ -711,7 +710,7 @@ def page_claim():
             c1, c2, c3 = st.columns([2, 1, 1])
             basis = c1.radio("기준", list(BASIS), horizontal=True, key="bs_basis")
             ref = a[BASIS[basis][0]]
-            ref = pd.to_datetime(ref).date() if pd.notna(ref) else date.today()
+            ref = pd.to_datetime(ref).date() if pd.notna(ref) else today_kst()
             d_from = c2.date_input("시작일", value=ref - timedelta(days=1), key=f"bs_from_{basis}")
             d_to = c3.date_input("종료일", value=ref + timedelta(days=1), key=f"bs_to_{basis}")
             st.caption(f"**{basis}** 기준: {BASIS[basis][1]} · 기간을 넓히면 범위가 커집니다")

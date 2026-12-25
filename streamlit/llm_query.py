@@ -28,7 +28,7 @@ VIEWS = {
     "v_defect_features": "셀 한 개씩: furnace 열처리기, seq 순차, model_id 모델, jig_use 그때 지그 사용횟수, run_date 열처리일, "
                          "status 상태, defect 불량또는파손(1/0), broken 파손(1/0), visual_defect 외관불량(1/0)",
     "v_daily_output": "일별 실적(열처리일 기준): day 날짜, lots LOT수, input_cells 투입셀, shipped 출하셀, "
-                      "defects 불량, breaks 파손, scrapped 폐기, yield_pct 수율%",
+                      "defects 외관불량, breaks 파손, scrapped 폐기, yield_pct 수율%, b_grade B급으로 살려 출하",
     "v_defect_disposition": "불량 코드별 처리: defect_code 코드, name 불량명, disposition 처리(B급 재작업/폐기), "
                             "rework_route 재작업 경로, found 발견 건수, scrapped_cells 폐기된 셀",
     "v_stop_loss": "설비 정지 한 건씩: equipment_id 설비, stop_at 정지시각, run_at 재가동시각, shift 주간/야간, "
@@ -71,8 +71,8 @@ def embed(texts: list[str]) -> np.ndarray:
 SQL_SYSTEM = """너는 제조 MES 데이터베이스(PostgreSQL)의 조회 담당이다.
 사용자 질문에 답하는 SELECT 문 하나만 만든다. 설명 없이 SQL만 출력한다.
 규칙: 아래 표만 쓴다. SELECT만 쓴다. 결과는 최대 50행(limit 50). 한국어 별칭을 붙여도 된다.
-날짜: 데이터는 과거 기간만 있다. '오늘·어제·이번 주·최근' 같은 말은 now()가 아니라
-(select max(day) from v_daily_output) 를 '오늘'로 보고 계산한다.
+날짜: 한국 시간 기준. 오늘 = current_date, 어제 = current_date - 1, 이번 주 = date_trunc('week', current_date).
+오늘 데이터는 아직 진행 중이라 '실적·수율'을 물으면 어제까지(마감된 날)로 답한다.
 사용 가능한 표:
 """ + "\n".join(f"- {k}: {v}" for k, v in VIEWS.items())
 
