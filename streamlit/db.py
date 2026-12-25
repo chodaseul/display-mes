@@ -67,3 +67,21 @@ def call(sql: str, params=None):
     except psycopg.Error as e:
         msg = e.diag.message_primary if getattr(e, "diag", None) and e.diag.message_primary else str(e)
         raise DbError(msg) from None
+
+
+def query_readonly(sql: str) -> pd.DataFrame:
+    """AI가 만든 SQL 전용: 읽기 전용 트랜잭션 + 5초 제한 + 최대 200행"""
+    try:
+        with psycopg.connect(_url(), connect_timeout=10) as conn:
+            conn.read_only = True
+            conn.adapters.register_loader("numeric", FloatLoader)
+            with conn.cursor() as cur:
+                cur.execute("set local statement_timeout = 5000")
+                cur.execute(sql)
+                cols = [d.name for d in cur.description] if cur.description else []
+                rows = cur.fetchmany(200)
+            conn.rollback()
+            return pd.DataFrame(rows, columns=cols)
+    except psycopg.Error as e:
+        msg = e.diag.message_primary if getattr(e, "diag", None) and e.diag.message_primary else str(e)
+        raise DbError(msg) from None

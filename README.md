@@ -96,6 +96,33 @@
 
 같은 문장의 **긴급도**는 글자 단위 LSTM 감성분석으로 0~100%를 매깁니다. "또 로봇 멈췄어요!! 빨리 와주세요"는 긴급, "로봇 멈춤 근데 급하진 않아요"는 보통입니다. 처음 보는 표현 시험 정확도는 91%이며, 구조와 학습 방법은 [ml/README.md](ml/README.md)에 정리했습니다.
 
+## AI 조회 (Ollama · 로컬 LLM)
+
+말로 물어보면 내 PC에서 돌아가는 LLM(Ollama · qwen2.5)이 답합니다. 데이터 질문은 SQL로, 사용법 질문은 문서 검색(RAG)으로 답하고, **무엇을 근거로 답했는지 함께 보여줍니다.**
+
+```
+질문 ─┬─ 📊 데이터 질문 "열처리기별 외관 불량률 비교해줘"
+      │     → LLM이 SELECT 문 작성 → 안전 검사(SELECT만 · 허용한 뷰만) → 읽기 전용 실행 → 결과 숫자로만 답
+      └─ 📘 사용법 질문 "A급 B급 판정 기준이 뭐야?"
+            → README · 매뉴얼 문단 임베딩(nomic-embed-text) → 비슷한 문단 3개 검색 → 그 문단만 근거로 답
+```
+
+| 안전장치 | 내용 |
+|---|---|
+| 허용 범위 | 미리 정한 읽기 전용 뷰 7개만 (원본 테이블 · 개인 정보 접근 불가) |
+| 실행 전 검사 | SELECT · WITH만 허용, 데이터를 바꾸는 명령 · 여러 문장 차단 |
+| 실행 | 읽기 전용 트랜잭션 · 5초 제한 · 최대 200행 |
+| 답변 | 조회 결과 · 문서 조각에 없는 숫자나 내용은 지어내지 않도록 지시, 근거를 화면에 같이 표시 |
+
+LLM이 내 PC에서 돌아가서 공장 데이터가 밖으로 나가지 않습니다. 그래서 이 화면은 배포 사이트가 아니라 **내 PC에서 Streamlit을 켰을 때만** 동작합니다.
+
+```powershell
+# 1) https://ollama.com 에서 Ollama 설치 후
+ollama pull qwen2.5:3b
+ollama pull nomic-embed-text
+# 2) run_streamlit.bat 실행 → 왼쪽 메뉴 [AI 조회 (Ollama)]
+```
+
 ## 화면
 
 ### 현장 작업 · 분석 (Streamlit)
@@ -203,6 +230,7 @@ GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.
 | 알람 | Telegram Bot API · pg_net · pg_cron |
 | 감성분석 | PyTorch로 LSTM 학습 → numpy로 추론 (배포 서버에 PyTorch 없이) |
 | 머신러닝 | scikit-learn 결정트리 (불량 조건 찾기) |
+| 생성형 AI | Ollama (qwen2.5 · nomic-embed-text) · Text-to-SQL · RAG (임베딩 + 코사인 유사도 검색) |
 
 ## 진행 현황
 
@@ -219,3 +247,4 @@ GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.
 | 간이 ERP (수주 → 입고 → 출하 · 납기) | ✅ |
 | 고장 코멘트 긴급도 (감성분석 · LSTM) | ✅ |
 | 불량 예측 (결정트리 · scikit-learn) | ✅ |
+| AI 조회 (Ollama · Text-to-SQL · RAG) | ✅ 로컬 전용 |

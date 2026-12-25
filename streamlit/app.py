@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from db import DbError, call, query
+from db import DbError, call, query, query_readonly
 from urgency import model_info, urgency, urgency_label
 
 st.set_page_config(page_title="Display MES", page_icon="🏭", layout="wide")
@@ -978,6 +978,64 @@ def page_alarm():
 
 
 # =========================================================
+# AI 조회 (Ollama 로컬 LLM)
+# =========================================================
+def page_ai():
+    import llm_query as L
+    page_title("AI Query · Ollama", "AI 조회", "말로 물어보면 → 데이터는 SQL로 찾아서, 사용법은 문서에서 찾아서 답합니다 (로컬 LLM)")
+    ok, msg = L.ollama_ok()
+    (st.success if ok else st.warning)(f"{'🟢' if ok else '🟠'} {msg}")
+    if not ok:
+        st.markdown("""**내 PC에서 쓰는 방법**
+1. [ollama.com](https://ollama.com) 에서 Ollama 설치
+2. PowerShell에서 `ollama pull qwen2.5:3b` 와 `ollama pull nomic-embed-text`
+3. `run_streamlit.bat` 더블클릭 → 이 화면으로 오기""")
+        st.caption("배포 사이트(Streamlit Cloud)에서는 내 PC의 Ollama에 닿을 수 없어서 이 화면만 로컬 전용입니다.")
+        return
+
+    mode = st.radio("질문 종류", ["📊 데이터 질문 (SQL)", "📘 사용법 질문 (문서 RAG)"], horizontal=True)
+    examples = (["열처리기별 외관 불량률을 비교해줘", "납기 지연된 수주가 있어?", "긴급도가 높은 고장 접수 보여줘"]
+                if mode.startswith("📊") else ["A급 B급 판정 기준이 뭐야?", "백쉽 조회는 어떻게 써?", "긴급도 모델은 어떻게 만들었어?"])
+    st.caption("예시: " + " · ".join(examples))
+    q = st.text_input("질문", key="ai_q", placeholder=examples[0])
+    if not q.strip():
+        return
+
+    if mode.startswith("📊"):
+        with st.spinner("SQL 만드는 중..."):
+            sql = L.make_sql(q)
+        st.code(sql, language="sql")
+        why = L.check_sql(sql)
+        if why:
+            st.error(f"🔒 실행하지 않았습니다: {why}")
+            return
+        try:
+            df = query_readonly(sql)
+        except DbError as e:
+            st.error(f"SQL 실행 오류: {e} · 질문을 조금 바꿔보세요")
+            return
+        with st.spinner("결과 읽는 중..."):
+            st.info(L.answer_from_rows(q, sql, df))
+        show_df(df, "조회 결과가 없습니다.")
+        st.caption("근거: 위 SQL을 읽기 전용으로 실행한 결과 (데이터를 바꾸는 명령 · 허용 안 된 표는 실행 전에 막음)")
+    else:
+        idx = _doc_index()
+        with st.spinner("문서에서 찾는 중..."):
+            hits = idx.search(q, k=3)
+            st.info(L.rag_answer(q, hits))
+        with st.expander("근거로 쓴 문서 조각"):
+            for src, txt, sim in hits:
+                st.markdown(f"**{src}** · 유사도 {sim:.2f}")
+                st.text(txt[:600])
+
+
+@st.cache_resource(show_spinner="문서 임베딩 만드는 중...")
+def _doc_index():
+    import llm_query as L
+    return L.DocIndex(L.load_docs(Path(__file__).resolve().parent.parent))
+
+
+# =========================================================
 # 실행
 # =========================================================
 try:
@@ -1009,6 +1067,7 @@ nav = st.navigation({
                 st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),
                 st.Page(page_analysis, title="분석", icon="📊", url_path="analysis")],
     "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm")],
+    "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],
 })
 with st.sidebar:
     _eq = query("select count(*) filter (where status = '가동')::int run, count(*)::int total from equipment").iloc[0]

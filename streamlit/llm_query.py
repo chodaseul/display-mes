@@ -1,0 +1,146 @@
+"""AI 조회 (Ollama 로컬 LLM)
+
+① 데이터 질문: 질문 → LLM이 SELECT 문 작성 → 읽기 전용 검사 → 실행 → LLM이 숫자를 근거로 답
+② 문서 질문 (RAG): README · 매뉴얼을 문단으로 나눠 임베딩 → 질문과 비슷한 문단 검색 → 그 문단만 근거로 답
+
+Ollama는 내 PC에서 돌아가는 무료 LLM 서버 (기본 http://localhost:11434).
+  ollama pull qwen2.5:3b          (대답 모델)
+  ollama pull nomic-embed-text    (문단 임베딩 모델)
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+import requests
+
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+CHAT_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
+
+# LLM이 볼 수 있는 표 (읽기 전용 뷰만). 설명이 곧 LLM에게 주는 "스키마 설명서"
+VIEWS = {
+    "v_order_progress": "수주별 진행: order_no 수주번호, customer_id 고객사, model_id 모델, order_qty 수주수량, due_date 납기, "
+                        "lots LOT수, shipped 출하셀, wip 재공셀, remaining 잔량, progress_pct 진행률, status 상태(접수/생산 중/출하 완료/지연)",
+    "v_defect_by_furnace_seq": "열처리 회차별 외관 불량: furnace 열처리기(HT-01~03), seq 순차, cells 셀수, defects 불량수, defect_pct 불량률%",
+    "v_defect_features": "셀 한 개씩: furnace 열처리기, seq 순차, model_id 모델, jig_use 그때 지그 사용횟수, run_date 열처리일, "
+                         "status 상태, defect 불량또는파손(1/0), broken 파손(1/0), visual_defect 외관불량(1/0)",
+    "v_daily_output": "일별 실적 (열처리일 기준 투입·출하·불량·파손)",
+    "v_claim_summary": "클레임: claim_id, received_at 접수시각, qr_code, lot_id, defect_name 불량, cause_type 원인추정, status 상태, "
+                       "suspect_cells 의심셀, shipped 출하된 의심셀, in_house 사내재공",
+    "v_fault_stats": "고장 접수 통계: final_category 분류(설비/MES/네트워크/미분류), team 담당, reports 건수, accuracy_pct 자동분류 정확도",
+    "fault_report": "고장 접수 한 건씩: equipment_id 설비, comment 내용, category 분류, team 담당, urgency 긴급도(0~1), reported_at",
+}
+
+
+# ---------------------------------------------------------------- Ollama
+def ollama_ok() -> tuple[bool, str]:
+    try:
+        r = requests.get(f"{OLLAMA_URL}/api/tags", timeout=1.5)
+        names = [m["name"] for m in r.json().get("models", [])]
+        if not any(n.startswith(CHAT_MODEL.split(":")[0]) for n in names):
+            return False, f"Ollama는 켜져 있는데 {CHAT_MODEL} 모델이 없습니다 → ollama pull {CHAT_MODEL}"
+        return True, f"{CHAT_MODEL} 연결됨"
+    except Exception:
+        return False, "Ollama가 꺼져 있거나 이 컴퓨터에 없습니다 (배포 사이트에서는 쓸 수 없고, 내 PC에서 Streamlit을 켜야 합니다)"
+
+
+def chat(system: str, user: str, temperature: float = 0.0) -> str:
+    r = requests.post(f"{OLLAMA_URL}/api/chat", timeout=180, json={
+        "model": CHAT_MODEL, "stream": False, "options": {"temperature": temperature},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
+    r.raise_for_status()
+    return r.json()["message"]["content"].strip()
+
+
+def embed(texts: list[str]) -> np.ndarray:
+    r = requests.post(f"{OLLAMA_URL}/api/embed", timeout=180, json={"model": EMBED_MODEL, "input": texts})
+    r.raise_for_status()
+    v = np.array(r.json()["embeddings"], dtype=np.float32)
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+# ---------------------------------------------------------------- ① 데이터 질문 (Text-to-SQL)
+SQL_SYSTEM = """너는 제조 MES 데이터베이스(PostgreSQL)의 조회 담당이다.
+사용자 질문에 답하는 SELECT 문 하나만 만든다. 설명 없이 SQL만 출력한다.
+규칙: 아래 표만 쓴다. SELECT만 쓴다. 결과는 최대 50행(limit 50). 한국어 별칭을 붙여도 된다.
+사용 가능한 표:
+""" + "\n".join(f"- {k}: {v}" for k, v in VIEWS.items())
+
+FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|execute|vacuum|set)\b", re.I)
+
+
+def make_sql(question: str) -> str:
+    raw = chat(SQL_SYSTEM, question)
+    m = re.search(r"```(?:sql)?\s*(.*?)```", raw, re.S | re.I)
+    sql = (m.group(1) if m else raw).strip().rstrip(";")
+    return sql
+
+
+def check_sql(sql: str) -> str | None:
+    """안전 검사: 문제가 있으면 이유를, 없으면 None"""
+    s = sql.strip().lower()
+    if not (s.startswith("select") or s.startswith("with")):
+        return "SELECT 문이 아닙니다"
+    if ";" in s:
+        return "여러 문장은 실행하지 않습니다"
+    if FORBIDDEN.search(s):
+        return "데이터를 바꾸는 명령이 들어 있습니다"
+    used = set(re.findall(r"\b(?:from|join)\s+([a-z_][a-z0-9_]*)", s))
+    ctes = set(re.findall(r"(?:\bwith|,)\s*([a-z_][a-z0-9_]*)\s+as\s*\(", s))   # with x as (...) 의 x
+    bad = used - set(VIEWS) - ctes
+    if bad:
+        return f"허용하지 않은 표: {', '.join(sorted(bad))}"
+    return None
+
+
+ANSWER_SYSTEM = """너는 MES 데이터 분석 도우미다. 주어진 조회 결과의 숫자만 근거로 한국어로 3문장 이내로 답한다.
+결과에 없는 숫자는 지어내지 않는다. 결과가 비어 있으면 '조회 결과가 없습니다'라고 말한다."""
+
+
+def answer_from_rows(question: str, sql: str, df) -> str:
+    table = df.head(30).to_csv(index=False)
+    return chat(ANSWER_SYSTEM, f"질문: {question}\n실행한 SQL: {sql}\n조회 결과(CSV):\n{table}")
+
+
+# ---------------------------------------------------------------- ② 문서 질문 (RAG)
+def load_docs(root: Path) -> list[tuple[str, str]]:
+    """README · ml/README · 매뉴얼을 '## 제목' 단위 문단으로 나눈다 → [(출처, 문단)]"""
+    out = []
+    for p in [root / "README.md", root / "ml" / "README.md", root / "streamlit" / "README.md"]:
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8")
+        for part in re.split(r"\n(?=#{2,3} )", text):
+            part = part.strip()
+            if len(part) > 40:
+                title = part.splitlines()[0].lstrip("# ").strip()
+                out.append((f"{p.relative_to(root)} · {title}", part[:1800]))
+    return out
+
+
+class DocIndex:
+    """문단 임베딩을 모아두고 코사인 유사도로 찾는 작은 벡터 검색"""
+
+    def __init__(self, docs: list[tuple[str, str]]):
+        self.docs = docs
+        self.vec = embed([d[1] for d in docs]) if docs else np.zeros((0, 1))
+
+    def search(self, question: str, k: int = 3):
+        if not self.docs:
+            return []
+        q = embed([question])[0]
+        sims = self.vec @ q
+        idx = np.argsort(-sims)[:k]
+        return [(self.docs[i][0], self.docs[i][1], float(sims[i])) for i in idx]
+
+
+RAG_SYSTEM = """너는 Display MES 사용 설명 도우미다. 주어진 문서 조각만 근거로 한국어로 답한다.
+문서에 없는 내용은 '문서에 없는 내용입니다'라고 말한다. 답 끝에 참고한 문서 제목을 [ ] 안에 적는다."""
+
+
+def rag_answer(question: str, hits) -> str:
+    ctx = "\n\n".join(f"[{src}]\n{txt}" for src, txt, _ in hits)
+    return chat(RAG_SYSTEM, f"문서 조각:\n{ctx}\n\n질문: {question}")
