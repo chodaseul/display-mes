@@ -692,25 +692,59 @@ CAUSE_HELP = {
 
 
 def page_claim():
-    page_title("Backship · QMS", "클레임 · 백쉽", "반품 QR → 원인 추정 → 같이 의심할 셀 범위 → 조사 · 종결")
-    section("클레임 접수", "원인 추정에 따라 의심 범위가 자동으로 묶입니다")
-    defects = query("select defect_code, name from defect_code order by defect_code")
-    di = defects.set_index("defect_code")
-    with st.form("claim_open"):
-        c1, c2 = st.columns([3, 2])
-        qr = c1.text_input("반품 QR", placeholder="LOT 역추적 화면의 최근 발번 QR을 복사해 넣으세요")
-        d = c2.selectbox("불량 내용", defects.defect_code, format_func=lambda x: f"{x} | {di.loc[x, 'name']}")
-        cause = st.radio("원인 추정", list(CAUSE_HELP), horizontal=True,
-                         format_func=lambda x: f"{x} 이상" if x != "기타" else "기타")
-        st.caption("의심 범위: " + " · ".join(f"**{k}** = {v}" for k, v in CAUSE_HELP.items()))
-        desc = st.text_input("고객 내용 (선택)", placeholder="예: 고객 입고검사에서 모서리 크랙 발견")
-        ok = st.form_submit_button("클레임 접수", type="primary")
-    if ok:
-        if not qr.strip():
-            st.error("반품 QR을 입력하세요.")
+    page_title("Backship · QMS", "클레임 · 백쉽", "반품 QR → 기준 · 기간을 바꿔가며 의심 범위 조회 → 접수 → 조사 · 종결")
+    section("백쉽 조회", "반품 셀 하나를 찍고 기준 · 기간을 바꿔가며 같이 의심할 범위를 봅니다")
+    qr = st.text_input("반품 QR", key="bs_qr", placeholder="LOT 역추적 화면의 최근 발번 QR을 복사해 넣으세요")
+    if qr.strip():
+        an = query("select * from fn_backship_anchor(%s)", (qr.strip(),))
+        if an.empty or pd.isna(an.cell_id.iloc[0]):
+            st.warning("해당 QR을 찾을 수 없습니다.")
         else:
-            run("select fn_claim_open(%s, %s, %s, %s)", (qr.strip(), d, cause, desc.strip() or None),
-                "클레임 {result}번 접수 · 의심 범위를 아래에서 확인하세요")
+            a = an.iloc[0]
+            metric_row([("반품 셀", a.cell_id), ("LOT · 모델", f"{a.lot_id} · {a.model_id}"),
+                        ("열처리", f"{a.furnace} · {a.heat_date}" if pd.notna(a.furnace) else "-"),
+                        ("필름포장일", str(a.pack_date) if pd.notna(a.pack_date) else "-")])
+            BASIS = {"원장": ("lot_date", "기간 안에 입고된 같은 모델 원장 LOT"),
+                     "열처리기": ("heat_date", "기간 안에 같은 열처리기에서 돌린 셀"),
+                     "포장": ("pack_date", "기간 안에 필름포장한 셀"),
+                     "지그": ("lot_date", f"기간 안에 같은 지그({a.jigs})에 앉았던 셀")}
+            c1, c2, c3 = st.columns([2, 1, 1])
+            basis = c1.radio("기준", list(BASIS), horizontal=True, key="bs_basis")
+            ref = a[BASIS[basis][0]]
+            ref = pd.to_datetime(ref).date() if pd.notna(ref) else date.today()
+            d_from = c2.date_input("시작일", value=ref - timedelta(days=1), key=f"bs_from_{basis}")
+            d_to = c3.date_input("종료일", value=ref + timedelta(days=1), key=f"bs_to_{basis}")
+            st.caption(f"**{basis}** 기준: {BASIS[basis][1]} · 기간을 넓히면 범위가 커집니다")
+            try:
+                sc = query("select * from fn_backship_scope(%s, %s, %s, %s)", (qr.strip(), basis, d_from, d_to))
+            except DbError as e:
+                st.error(f"🔒 {e}")
+                sc = pd.DataFrame()
+            if not sc.empty:
+                shipped = int((sc.cell_status == "출하").sum())
+                in_house = int(sc.cell_status.isin(["정상", "불량", "리워크"]).sum())
+                metric_row([("의심 셀", f"{len(sc):,}"), ("의심 LOT", f"{sc.lot_id.nunique()}"),
+                            ("이미 출하 (고객 확인)", f"{shipped:,}"), ("사내 재공 (출하 보류)", f"{in_house:,}")])
+                c1, c2 = st.columns([3, 2])
+                with c1:
+                    by_lot = (sc.assign(출하=sc.cell_status.eq("출하"), 재공=sc.cell_status.isin(["정상", "불량", "리워크"]))
+                                .groupby(["lot_id", "furnace"], dropna=False)
+                                .agg(셀=("cell_id", "count"), 출하=("출하", "sum"), 재공=("재공", "sum"), 기준일=("basis_date", "min"))
+                                .reset_index().rename(columns={"lot_id": "LOT", "furnace": "열처리기"}).sort_values("기준일"))
+                    show_df(by_lot)
+                with c2:
+                    st.bar_chart(sc.groupby("basis_date").size().rename("의심 셀"), height=260)
+                with st.form("claim_scoped"):
+                    c1, c2 = st.columns([1, 2])
+                    defects = query("select defect_code, name from defect_code order by defect_code")
+                    di = defects.set_index("defect_code")
+                    d = c1.selectbox("불량 내용", defects.defect_code, format_func=lambda x: f"{x} | {di.loc[x, 'name']}")
+                    desc = c2.text_input("고객 내용 (선택)", placeholder="예: 고객 입고검사에서 모서리 크랙 발견")
+                    if st.form_submit_button(f"이 조건으로 클레임 접수 ({basis} · {d_from} ~ {d_to} · {len(sc):,}셀)", type="primary"):
+                        run("select fn_claim_open_scoped(%s, %s, %s, %s, %s, %s)",
+                            (qr.strip(), d, basis, d_from, d_to, desc.strip() or None), "클레임 {result}번 접수")
+            else:
+                st.info("이 기준 · 기간에 해당하는 셀이 없습니다. 기간을 넓혀보세요.")
 
     st.divider()
     section("클레임 목록")
