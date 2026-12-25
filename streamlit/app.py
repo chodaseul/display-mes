@@ -790,6 +790,36 @@ def page_alarm():
                 ("열린 알람", f"{len(opened)} 건"),
                 ("확인 대기 (상)", f"{int(((opened.grade == '상') & opened.acked_at.isna()).sum()) if not opened.empty else 0} 건")])
 
+    section("고장 접수 · 자동 분류", "현장이 쓴 문장 → 설비 / MES / 네트워크 → 담당 팀")
+    feqs = query("select equipment_id, name from equipment order by 1")
+    fi = feqs.set_index("equipment_id")
+    with st.form("fault"):
+        c1, c2 = st.columns([1, 2])
+        feq = c1.selectbox("설비", feqs.equipment_id, format_func=lambda e: f"{e} | {fi.loc[e, 'name']}")
+        fmsg = c2.text_input("고장 내용", placeholder="예: 로봇이 무언정지했어요 / 팝업창 떴어요 / 데이터가 안 올라가요")
+        if st.form_submit_button("접수 · 분류"):
+            run("select fn_fault_report(%s, %s)", (feq, fmsg), "분류 결과: {result}")
+    fs = query("select final_category as 분류, team as 담당, reports as 건수, accuracy_pct as \"자동 분류 정확도(%)\" from v_fault_stats order by 3 desc")
+    fr = query("""select report_id, reported_at, equipment_id, comment, category, corrected_category, team,
+                         array_to_string(matched, ', ') kws
+                  from fault_report order by report_id desc limit 20""")
+    if not fr.empty:
+        c1, c2 = st.columns([2, 3])
+        with c1:
+            show_df(fs)
+        with c2:
+            show_df(fr.rename(columns={"report_id": "번호", "equipment_id": "설비", "comment": "내용", "category": "자동 분류",
+                                       "corrected_category": "수정", "team": "담당", "kws": "근거 키워드"})
+                      [["번호", "설비", "내용", "자동 분류", "수정", "담당", "근거 키워드"]])
+        with st.expander("분류가 틀렸으면 고치기"):
+            ri = fr.set_index("report_id")
+            c1, c2, c3 = st.columns([3, 1, 1])
+            rid = c1.selectbox("접수 선택", fr.report_id, format_func=lambda x: f"#{x} | {ri.loc[x, 'comment']} → {ri.loc[x, 'category']}")
+            cat = c2.selectbox("맞는 분류", ["설비", "MES", "네트워크"])
+            if c3.button("수정 저장", width="stretch"):
+                run("select fn_fault_correct(%s, %s)", (int(rid), cat), "분류 수정: {result}")
+
+    st.divider()
     section("알람 테스트", "설비를 정지시키고 상 알람을 일으킵니다 → 1차 당직에게 텔레그램 발송")
     eqs = query("select equipment_id, name, status from equipment where process in ('가공','열처리','외관검사','필름포장','포장검사') order by 1")
     ei = eqs.set_index("equipment_id")
