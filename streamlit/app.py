@@ -543,26 +543,33 @@ def page_seats():
 # 4. QR · 리워크
 # =========================================================
 def page_rework():
-    page_title("Rework", "QR · 리워크", "포장검사 불량 → 세정 → 필름 재작업 → 새 QR · 2회 초과 시 폐기")
-    st.caption("QR은 필름포장 종료 시 일괄 발번됩니다. 포장검사 불량 셀은 세정 → 필름 재작업 → 새 QR. 리워크 2회 초과 시 폐기됩니다.")
+    page_title("Rework", "QR · 리워크", "포장검사 불량 → A/B급 판정 → B급은 재작업 후 새 QR · 손상 불량은 폐기")
+    st.caption("B급(포장 불량 · 얼룩 · 이물)은 재작업 후 새 QR을 발번합니다. 파손 · 이 나감 · 스크래치는 폐기합니다. 재작업 2회 초과 시 폐기됩니다.")
+    rules = query("""select disposition as 판정, name as 불량, coalesce(rework_route, '-') as 처리
+                     from defect_code where disposition is not null order by disposition, defect_code""")
+    if not rules.empty:
+        with st.expander("불량별 판정 기준 (A/B급)", expanded=False):
+            show_df(rules, "")
     bad = query("""select c.cell_id, c.lot_id, c.current_qr, (select count(*) from rework r where r.cell_id = c.cell_id)::int rw
                    from cell c where c.status = '불량' and c.current_qr is not null order by c.cell_id desc limit 300""")
     section("리워크 대상")
     if bad.empty:
         st.info("리워크 대상 셀이 없습니다. (QR이 발번된 불량 셀)")
     else:
-        defects = query("select defect_code, name from defect_code order by 1")
+        defects = query("""select defect_code, name, coalesce(disposition, '-') disposition from defect_code
+                           order by disposition nulls last, defect_code""")
         di = defects.set_index("defect_code")
         bi = bad.set_index("cell_id")
         with st.form("rework"):
             c1, c2 = st.columns([3, 2])
             cell = c1.selectbox("▼ 불량 셀 선택", bad.cell_id,
                                 format_func=lambda x: f"{x} | QR {bi.loc[x, 'current_qr']} | 리워크 {bi.loc[x, 'rw']}회")
-            d = c2.selectbox("불량 사유", defects.defect_code, format_func=lambda x: f"{x} | {di.loc[x, 'name']}")
-            submitted = st.form_submit_button("리워크 재발번", type="primary")
+            d = c2.selectbox("불량 사유", defects.defect_code,
+                             format_func=lambda x: f"[{di.loc[x, 'disposition']}] {di.loc[x, 'name']}")
+            submitted = st.form_submit_button("판정 처리", type="primary")
         if submitted:
             try:
-                r = call("select fn_issue_qr(%s, %s)", (cell, d))
+                r = call("select fn_rework_or_scrap(%s, %s)", (cell, d))
                 if str(r).startswith("폐기"):
                     st.session_state["flash"] = ("warning", f"⚠️ {r}")
                 else:
