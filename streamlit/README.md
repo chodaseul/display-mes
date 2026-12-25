@@ -6,13 +6,13 @@ cd display-mes
 copy .env.example .env          # 메모장으로 .env 열어서 DATABASE_URL 채우기
 pip install -r streamlit/requirements.txt
 ```
-DATABASE_URL: Supabase → Project Settings → Database → Connection string → **Session pooler** 주소. `[YOUR-PASSWORD]` 자리에 DB 비밀번호.
+DATABASE_URL: Supabase → Project Settings → Database → Connection string → **Session pooler** 주소. `[YOUR-PASSWORD]` 자리에 DB 비밀번호를 넣습니다.
 
 ## 실행
 ```powershell
 streamlit run streamlit/app.py
 ```
-브라우저가 열린다 (http://localhost:8501).
+브라우저가 열립니다 (http://localhost:8501).
 
 ## 메뉴
 | 메뉴 | 하는 일 | DB 함수 |
