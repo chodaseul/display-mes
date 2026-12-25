@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 
 from db import DbError, call, query
+from urgency import model_info, urgency, urgency_label
 
 st.set_page_config(page_title="Display MES", page_icon="🏭", layout="wide")
 
@@ -829,7 +830,7 @@ def page_alarm():
                 ("열린 알람", f"{len(opened)} 건"),
                 ("확인 대기 (상)", f"{int(((opened.grade == '상') & opened.acked_at.isna()).sum()) if not opened.empty else 0} 건")])
 
-    section("고장 접수 · 자동 분류", "현장이 쓴 문장 → 설비 / MES / 네트워크 → 담당 팀")
+    section("고장 접수 · 자동 분류", "현장이 쓴 문장 → 설비 / MES / 네트워크 → 담당 팀 · LSTM 긴급도")
     feqs = query("select equipment_id, name from equipment order by 1")
     fi = feqs.set_index("equipment_id")
     with st.form("fault"):
@@ -837,19 +838,27 @@ def page_alarm():
         feq = c1.selectbox("설비", feqs.equipment_id, format_func=lambda e: f"{e} | {fi.loc[e, 'name']}")
         fmsg = c2.text_input("고장 내용", placeholder="예: 로봇이 무언정지했어요 / 팝업창 떴어요 / 데이터가 안 올라가요")
         if st.form_submit_button("접수 · 분류"):
-            run("select fn_fault_report(%s, %s)", (feq, fmsg), "분류 결과: {result}")
+            u = round(urgency(fmsg), 3) if fmsg.strip() else None
+            run("select fn_fault_report(%s, %s, %s)", (feq, fmsg, u), "분류 결과: {result}")
+    mi = model_info()
+    st.caption(f"긴급도 = 글자 단위 LSTM 감성분석 (가상 문장 {mi.get('train_rows', 0):,}개로 학습 · "
+               f"처음 보는 표현 시험 정확도 {mi.get('unseen_acc', 0) * 100:.0f}%) · 0.7 이상 긴급")
     fs = query("select final_category as 분류, team as 담당, reports as 건수, accuracy_pct as \"자동 분류 정확도(%)\" from v_fault_stats order by 3 desc")
     fr = query("""select report_id, reported_at, equipment_id, comment, category, corrected_category, team,
-                         array_to_string(matched, ', ') kws
-                  from fault_report order by report_id desc limit 20""")
+                         array_to_string(matched, ', ') kws, urgency, fn_urgency_label(urgency) ulabel
+                  from fault_report order by urgency desc nulls last, report_id desc limit 20""")
     if not fr.empty:
         c1, c2 = st.columns([2, 3])
         with c1:
             show_df(fs)
         with c2:
-            show_df(fr.rename(columns={"report_id": "번호", "equipment_id": "설비", "comment": "내용", "category": "자동 분류",
-                                       "corrected_category": "수정", "team": "담당", "kws": "근거 키워드"})
-                      [["번호", "설비", "내용", "자동 분류", "수정", "담당", "근거 키워드"]])
+            st.dataframe(fr.assign(urgency=(fr.urgency.astype(float) * 100).round())
+                           .rename(columns={"report_id": "번호", "equipment_id": "설비", "comment": "내용", "category": "자동 분류",
+                                            "corrected_category": "수정", "team": "담당", "kws": "근거 키워드",
+                                            "urgency": "긴급도", "ulabel": "판정"})
+                           [["번호", "판정", "긴급도", "설비", "내용", "자동 분류", "수정", "담당", "근거 키워드"]],
+                         width="stretch", hide_index=True,
+                         column_config={"긴급도": st.column_config.ProgressColumn("긴급도", min_value=0, max_value=100, format="%d%%")})
         with st.expander("분류가 틀렸으면 고치기"):
             ri = fr.set_index("report_id")
             c1, c2, c3 = st.columns([3, 1, 1])

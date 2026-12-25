@@ -91,6 +91,8 @@
 
 분류가 틀리면 화면에서 바로 고칠 수 있고, 고친 비율로 규칙의 정확도를 봅니다. 규칙(`fault_rule`)은 표 하나라서 키워드를 추가하는 것만으로 개선됩니다.
 
+같은 문장의 **긴급도**는 글자 단위 LSTM 감성분석으로 0~100%를 매깁니다. "또 로봇 멈췄어요!! 빨리 와주세요"는 긴급, "로봇 멈춤 근데 급하진 않아요"는 보통입니다. 처음 보는 표현 시험 정확도는 91%이며, 구조와 학습 방법은 [ml/README.md](ml/README.md)에 정리했습니다.
+
 ## 화면
 
 ### 현장 작업 · 분석 (Streamlit)
@@ -136,6 +138,7 @@
 | `db/009_claim.sql` | 클레임 · 백쉽: 원인 추정별 의심 범위 묶기, 접수 → 조사 → 종결 (`fn_claim_open`, `fn_claim_update`) |
 | `db/010_fault.sql` | 고장 코멘트 자동 분류: 키워드 규칙으로 설비 · MES · 네트워크 → 담당 팀, 수정 이력으로 정확도 집계 |
 | `db/011_erp.sql` | 간이 ERP: 수주 등록 · 수주별 LOT 입고 · 출하 진행률 · 납기 지연 (`fn_order_create`, `v_order_progress`) |
+| `db/012_urgency.sql` | 고장 코멘트 긴급도 저장 (LSTM 감성분석 결과) |
 | `db/demo_scenario.sql` | 시연용 한 줄씩 실행 시나리오 |
 
 주요 함수
@@ -153,7 +156,7 @@
 ### 1. 데이터베이스 (Supabase)
 SQL Editor에서 순서대로 실행합니다. 모두 다시 실행해도 안전합니다.
 ```
-001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011
+001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012
 ```
 
 ### 2. 현장 작업 화면 (내 PC)
@@ -192,6 +195,7 @@ GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.
 | 현장 화면 | Python 3.12 · Streamlit · pandas · psycopg 3 |
 | 관제 화면 | HTML · CSS · JavaScript (Supabase REST) · Vercel |
 | 알람 | Telegram Bot API · pg_net · pg_cron |
+| 감성분석 | PyTorch로 LSTM 학습 → numpy로 추론 (배포 서버에 PyTorch 없이) |
 
 ## 진행 현황
 
@@ -206,6 +210,7 @@ GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.
 | 클레임 · 백쉽 · 간이 QMS | ✅ |
 | 고장 코멘트 자동 분류 (설비 · MES · 네트워크) | ✅ |
 | 간이 ERP (수주 → 입고 → 출하 · 납기) | ✅ |
+| 고장 코멘트 긴급도 (감성분석 · LSTM) | ✅ |
 
 ## 참고
 
