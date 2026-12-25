@@ -641,6 +641,70 @@ def page_trace():
 
 
 # =========================================================
+# 6-2. 클레임 · 백쉽 (간이 QMS)
+# =========================================================
+CAUSE_HELP = {
+    "원장": "같은 원장 LOT 셀 전부",
+    "열처리": "같은 열처리기 · 같은 날 돌린 회차 셀 전부 (다른 LOT 포함)",
+    "포장": "같은 날 필름포장(QR 발번)한 셀 전부",
+    "기타": "반품된 셀 하나",
+}
+
+
+def page_claim():
+    page_title("Backship · QMS", "클레임 · 백쉽", "반품 QR → 원인 추정 → 같이 의심할 셀 범위 → 조사 · 종결")
+    section("클레임 접수", "원인 추정에 따라 의심 범위가 자동으로 묶입니다")
+    defects = query("select defect_code, name from defect_code order by defect_code")
+    di = defects.set_index("defect_code")
+    with st.form("claim_open"):
+        c1, c2 = st.columns([3, 2])
+        qr = c1.text_input("반품 QR", placeholder="LOT 역추적 화면의 최근 발번 QR을 복사해 넣으세요")
+        d = c2.selectbox("불량 내용", defects.defect_code, format_func=lambda x: f"{x} | {di.loc[x, 'name']}")
+        cause = st.radio("원인 추정", list(CAUSE_HELP), horizontal=True,
+                         format_func=lambda x: f"{x} 이상" if x != "기타" else "기타")
+        st.caption("의심 범위: " + " · ".join(f"**{k}** = {v}" for k, v in CAUSE_HELP.items()))
+        desc = st.text_input("고객 내용 (선택)", placeholder="예: 고객 입고검사에서 모서리 크랙 발견")
+        ok = st.form_submit_button("클레임 접수", type="primary")
+    if ok:
+        if not qr.strip():
+            st.error("반품 QR을 입력하세요.")
+        else:
+            run("select fn_claim_open(%s, %s, %s, %s)", (qr.strip(), d, cause, desc.strip() or None),
+                "클레임 {result}번 접수 · 의심 범위를 아래에서 확인하세요")
+
+    st.divider()
+    section("클레임 목록")
+    cl = query("select * from v_claim_summary order by claim_id desc limit 50")
+    if cl.empty:
+        st.info("접수된 클레임이 없습니다.")
+        return
+    show_df(cl.rename(columns={"claim_id": "번호", "qr_code": "반품 QR", "lot_id": "LOT", "defect_name": "불량",
+                               "cause_type": "원인 추정", "status": "상태", "suspect_lots": "의심 LOT",
+                               "suspect_cells": "의심 셀", "shipped": "출하됨", "in_house": "사내 재공",
+                               "scrapped": "폐기·파손"})
+              [["번호", "상태", "반품 QR", "LOT", "불량", "원인 추정", "의심 LOT", "의심 셀", "출하됨", "사내 재공", "폐기·파손"]])
+
+    section("클레임 상세 · 조사")
+    ci = cl.set_index("claim_id")
+    pick = st.selectbox("클레임 선택", cl.claim_id,
+                        format_func=lambda x: f"#{x} | {ci.loc[x, 'status']} | {ci.loc[x, 'cause_type']} 이상 | {ci.loc[x, 'qr_code']}")
+    r = ci.loc[pick]
+    metric_row([("의심 셀", f"{int(r.suspect_cells):,}"), ("의심 LOT", f"{int(r.suspect_lots)}"),
+                ("이미 출하 (고객 확인 필요)", f"{int(r.shipped):,}"), ("사내 재공 (출하 보류)", f"{int(r.in_house):,}")])
+    show_df(query("""select cc.lot_id as "LOT", cc.heat_run_id as 열처리회차,
+                            count(*) as 셀, count(*) filter (where cc.status_at_claim = '출하') as 출하됨,
+                            count(*) filter (where cc.status_at_claim in ('정상','불량','리워크')) as 사내재공
+                     from claim_cell cc where cc.claim_id = %s group by 1, 2 order by 1""", (int(pick),)))
+    with st.form("claim_update"):
+        c1, c2 = st.columns([1, 3])
+        status = c1.selectbox("상태", ["접수", "조사 중", "종결"], index=["접수", "조사 중", "종결"].index(r.status))
+        root = c2.text_input("원인", value="" if pd.isna(r.root_cause) else str(r.root_cause), placeholder="예: 열처리 2호기 3순차 온도 편차")
+        action = st.text_input("조치", value="" if pd.isna(r.action) else str(r.action), placeholder="예: 동일 회차 재공 전수 재검사, 고객 출하분 교체")
+        if st.form_submit_button("저장"):
+            run("select fn_claim_update(%s, %s, %s, %s)", (int(pick), status, root, action), "클레임 상태: {result}")
+
+
+# =========================================================
 # 7. 분석
 # =========================================================
 def page_analysis():
@@ -794,6 +858,7 @@ nav = st.navigation({
               st.Page(page_rework, title="QR · 리워크", icon="🏷️", url_path="rework")],
     "조회 · 분석": [st.Page(page_history, title="작업 실적 조회", icon="📋", url_path="history"),
                 st.Page(page_trace, title="LOT 역추적", icon="🔍", url_path="trace"),
+                st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),
                 st.Page(page_analysis, title="분석", icon="📊", url_path="analysis")],
     "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm")],
 })
