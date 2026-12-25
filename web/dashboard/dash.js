@@ -12,16 +12,17 @@
   const BASE = (cfg.supabaseUrl || "").replace(/\/$/, "") + "/rest/v1/";
   const H = { apikey: cfg.supabaseKey, Authorization: "Bearer " + cfg.supabaseKey };
   const REFRESH = Math.max(cfg.refreshMs || 10000, 5000);
+  // 공정마다 설비 3대 (1·2·3라인) · min = 표준 작업 시간(분)
+  const three = (pre) => [1, 2, 3].map((n) => `${pre}-0${n}`);
   const LINE = [
-    { p: "가공", eq: ["CUT-01"] },
-    { p: "열처리", eq: ["HT-01", "HT-02", "HT-03"], wide: true },
-    { p: "외관검사", eq: ["VI-01"] },
-    { p: "필름포장", eq: ["FP-01"] },
-    { p: "포장검사", eq: ["PI-01"] },
-    { p: "포장·출하", eq: ["PK-01"] },
+    { p: "가공", eq: three("CUT"), min: 60 },
+    { p: "열처리", eq: three("HT"), min: 360, wide: true },
+    { p: "외관검사", eq: three("VI"), min: 50 },
+    { p: "필름포장", eq: three("FP"), min: 30 },
+    { p: "포장검사", eq: three("PI"), min: 150 },
+    { p: "포장·출하", eq: three("PK"), min: 60 },
   ];
   const PROCESSES = LINE.map((x) => x.p);
-  const HEAT_MIN = 360;                       // 열처리 6시간
   const SHIP_PER_LOT = 492;                   // LOT 1개 평균 출하 셀 (지난 실적 기준)
   const SHIP_WINDOWS = [7, 15, 23];           // 순차별 출하가 끝나는 대략의 시각 (3·1·2순차)
   const DAY_PLAN = 9 * SHIP_PER_LOT;          // 하루 LOT 9개
@@ -157,40 +158,33 @@
         const busy = run.length > 0 || S.queue.some((x) => x.process === LINE[i - 1].p && x.work_status === "진행");
         parts.push(`<div class="conv ${busy ? "run" : ""}"><div class="belt"></div><span class="q ${wait.length ? (wait.length >= 3 ? "many" : "") : "zero"}" title="${L.p} 대기 LOT">대기 ${wait.length}</span></div>`);
       }
-      const eqName = L.eq.length === 1 ? ((S.eq.find((e) => e.equipment_id === L.eq[0]) || {}).name || L.eq[0]) : `${L.eq.length}대`;
-      let body;
-      if (L.p === "열처리") {
-        body = `<div class="mach">${L.eq.map((id) => {
-          const e = S.eq.find((x) => x.equipment_id === id) || { status: "가동" };
-          const w = run.concat(hold).find((x) => x.equipment_id === id);
-          const h = S.heats.find((x) => x.equipment_id === id && w && x.lot_id === w.lot_id);
-          const el = w ? Math.max(0, mins(w.started_at)) : 0, pct = Math.min(100, (el / HEAT_MIN) * 100);
-          const left = Math.max(0, HEAT_MIN - el);
-          return `<div class="m ${LAMP[e.status] === "ok" ? "" : LAMP[e.status]}" data-eq="${id}">
-            <div class="m-h"><span>${id.replace("HT-0", "")}호기</span><i class="lamp ${w ? LAMP[e.status] : e.status === "가동" ? "idle" : LAMP[e.status]}" title="${e.status}"></i></div>
-            ${w ? `<div class="lot">${w.lot_id}${h ? ` · ${h.seq}순차` : ""}</div><div class="bar"><i style="width:${pct}%"></i></div>
-                   <div class="t" title="${h ? "설정 " + h.temp_set + "℃" : ""}"><span>${left ? `${Math.floor(left / 60)}시간 ${left % 60}분 남음` : "곧 종료"}</span></div>`
-                : `<div class="lot idle">${e.status === "가동" ? "대기 중 (비어 있음)" : e.status}</div><div class="bar"></div><div class="t"><span></span><span></span></div>`}
-          </div>`; }).join("")}</div>`;
-      } else {
-        body = `<div class="st-now ${run.length + hold.length ? "" : "zero"}"><b>${run.length + hold.length}</b><span>LOT 작업 중${inside ? ` · ${fmt(inside)}셀` : ""}</span></div>
-          <div class="st-sub">${run.length ? run.map((x) => `${x.lot_id} <span class="muted">${x.elapsed_min}분째</span>`).slice(0, 2).join("<br>") : '<span class="muted" style="margin:0">작업 중인 LOT 없음</span>'}
-          ${hold.length ? `<br><span class="h">HOLD ${hold.map((x) => x.lot_id).join(", ")}</span>` : ""}</div>`;
-      }
+      const nOk = L.eq.filter((id) => ((S.eq.find((e) => e.equipment_id === id) || {}).status || "가동") === "가동").length;
+      const body = `<div class="rows">${L.eq.map((id) => {
+        const e = S.eq.find((x) => x.equipment_id === id) || { status: "가동" };
+        const w = run.concat(hold).find((x) => x.equipment_id === id);
+        const h = L.p === "열처리" && w ? S.heats.find((x) => x.lot_id === w.lot_id) : null;
+        const el = w ? Math.max(0, mins(w.started_at)) : 0, pct = Math.min(100, (el / L.min) * 100), left = Math.max(0, L.min - el);
+        const lampCls = e.status !== "가동" ? LAMP[e.status] : w ? "ok" : "idle";
+        const leftTxt = !w ? "" : w.work_status === "HOLD" ? "HOLD" : left >= 60 ? `${Math.floor(left / 60)}시간 ${left % 60}분 남음` : left ? `${left}분 남음` : "곧 종료";
+        return `<div class="mr ${e.status === "가동" ? "" : LAMP[e.status]}" data-eq="${id}" title="${esc(e.name || id)} · ${e.status}${h ? " · 설정 " + h.temp_set + "℃" : ""}">
+          <div class="mr-h"><i class="lamp ${lampCls}"></i><b>${id.slice(-1)}호기</b><span class="lot ${w ? "" : "idle"}">${w ? w.lot_id + (h ? ` · ${h.seq}순차` : "") : e.status === "가동" ? "비어 있음" : e.status}</span></div>
+          <div class="bar">${w ? `<i style="width:${pct}%"></i>` : ""}</div>${w ? `<div class="left">${leftTxt}</div>` : ""}</div>`;
+      }).join("")}</div>`;
       parts.push(`<div class="st ${L.wide ? "wide" : ""} ${cls}" data-p="${L.p}">
-        <div class="st-h"><div><div class="n">${L.p}</div><div class="e">${esc(eqName)}</div></div>${L.eq.length === 1 ? `<i class="lamp ${LAMP[st]}" title="${st}"></i>` : `<span class="e">${st === "가동" ? "3대 정상" : st}</span>`}</div>
+        <div class="st-h"><div><div class="n">${L.p}</div><div class="e">${run.length + hold.length ? `작업 중 ${run.length + hold.length} LOT · ${fmt(inside)}셀` : "작업 중 LOT 없음"}</div></div><span class="e" style="color:${st === "가동" ? "var(--ok)" : st === "주의" ? "var(--warn)" : "var(--bad)"}">${nOk === L.eq.length ? "3대 정상" : `${L.eq.length - nOk}대 ${st}`}</span></div>
         ${body}
         <div class="st-foot"><span>오늘 처리 <b>${d.length}</b> LOT · <b>${fmt(sum(d, (x) => x.out_qty))}</b>셀</span>${sum(d, (x) => x.loss_qty) ? `<span class="loss">Loss ${fmt(sum(d, (x) => x.loss_qty))}</span>` : ""}</div>
       </div>`);
     });
     $("line").innerHTML = parts.join("");
     $("line").querySelectorAll(".st").forEach((el) => (el.onclick = () => openProcess(el.dataset.p)));
-    $("line").querySelectorAll(".m").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openEquip(el.dataset.eq); }));
+    $("line").querySelectorAll(".mr").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openEquip(el.dataset.eq); }));
   }
 
   function renderLoops() {
     const c = Object.fromEntries(JIG.map(([s]) => [s, S.jigs.filter((j) => j.status === s).length]));
-    const nd = (label, n, color, warn) => `<span class="nd ${warn ? "warn" : ""}"><i style="background:${color}"></i>${label} <b>${fmt(n)}</b></span>`;
+    const ST = { "라인 위": "사용 중", "투입 가능": "사용 가능" };
+    const nd = (label, n, color, warn) => `<span class="nd clk ${warn ? "warn" : ""}" data-s="${ST[label] || label}" title="눌러서 ${label} 지그 목록"><i style="background:${color}"></i>${label} <b>${fmt(n)}</b></span>`;
     const ar = '<span class="ar">→</span>';
     const cl = S.eq.find((e) => e.equipment_id === "CL-01") || { status: "가동" };
     $("loops").innerHTML = `
@@ -203,6 +197,7 @@
         ${c["사용 금지"] ? `<span class="ar">·</span>${nd("사용 금지", c["사용 금지"], JIG_COLOR["사용 금지"])}` : ""}</span>
         <span class="btn">지그 ${fmt(S.jigs.length)}개 보기 →</span></div>`;
     $("loopJ").onclick = () => openJigFleet();
+    $("loopJ").querySelectorAll(".nd.clk").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openJigList(el.dataset.s); }));
     $("loopB").onclick = () => openProcess("필름포장");
   }
 
@@ -345,6 +340,30 @@
     bindLots();
   }
 
+  const ago = (iso) => { if (!iso) return "-"; const m = mins(iso); return m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
+  async function openJigList(status) {
+    loading("Jig", `${status} 지그`);
+    const rows = await rest(`v_jig_status?select=*&status=eq.${enc(status)}&order=status_since.asc`);
+    const longest = rows[0];
+    const NOTE = {
+      "사용 금지": "세척 뒤 틀어짐 검사에서 기준(1.00mm)을 넘어 격리된 지그 · 수리하거나 폐기",
+      "검사 대기": "세척은 끝났고 치수(틀어짐) 검사를 기다리는 중 · 오래 기다린 지그가 위",
+      "세척 대기": "필름포장 뒤 지그에서 셀을 내리고 세척을 기다리는 중",
+      "세척 중": "세정기(CL-01)에서 세척 중 · 약 30분",
+      "사용 가능": "검사 합격 · 가공에 바로 투입 가능 (사용 횟수 적은 지그부터 씀)",
+      "사용 중": "셀을 싣고 라인 위에 있는 지그",
+    };
+    drawer("Jig", `${status} 지그 ${fmt(rows.length)}개`, `${kv([["개수", fmt(rows.length)], ["가장 오래", longest ? `${longest.carrier_id} · ${ago(longest.status_since)}` : "-"], ["평균 사용 횟수", rows.length ? Math.round(avg(rows.map((r) => r.use_count))) + "회" : "-"]])}
+      <div class="note">${NOTE[status] || ""}</div>
+      ${rows.length ? `<table class="t"><tr><th>지그</th><th>지금 위치</th><th>이 상태가 된 때</th><th>마지막 사용</th><th>사용</th><th>최근 틀어짐</th></tr>
+        ${rows.map((r) => `<tr class="clk" data-j="${r.carrier_id}"><td><b>${r.carrier_id}</b></td><td>${esc(r.location || "-")}</td>
+          <td>${t(r.status_since)}<br><span class="muted" style="margin:0">${ago(r.status_since)}</span></td>
+          <td>${r.last_lot ? `${r.last_lot}${r.last_furnace ? " · " + r.last_furnace : ""}<br><span class="muted" style="margin:0">${t(r.last_used_at)}</span>` : "-"}</td>
+          <td>${r.use_count}회${r.use_count >= 150 ? " ⚠" : ""}</td>
+          <td style="color:${r.last_result === "불합격" ? "var(--bad)" : "var(--ink2)"}">${r.skew_mm != null ? (+r.skew_mm).toFixed(2) + "mm" : "-"}${r.last_result ? " · " + r.last_result : ""}</td></tr>`).join("")}</table>` : '<div class="note">해당 지그가 없습니다</div>'}`);
+    $("dBody").querySelectorAll("tr[data-j]").forEach((tr) => (tr.onclick = () => openJig(tr.dataset.j)));
+  }
+
   function openJigFleet(filter = null) {
     let f = filter;
     const draw = () => {
@@ -363,7 +382,7 @@
   async function openJig(id) {
     loading("Jig", id);
     const [[j], seats, insp, brk] = await Promise.all([
-      rest(`carrier?select=carrier_id,status,use_count,last_cleaned_at&carrier_id=eq.${enc(id)}`),
+      rest(`v_jig_status?select=*&carrier_id=eq.${enc(id)}`),
       rest(`v_carrier_seats?select=row_no,col_no,cell_id,lot_id&carrier_id=eq.${enc(id)}`),
       rest(`jig_inspection?select=inspected_at,skew_mm,result&carrier_id=eq.${enc(id)}&order=inspected_at.desc&limit=5`),
       rest(`break_log?select=occurred_at,row_no,col_no,cell_id,equipment_id&carrier_id=eq.${enc(id)}&order=occurred_at.desc&limit=5`),
@@ -375,7 +394,8 @@
       for (let c = 1; c <= 10; c++) { const cid = occ[`${r}-${c}`]; grid += cid ? `<div class="c" title="${cid}">${cid.split("-").slice(-2).join("-")}</div>` : `<div class="c e" title="빈 좌석">·</div>`; }
     }
     const lot = seats[0] && seats[0].lot_id;
-    drawer("Jig", id, `${kv([["상태", `<span style="color:${JIG_COLOR[j.status]}">${j.status}</span>`], ["사용 횟수", `${j.use_count}회${j.use_count >= 150 ? " ⚠" : ""}`], ["마지막 세척", t(j.last_cleaned_at)]])}
+    drawer("Jig", id, `${kv([["상태", `<span style="color:${JIG_COLOR[j.status]}">${j.status}</span>`], ["지금 위치", esc(j.location || "-")], ["이 상태가 된 때", `${t(j.status_since)} (${ago(j.status_since)})`]])}
+      ${kv([["사용 횟수", `${j.use_count}회${j.use_count >= 150 ? " ⚠" : ""}`], ["마지막 사용", j.last_lot ? `${j.last_lot} · ${j.last_furnace || "-"}` : "-"], ["마지막 사용 시각", t(j.last_used_at)]])}
       ${seats.length ? `<div><h3>좌석판 · LOT <a href="#" id="jLot" style="color:var(--acc)">${lot}</a> · 셀 ${seats.length}/100</h3><div class="seat">${grid}</div><div class="note" style="margin-top:6px">행 = 원장 · 열 = 원장 안 위치 · 주황 점선 = 파손으로 비게 된 좌석</div></div>` : '<div class="note">지금은 셀이 앉아 있지 않은 지그입니다.</div>'}
       <div><h3>틀어짐 검사 (기준 1.00mm)</h3>${insp.length ? `<table class="t"><tr><th>시각</th><th>틀어짐</th><th>결과</th></tr>${insp.map((i) => `<tr><td>${t(i.inspected_at)}</td><td>${(+i.skew_mm).toFixed(2)}mm</td><td style="color:${i.result === "합격" ? "var(--ok)" : "var(--bad)"}">${i.result}</td></tr>`).join("")}</table>` : '<div class="note">기록 없음</div>'}</div>
       <div><h3>파손 이력</h3>${brk.length ? `<table class="t"><tr><th>시각</th><th>좌석</th><th>설비</th><th>셀</th></tr>${brk.map((b) => `<tr><td>${t(b.occurred_at)}</td><td>${b.row_no}-${b.col_no}</td><td>${b.equipment_id || "-"}</td><td>${b.cell_id || "-"}</td></tr>`).join("")}</table>` : '<div class="note">파손 없음</div>'}</div>`);

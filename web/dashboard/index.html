@@ -28,7 +28,13 @@
       <div id="kpis" class="kpis"></div>
     </section>
 
-    <!-- 2. 공정 라인 -->
+    <!-- 2. 지금 봐야 할 것 -->
+    <section class="card excard">
+      <div class="ch"><h2>지금 봐야 할 것 <span id="exCount" class="badge">0</span></h2><span class="hint">급한 것부터 · 누르면 상세</span></div>
+      <div id="exceptions" class="exlist"></div>
+    </section>
+
+    <!-- 3. 공정 라인 -->
     <section class="card linecard">
       <div class="ch"><h2>공정 라인</h2>
         <div class="legend-s"><span><i class="lamp ok"></i>가동</span><span><i class="lamp warn"></i>주의</span><span><i class="lamp bad"></i>정지</span><span class="hint">공정·설비를 누르면 상세</span></div>
@@ -37,21 +43,18 @@
       <div id="loops" class="loops"></div>
     </section>
 
-    <!-- 3. 추세 · 예외 -->
+    <!-- 4. 추세 · 품질 -->
     <section class="card trendcard">
       <div class="ch"><h2>누적 출하 <span class="muted">오늘 vs 어제 · 계획</span></h2><span id="trendNote" class="hint"></span></div>
       <div id="trend" class="trend"></div>
     </section>
-    <section class="card excard">
-      <div class="ch"><h2>지금 봐야 할 것</h2><span id="exCount" class="badge">0</span></div>
-      <div id="exceptions" class="exlist"></div>
-    </section>
 
-    <!-- 4. 품질 · 보전 -->
     <section class="card qcard">
       <div class="ch"><h2>열처리 회차별 외관 불량률</h2><span class="hint">누적 · 막대를 누르면 회차 상세</span></div>
       <div id="quality" class="quality"></div>
     </section>
+
+    <!-- 5. 보전 -->
     <section class="card mttrcard">
       <div class="ch"><h2>설비 보전 · MTTR</h2><span class="hint">정지 → 재가동</span></div>
       <div id="mttr" class="mttr"></div>
