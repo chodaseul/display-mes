@@ -8,7 +8,9 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="dash.css">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
   <script src="config.js" defer></script>
+  <script type="module" src="factory3d.js"></script>
   <script src="dash.js" defer></script>
 </head>
 <body>
@@ -37,8 +39,10 @@
     <!-- 3. 공정 라인 -->
     <section class="card linecard">
       <div class="ch"><h2>공정 라인</h2>
-        <div class="legend-s"><span><i class="lamp ok"></i>가동</span><span><i class="lamp warn"></i>주의</span><span><i class="lamp bad"></i>정지</span><span class="hint">공정·설비를 누르면 상세</span></div>
+        <div class="legend-s"><span><i class="lamp ok"></i>가동</span><span><i class="lamp warn"></i>주의</span><span><i class="lamp bad"></i>정지</span><span><i class="lamp idle"></i>비어 있음</span>
+          <span class="seg" id="viewSeg"><button data-v="3d">3D</button><button data-v="2d">2D</button></span></div>
       </div>
+      <div id="line3d" class="line3d"><span class="hint3d">끌어서 회전 · 휠 확대 · 설비를 누르면 상세</span></div>
       <div id="line" class="line"></div>
       <div id="loops" class="loops"></div>
     </section>
