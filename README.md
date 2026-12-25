@@ -176,6 +176,7 @@ ollama pull nomic-embed-text
 | `db/015_daily_simulation.sql` | 매일 돌아가는 가상 공장: 하루치 생산(LOT 9개)·수주·알람·고장 접수·클레임 생성, 매일 00:05 자동 마감(pg_cron), 불량 집계를 검사 이력 기준으로 변경 |
 | `db/016_sim_process_history.sql` | 가상 공장의 공정별 작업 실적(가공 → 출하, 설비 · 작업자 · In/Loss/Out) — 셀 이력과 수량이 맞게 |
 | `db/017_backship_heat_run.sql` | 백쉽 기준에 "열처리 회차"(같은 호기 · 같은 순차) 추가 |
+| `db/018_live_factory.sql` | 실시간 가상 공장: 5분마다 실제 작업 함수로 LOT 을 가공 → 출하까지 진행 (설비 주의 · 지그 세척·검사 · 고장 접수 포함) |
 | `db/demo_scenario.sql` | 시연용 한 줄씩 실행 시나리오 |
 
 주요 함수
@@ -193,7 +194,7 @@ ollama pull nomic-embed-text
 ### 1. 데이터베이스 (Supabase)
 SQL Editor에서 순서대로 실행합니다. 모두 다시 실행해도 안전합니다.
 ```
-001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012 → 013 → 014 → 015 → 016 → 017 → select fn_sim_catchup();
+001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012 → 013 → 014 → 015 → 016 → 017 → select fn_sim_catchup(); → 018
 ```
 
 ### 2. 현장 작업 화면 (내 PC)
