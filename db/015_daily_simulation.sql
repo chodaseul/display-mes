@@ -377,3 +377,19 @@ grant select on v_defect_by_furnace_seq, v_daily_output, v_defect_features to an
 -- ---------------------------------------------------------------------
 select cron.unschedule(jobid) from cron.job where jobname = 'display-mes-daily';
 select cron.schedule('display-mes-daily', '5 15 * * *', $$select fn_sim_catchup()$$);
+
+-- ---------------------------------------------------------------------
+-- 로그 정리: 텔레그램 "새 메시지 있나?" 확인 기록(15초마다)과 예약 작업 실행 기록은 3일만 보관
+--   (알람 · 호출 기록은 지우지 않는다) · 매일 00:20 (한국시간)
+-- ---------------------------------------------------------------------
+create or replace function fn_housekeeping() returns text language plpgsql security definer set search_path = public, cron as $$
+declare a int; b int;
+begin
+  delete from telegram_log where kind = 'poll' and created_at < now() - interval '3 days';
+  get diagnostics a = row_count;
+  delete from cron.job_run_details where end_time < now() - interval '3 days';
+  get diagnostics b = row_count;
+  return format('텔레그램 확인 기록 %s줄 · 예약 작업 기록 %s줄 정리', a, b);
+end $$;
+select cron.unschedule(jobid) from cron.job where jobname = 'display-mes-housekeeping';
+select cron.schedule('display-mes-housekeeping', '20 15 * * *', $$select fn_housekeeping()$$);
