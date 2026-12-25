@@ -168,10 +168,20 @@ def workers():
     return dict(zip(w.worker_id, w.name))
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def last_data_day() -> date:
+    """가상 데이터의 마지막 열처리일. 데이터가 없으면 오늘."""
+    d = query("select max(run_date) d from heat_run")
+    v = d.d.iloc[0] if len(d) else None
+    return pd.to_datetime(v).date() if v is not None and not pd.isna(v) else date.today()
+
+
 def date_range(key):
+    # 기본 기간 = 데이터가 있는 마지막 날 기준 최근 2주 (오래된 가상 데이터라도 첫 화면이 0으로 비지 않게)
+    end = min(last_data_day(), date.today())
     c1, c2 = st.columns(2)
-    d_from = c1.date_input("시작일", value=date.today() - timedelta(days=14), key=f"{key}_from")
-    d_to = c2.date_input("종료일", value=date.today(), key=f"{key}_to")
+    d_from = c1.date_input("시작일", value=end - timedelta(days=13), key=f"{key}_from")
+    d_to = c2.date_input("종료일", value=end, key=f"{key}_to")
     if d_from > d_to:
         st.error("시작일은 종료일보다 늦을 수 없습니다.")
         st.stop()
