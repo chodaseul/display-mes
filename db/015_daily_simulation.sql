@@ -227,14 +227,14 @@ begin
     where report_id = (select max(report_id) from fault_report);
   end loop;
 
-  -- 클레임: 매주 월요일 한 건 (5일 전 2호기 3순차 출하 셀 스크래치 → 열처리기 기준 범위)
+  -- 클레임: 매주 월요일 한 건 (5일 전 2호기 3순차 출하 셀 스크래치 → 열처리 회차 기준 범위, 017 선행)
   if extract(dow from p_day) = 1 then
     select q.qr_code into v_qr
     from heat_run h join cell c on c.heat_run_id = h.heat_run_id join qr_history q on q.qr_code = c.current_qr
     where h.run_date = p_day - 5 and h.equipment_id = 'HT-02' and h.seq = 3 and c.status = '출하'
     order by random() limit 1;
     if v_qr is not null then
-      v_claim := fn_claim_open_scoped(v_qr, 'SCR', '열처리기', p_day - 5, p_day - 5, '고객 입고검사에서 스크래치 발견');
+      v_claim := fn_claim_open_scoped(v_qr, 'SCR', '열처리 회차', p_day - 5, p_day - 5, '고객 입고검사에서 스크래치 발견');
       update claim set received_at = p_day + time '10:30',
              status = case when p_day < current_date - 7 then '종결' else '조사 중' end,
              root_cause = case when p_day < current_date - 7 then '열처리 2호기 저녁 순차 냉각 구간 이물' end,

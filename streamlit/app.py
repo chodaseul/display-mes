@@ -705,18 +705,20 @@ def page_claim():
         else:
             a = an.iloc[0]
             metric_row([("반품 셀", a.cell_id), ("LOT · 모델", f"{a.lot_id} · {a.model_id}"),
-                        ("열처리", f"{a.furnace} · {a.heat_date}" if pd.notna(a.furnace) else "-"),
+                        ("열처리 회차", f"{a.furnace} · {a.heat_date} · {int(a.heat_seq)}순차" if pd.notna(a.furnace) else "-"),
                         ("필름포장일", str(a.pack_date) if pd.notna(a.pack_date) else "-")])
             BASIS = {"원장": ("lot_date", "기간 안에 입고된 같은 모델 원장 LOT"),
-                     "열처리기": ("heat_date", "기간 안에 같은 열처리기에서 돌린 셀"),
+                     "열처리 회차": ("heat_date", f"같은 열처리 회차({a.furnace} {int(a.heat_seq) if pd.notna(a.heat_seq) else '-'}순차)의 셀 · 기간을 넓히면 그 순차를 며칠치"),
+                     "열처리기": ("heat_date", "기간 안에 같은 열처리기에서 돌린 셀 전부 (넓게)"),
                      "포장": ("pack_date", "기간 안에 필름포장한 셀"),
                      "지그": ("lot_date", f"기간 안에 같은 지그({a.jigs})에 앉았던 셀")}
             c1, c2, c3 = st.columns([2, 1, 1])
             basis = c1.radio("기준", list(BASIS), horizontal=True, key="bs_basis")
             ref = a[BASIS[basis][0]]
             ref = pd.to_datetime(ref).date() if pd.notna(ref) else today_kst()
-            d_from = c2.date_input("시작일", value=ref - timedelta(days=1), key=f"bs_from_{basis}")
-            d_to = c3.date_input("종료일", value=ref + timedelta(days=1), key=f"bs_to_{basis}")
+            pad = 0 if basis == "열처리 회차" else 1          # 회차는 그날 하루가 기본
+            d_from = c2.date_input("시작일", value=ref - timedelta(days=pad), key=f"bs_from_{basis}")
+            d_to = c3.date_input("종료일", value=ref + timedelta(days=pad), key=f"bs_to_{basis}")
             st.caption(f"**{basis}** 기준: {BASIS[basis][1]} · 기간을 넓히면 범위가 커집니다")
             try:
                 sc = query("select * from fn_backship_scope(%s, %s, %s, %s)", (qr.strip(), basis, d_from, d_to))
