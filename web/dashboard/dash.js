@@ -60,7 +60,7 @@
 
   async function load() {
     const today = kstStart(0), yday = kstStart(-1);
-    const [eq, jigs, queue, heats, done, daily, alarms, stops, resp, calls, furnace, dotToday, reworkToday, faults, claims] = await Promise.all([
+    const [eq, jigs, queue, heats, done, daily, alarms, stops, resp, calls, furnace, bwait, rlots, faults, claims] = await Promise.all([
       rest("equipment?select=equipment_id,name,process,status&order=equipment_id"),
       rest("carrier?select=carrier_id,status,use_count&order=carrier_id"),
       rest("v_work_queue?select=lot_id,model_id,process,work_status,equipment_id,worker_name,started_at,elapsed_min,good_cells,hold_min"),
@@ -72,8 +72,8 @@
       rest("v_alarm_response?select=shift,ack_minutes&grade=eq." + enc("상") + "&acked_at=not.is.null"),
       rest("alarm?select=alarm_id,grade,equipment_id,message,status,call_level,occurred_at,acked_at&grade=eq." + enc("상") + "&order=occurred_at.desc&limit=4"),
       rest("v_defect_by_furnace_seq?select=furnace,seq,cells,defects,defect_pct"),
-      rest("inspection?select=id&process=eq." + enc("외관검사") + "&defect_code=eq.DOT&inspected_at=gte." + enc(today)),
-      rest("rework?select=id&created_at=gte." + enc(today)),
+      rest("v_bgrade_wait?select=model_id,cells,oldest,ready,to_full,due_at&order=model_id"),
+      rest("v_rework_lot?select=lot_id,model_id,status,created_at,cells,scanned,shipped,bgrade_again,scrapped,from_lots,carrier_id&order=created_at.desc&limit=12"),
       rest("fault_report?select=report_id,equipment_id,comment,category,team,urgency,reported_at&reported_at=gte." + enc(yday) + "&order=reported_at.desc"),
       rest("claim?select=claim_id,status,received_at,cause_type&status=neq." + enc("종결")),
     ]);
@@ -89,7 +89,7 @@
     const doneToday = done.filter((d) => new Date(d.ended_at).getTime() >= t0);
     const doneYday = done.filter((d) => new Date(d.ended_at).getTime() < t0);
     S = { eq, jigs, queue, heats, lotHeat, done, doneToday, doneYday, daily, alarms, stops, resp, calls, callRows, furnace,
-          dotToday: dotToday.length, reworkToday: reworkToday.length, faults, claims, at: new Date() };
+          bwait, rlots, faults, claims, at: new Date() };
   }
 
   function render() {
@@ -228,10 +228,14 @@
     const nd = (label, n, color, warn) => `<span class="nd clk ${warn ? "warn" : ""}" data-s="${ST[label] || label}" title="눌러서 ${label} 지그 목록"><i style="background:${color}"></i>${label} <b>${fmt(n)}</b></span>`;
     const ar = '<span class="ar">→</span>';
     const cl = S.eq.find((e) => e.equipment_id === "CL-01") || { status: "가동" };
+    const bw = sum(S.bwait, (x) => x.cells), ready = S.bwait.filter((x) => x.ready);
+    const open = S.rlots.filter((r) => r.status !== "완료");
+    const rShip = sum(S.doneToday.filter((d) => d.lot_id.startsWith("R-") && d.process === "포장·출하"), (d) => d.out_qty);
     $("loops").innerHTML = `
       <div class="loop" id="loopB"><span class="tag">B급 재작업</span><span class="pth">
-        <span class="nd">외관검사 이물</span>${ar}<span class="nd"><i class="lamp ${LAMP[cl.status]}"></i>세정기 · 오늘 <b>${fmt(S.dotToday)}</b>셀</span>${ar}<span class="nd">필름포장</span>
-        <span class="ar">·</span><span class="nd">포장검사 재포장 · 오늘 <b>${fmt(S.reworkToday)}</b>건</span></span></div>
+        <span class="nd">포장검사 B급</span>${ar}<span class="nd ${ready.length ? "warn" : ""}">B급 대기 <b>${fmt(bw)}</b>셀${S.bwait.length ? ` <span class="muted">(${S.bwait.map((x) => `${x.model_id.slice(-4)} ${x.cells}`).join(" · ")})</span>` : ""}</span>${ar}
+        <span class="nd"><i class="lamp ${LAMP[cl.status]}"></i>REWORK LOT <b>${open.length}</b>개${open.length ? ` <span class="muted">(${open.map((r) => r.status).join(" · ")})</span>` : ""}</span>${ar}
+        <span class="nd">재작업 출하 · 오늘 <b>${fmt(rShip)}</b>셀</span></span></div>
       <div class="loop" id="loopJ"><span class="tag">지그 순환</span><span class="pth">
         ${nd("라인 위", c["사용 중"], JIG_COLOR["사용 중"])}${ar}${nd("세척 대기", c["세척 대기"], JIG_COLOR["세척 대기"])}${ar}${nd("세척 중", c["세척 중"], JIG_COLOR["세척 중"])}${ar}
         ${nd("검사 대기", c["검사 대기"], JIG_COLOR["검사 대기"], c["검사 대기"] > 60)}${ar}${nd("투입 가능", c["사용 가능"], JIG_COLOR["사용 가능"], c["사용 가능"] < 50)}
@@ -239,7 +243,7 @@
         <span class="btn">지그 ${fmt(S.jigs.length)}개 보기 →</span></div>`;
     $("loopJ").onclick = () => openJigFleet();
     $("loopJ").querySelectorAll(".nd.clk").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openJigList(el.dataset.s); }));
-    $("loopB").onclick = () => openProcess("필름포장");
+    $("loopB").onclick = () => openRework();
   }
 
   // ---------------------------------------------------------------- ③ 추세
@@ -283,6 +287,7 @@
     S.eq.filter((e) => e.status === "정지").forEach((e) => ex.push({ g: "상", tag: "설비 정지", t: `${e.name} 정지`, d: "정지 손실 발생 중", go: () => openEquip(e.equipment_id), rank: 1 }));
     S.queue.filter((q) => q.work_status === "HOLD").forEach((q) => ex.push({ g: "중", tag: "HOLD", t: `${q.lot_id} · ${q.process} HOLD`, d: `${q.equipment_id || ""} · 경과 ${q.elapsed_min}분`, go: () => openLot(q.lot_id), rank: 2 }));
     S.faults.filter((f) => +f.urgency >= 0.7).slice(0, 3).forEach((f) => ex.push({ g: "중", tag: "긴급 고장 접수", t: f.comment, d: `${f.equipment_id} · ${f.category} → ${f.team} · ${t(f.reported_at)} · 긴급도 ${Math.round(f.urgency * 100)}%`, go: () => openEquip(f.equipment_id), rank: 2 }));
+    S.bwait.filter((x) => x.ready).forEach((x) => ex.push({ g: "하", tag: "B급", t: `${x.model_id} B급 대기 ${x.cells}셀 · REWORK LOT 구성 가능`, d: `가장 오래 기다린 셀 ${ago(x.oldest)} · 현장 화면 [B급 · REWORK LOT]에서 구성`, go: () => openRework(), rank: 4 }));
     const free = S.jigs.filter((j) => j.status === "사용 가능").length, insp = S.jigs.filter((j) => j.status === "검사 대기").length;
     if (free < 50) ex.push({ g: "상", tag: "지그 부족", t: `투입 가능 지그 ${free}개`, d: "세척 · 검사를 먼저 돌려야 가공 가능", go: () => openJigFleet("검사 대기"), rank: 1 });
     else if (insp > 60) ex.push({ g: "하", tag: "지그 병목", t: `검사 대기 지그 ${insp}개`, d: `틀어짐 검사가 밀림 · 투입 가능 ${free}개 (LOT ${Math.floor(free / 5)}개분)`, go: () => openJigFleet("검사 대기"), rank: 4 });
@@ -381,6 +386,14 @@
     bindLots();
   }
 
+  function openRework() {
+    const bw = S.bwait, rl = S.rlots;
+    drawer("B급", "B급 대기 · REWORK LOT", `${kv([["B급 대기", fmt(sum(bw, (x) => x.cells)) + "셀"], ["진행 중 REWORK LOT", rl.filter((r) => r.status !== "완료").length + "개"], ["구성 조건", "100셀 또는 3일"]])}
+      <div class="note">포장검사 B급(얼룩 · 이물 · 필름 불량)은 새 QR 없이 B급 대기로 분리 → 원래 LOT은 기다리지 않고 출하 → 같은 모델끼리 모아 REWORK LOT(R-YYMMDD-NN) → 이전 QR 스캔 · 지그 1개 → 세정 → 필름포장(새 QR) → 포장검사 → 출하. 출하 수량은 원래 LOT의 수주로.</div>
+      <div><h3>B급 대기 (모델별)</h3>${bw.length ? `<table class="t"><tr><th>모델</th><th>셀</th><th>가장 오래</th><th>상태</th></tr>${bw.map((x) => `<tr><td>${x.model_id}</td><td>${fmt(x.cells)}</td><td>${t(x.oldest)} (${ago(x.oldest)})</td><td>${x.ready ? '<b style="color:var(--warn)">구성 가능</b>' : `100셀까지 ${x.to_full} · 3일 ${t(x.due_at)}`}</td></tr>`).join("")}</table>` : '<div class="note">B급 대기 셀 없음</div>'}</div>
+      <div><h3>REWORK LOT</h3>${rl.length ? `<table class="t"><tr><th>LOT</th><th>모델</th><th>공정</th><th>셀</th><th>스캔</th><th>출하</th><th>다시 B급</th><th>폐기</th><th>원래 LOT</th></tr>${rl.map((r) => `<tr class="clk" data-lot="${r.lot_id}"><td><b>${r.lot_id}</b></td><td>${r.model_id}</td><td>${r.status}</td><td>${r.cells}</td><td>${r.scanned}</td><td>${r.shipped}</td><td>${r.bgrade_again}</td><td>${r.scrapped}</td><td>${esc(r.from_lots || "-")}</td></tr>`).join("")}</table>` : '<div class="note">아직 구성된 REWORK LOT이 없습니다</div>'}</div>`);
+    bindLots();
+  }
   const ago = (iso) => { if (!iso) return "-"; const m = mins(iso); return m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
   async function openJigList(status) {
     loading("Jig", `${status} 지그`);

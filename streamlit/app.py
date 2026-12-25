@@ -17,16 +17,19 @@ from urgency import model_info, urgency, urgency_label
 
 st.set_page_config(page_title="Display MES", page_icon="🏭", layout="wide")
 
-LOT_PROCESSES = ["가공", "열처리", "외관검사", "필름포장", "포장검사", "포장·출하"]
+LOT_PROCESSES = ["가공", "열처리", "외관검사", "세정", "필름포장", "포장검사", "포장·출하"]   # 세정 = REWORK LOT 전용
 JIG_PROCESSES = ["지그 세척", "지그 검사"]
 DEFECTS_BY_PROCESS = {   # 공정별로 입력받는 불량 (BRK = 파손 → 지그 좌석 당김까지 자동)
-    "가공": ["BRK"], "열처리": ["BRK"], "외관검사": ["SCR", "DOT", "BRK"],
-    "필름포장": ["FLM"], "포장검사": ["FLM", "SCR", "DOT"], "포장·출하": [],
+    "가공": ["BRK"], "열처리": ["BRK"], "외관검사": ["SCR", "CHP", "DOT", "BRK"], "세정": [],
+    "필름포장": [], "포장검사": ["STN", "DOT", "FBB", "FLF", "FWR", "FLM", "SCR", "CHP"], "포장·출하": [],
 }
 AFTER_END = {"가공": "가상 셀 500개 생성 + 사용 가능 지그 5개 자동 배정",
              "열처리": "열처리 태그 종료 시각 기록",
-             "필름포장": "정상 셀 전부 실물 셀 QR 발번 + 지그 하차 → 세척 대기",
-             "포장·출하": "정상 셀 출하 처리 · LOT 완료"}
+             "외관검사": "외관 불량은 이물 포함 전부 폐기",
+             "세정": "REWORK LOT 셀 세정 (이전 QR 스캔 · 지그 좌석 배정이 끝나야 시작)",
+             "필름포장": "정상 셀 첫 QR · REWORK 셀은 이전 QR → 새 QR (재작업 이력) + 지그 하차 → 세척 대기",
+             "포장검사": "얼룩 · 이물 · 필름 불량 → B급 대기로 분리 (새 QR 없음) · 파손 · 이 나감 · 스크래치 → 폐기",
+             "포장·출하": "정상 셀 출하 · LOT 완료 (B급 대기 셀은 기다리지 않음)"}
 MODEL_COLORS = {"DP-A100": ("#7FB3F0", "rgba(127,179,240,.14)"), "DP-B200": ("#6FD3A0", "rgba(111,211,160,.14)")}
 FURNACE_COLORS = {"HT-01": ("#F0954A", "rgba(240,149,74,.14)"), "HT-02": ("#F0C24A", "rgba(240,194,74,.14)"), "HT-03": ("#B49CF0", "rgba(180,156,240,.14)")}
 
@@ -200,15 +203,17 @@ def page_overview():
     s = query("""select count(distinct h.lot_id) lots, count(*) input,
                         count(*) filter (where c.status = '출하') shipped,
                         count(*) filter (where c.status in ('불량','폐기')) defects,
-                        count(*) filter (where c.status = '파손') breaks
+                        count(*) filter (where c.status = '파손') breaks,
+                        count(*) filter (where c.status in ('B급 대기', '리워크')) bgrade
                  from heat_run h join cell c on c.heat_run_id = h.heat_run_id
                  where h.run_date between %s and %s""", (d_from, d_to)).iloc[0]
     loss = int(s.defects + s.breaks)
-    wip = int(s.input - s.shipped - loss)
+    bg = int(s.bgrade)
+    wip = int(s.input - s.shipped - loss - bg)
     metric_row([("투입 셀", f"{int(s.input):,}"), ("출하 셀", f"{int(s.shipped):,}"), ("재공 (진행 중)", f"{wip:,}"),
-                ("폐기 + 파손", f"{loss:,}"), ("Loss Rate", f"{(loss / s.input * 100) if s.input else 0:.2f}%"),
-                ("LOT 수", f"{int(s.lots)}")])
-    st.caption("투입 = 출하 + 재공 + 폐기·파손 · B급으로 재작업해 살린 셀은 출하에 들어갑니다")
+                ("B급 분리 (재작업 중)", f"{bg:,}"), ("폐기 + 파손", f"{loss:,}"),
+                ("Loss Rate", f"{(loss / s.input * 100) if s.input else 0:.2f}%")])
+    st.caption("투입 = 출하 + 재공 + B급 분리 + 폐기·파손 · B급은 REWORK LOT으로 재작업해 출하되면 원래 LOT의 출하로 들어갑니다")
     st.divider()
 
     def cards(group_col, colors, title):
@@ -357,6 +362,8 @@ def lot_process(proc):
     section("작업 시작")
     wait = q[q.work_status == "대기"]
     eqs = query("select equipment_id, name, status from equipment where process = %s order by 1", (proc,))
+    if proc == "세정":
+        st.caption("세정은 REWORK LOT 전용입니다 · [QR · 리워크]에서 이전 QR을 전부 스캔해 지그에 실어야 시작할 수 있습니다 (인터락)")
     if proc == "가공":
         free = int(query("select count(*) n from carrier where status = '사용 가능'")["n"][0])
         st.caption(f"가공이 끝나면 사용 가능한 지그 5개가 자동으로 배정됩니다 · 현재 사용 가능 지그 {free:,}개")
@@ -517,7 +524,8 @@ def page_work():
                  f'<div class="c">대기 <b>{jc.get("세척 대기", 0)}</b> · 세척 중 <b>{jc.get("세척 중", 0)}</b></div></div>')
     steps.append(f'<div class="st jig{" on" if cur == "지그 검사" else ""}"><div class="n">지그 검사</div>'
                  f'<div class="c">대기 <b>{jc.get("검사 대기", 0)}</b> · 가용 <b>{jc.get("사용 가능", 0)}</b></div></div>')
-    st.markdown('<div class="flow">' + '<div class="ar">▶</div>'.join(steps[:6]) + '<div class="ar">⋮</div>' + "".join(steps[6:]) + "</div>",
+    n = len(LOT_PROCESSES)
+    st.markdown('<div class="flow">' + '<div class="ar">▶</div>'.join(steps[:n]) + '<div class="ar">⋮</div>' + "".join(steps[n:]) + "</div>",
                 unsafe_allow_html=True)
     proc = st.segmented_control("공정 선택", LOT_PROCESSES + JIG_PROCESSES, default="가공", key="proc", label_visibility="collapsed")
     if not proc:
@@ -586,45 +594,74 @@ def page_seats():
 # 4. QR · 리워크
 # =========================================================
 def page_rework():
-    page_title("Rework", "QR · 리워크", "포장검사 불량 → A/B급 판정 → B급은 재작업 후 새 QR · 손상 불량은 폐기")
-    st.caption("B급(포장 불량 · 얼룩 · 이물)은 재작업 후 새 QR을 발번합니다. 파손 · 이 나감 · 스크래치는 폐기합니다. 재작업 2회 초과 시 폐기됩니다.")
-    rules = query("""select disposition as 판정, name as 불량, coalesce(rework_route, '-') as 처리
-                     from defect_code where disposition is not null order by disposition, defect_code""")
-    if not rules.empty:
-        with st.expander("불량별 판정 기준 (A/B급)", expanded=False):
-            show_df(rules, "")
-    bad = query("""select c.cell_id, c.lot_id, c.current_qr, (select count(*) from rework r where r.cell_id = c.cell_id)::int rw
-                   from cell c where c.status = '불량' and c.current_qr is not null order by c.cell_id desc limit 300""")
-    section("리워크 대상")
-    if bad.empty:
-        st.info("리워크 대상 셀이 없습니다. (QR이 발번된 불량 셀)")
+    page_title("Rework", "B급 · REWORK LOT", "포장검사 B급 → B급 대기 → REWORK LOT (세정 → 필름포장 → 포장검사 → 출하)")
+    st.markdown(
+        """
+| 단계 | 하는 일 |
+|---|---|
+| ① 포장검사 판정 | 얼룩 · 이물 · 필름 불량 → **B급 대기** (새 QR 없음, 원래 LOT은 기다리지 않고 출하) · 파손 · 이 나감 · 스크래치 → 폐기 |
+| ② REWORK LOT 구성 | 같은 모델끼리 **100셀(지그 1개)** 모이거나 가장 오래된 셀이 **3일** 지나면 · 번호 R-YYMMDD-NN |
+| ③ 이전 QR 스캔 | 셀마다 이전 QR을 찍으면 사용 가능 지그 1개에 좌석 배정 |
+| ④ 공정 작업 | [공정 작업]에서 세정 → 필름포장(새 QR) → 포장검사 → 출하 · 재검사 불량은 다시 B급 대기 · 재작업 2회 초과는 폐기 |
+""")
+    rules = query("""select r.process as 공정, d.name as 불량, r.defect_code as 코드, r.disposition as 판정, coalesce(r.route, '-') as 처리
+                     from defect_rule r join defect_code d using (defect_code)
+                     order by case r.process when '열처리' then 1 when '외관검사' then 2 else 3 end, r.disposition, r.defect_code""")
+    with st.expander("판정 기준 (공정 + 불량 코드)", expanded=False):
+        show_df(rules, "")
+
+    # ② B급 대기 · 구성
+    section("B급 대기", "아직 REWORK LOT에 묶이지 않은 셀 · 모델별로 모입니다")
+    bw = query("select * from v_bgrade_wait order by model_id")
+    if bw.empty:
+        st.info("B급 대기 셀이 없습니다.")
     else:
-        defects = query("""select defect_code, name, coalesce(disposition, '-') disposition from defect_code
-                           order by disposition nulls last, defect_code""")
-        di = defects.set_index("defect_code")
-        bi = bad.set_index("cell_id")
-        with st.form("rework"):
-            c1, c2 = st.columns([3, 2])
-            cell = c1.selectbox("▼ 불량 셀 선택", bad.cell_id,
-                                format_func=lambda x: f"{x} | QR {bi.loc[x, 'current_qr']} | 리워크 {bi.loc[x, 'rw']}회")
-            d = c2.selectbox("불량 사유", defects.defect_code,
-                             format_func=lambda x: f"[{di.loc[x, 'disposition']}] {di.loc[x, 'name']}")
-            submitted = st.form_submit_button("판정 처리", type="primary")
-        if submitted:
-            try:
-                r = call("select fn_rework_or_scrap(%s, %s)", (cell, d))
-                if str(r).startswith("폐기"):
-                    st.session_state["flash"] = ("warning", f"⚠️ {r}")
-                else:
-                    call("update cell set status = '정상' where cell_id = %s returning cell_id", (cell,))
-                    st.session_state["flash"] = ("success", f"리워크 완료 · 새 QR {r}")
-                st.rerun()
-            except DbError as e:
-                st.error(f"🔒 {e}")
+        cols = st.columns(len(bw))
+        for col, r in zip(cols, bw.itertuples()):
+            with col, st.container(border=True):
+                st.markdown(f"**{r.model_id}**")
+                age = (pd.Timestamp.now(tz="Asia/Seoul") - pd.to_datetime(r.oldest).tz_convert("Asia/Seoul"))
+                st.metric("B급 대기", f"{r.cells}셀", help="100셀이 모이면 지그 1개 분량")
+                st.caption(f"가장 오래 기다린 셀 {age.days}일 {age.seconds // 3600}시간 · "
+                           + ("**구성 조건 충족**" if r.ready else f"100셀까지 {r.to_full}셀 · 3일 되는 때 {pd.to_datetime(r.due_at).tz_convert('Asia/Seoul'):%m-%d %H:%M}"))
+                force = st.checkbox("조건 전이라도 지금 구성 (관리자)", key=f"force_{r.model_id}") if not r.ready else False
+                if st.button("REWORK LOT 구성", key=f"build_{r.model_id}", type="primary", disabled=not (r.ready or force)):
+                    run("select fn_rework_lot_build(%s, %s)", (r.model_id, bool(force)), "REWORK LOT {result} 구성")
+        show_df(query("""select cell_id as "가상 셀 ID", lot_id as "원래 LOT", model_id as 모델, current_qr as "이전 QR",
+                                bgrade_code as 사유, bgrade_at as "B급 분리 시각", rework_count as "재작업 횟수"
+                         from v_bgrade_cell order by bgrade_at limit 200"""))
+
+    # ③ 이전 QR 스캔
     st.divider()
-    section("리워크 이력")
-    show_df(query("""select cell_id as "가상 셀 ID", rework_no as 회차, defect_code as 사유, old_qr as 이전QR, new_qr as 새QR
-                     from rework order by id desc limit 30"""), "리워크 이력이 없습니다.")
+    section("REWORK LOT · 이전 QR 스캔", "구성된 REWORK LOT의 셀을 하나씩 찍어 지그에 싣습니다")
+    rl = query("select * from v_rework_lot order by created_at desc limit 30")
+    open_lots = rl[(rl.status == "세정") & (rl.scanned < rl.cells)] if not rl.empty else rl
+    if open_lots.empty:
+        st.info("스캔할 REWORK LOT이 없습니다.")
+    else:
+        oi = open_lots.set_index("lot_id")
+        lot = st.selectbox("▼ REWORK LOT", open_lots.lot_id,
+                           format_func=lambda x: f"{x} | {oi.loc[x, 'model_id']} | 스캔 {oi.loc[x, 'scanned']}/{oi.loc[x, 'cells']}")
+        todo = query("""select c.current_qr from cell c where c.current_lot_id = %s and c.status = 'B급 대기' order by c.bgrade_at""", (lot,))
+        with st.form("scan", clear_on_submit=True):
+            c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+            qr = c1.text_input("이전 QR (바코드 스캐너로 찍으면 바로 입력됩니다)",
+                               placeholder=(todo.current_qr.iloc[0] if not todo.empty else ""))
+            if c2.form_submit_button("스캔", type="primary", width="stretch") and qr.strip():
+                run("select fn_rework_scan(%s, %s)", (lot, qr.strip()), "{result}")
+        if not todo.empty:
+            st.caption("남은 이전 QR: " + ", ".join(todo.current_qr.head(10)) + (" …" if len(todo) > 10 else ""))
+    if not rl.empty:
+        show_df(rl.rename(columns={"lot_id": "REWORK LOT", "model_id": "모델", "status": "공정", "created_at": "구성 시각",
+                                   "cells": "셀", "scanned": "스캔", "shipped": "출하", "bgrade_again": "다시 B급",
+                                   "scrapped": "폐기", "from_lots": "원래 LOT", "carrier_id": "지그"}))
+
+    # 이력
+    st.divider()
+    section("재작업 이력 (QR 교체)")
+    show_df(query("""select r.cell_id as "가상 셀 ID", c.lot_id as "원래 LOT", c.current_lot_id as "현재 LOT", r.rework_no as 회차,
+                            r.defect_code as 사유, r.old_qr as 이전QR, r.new_qr as 새QR, r.created_at as 시각
+                     from rework r join cell c using (cell_id) order by r.id desc limit 30"""), "재작업 이력이 없습니다.")
 
 
 # =========================================================
@@ -658,7 +695,7 @@ def page_history():
 # 6. LOT 역추적
 # =========================================================
 def page_trace():
-    page_title("Traceability", "LOT 역추적", "QR → 가상 셀 ID → LOT → 열처리 호기 · 순차 → 영향 범위")
+    page_title("Traceability", "LOT 역추적", "QR → 가상 셀 ID → 원래 LOT · REWORK LOT → 열처리 호기 · 순차 → 영향 범위")
     section("QR 조회")
     qr = st.text_input("QR 코드", placeholder="아래 최근 발번 QR에서 복사하세요. 대체된 이전 QR로도 조회됩니다.")
     if qr:
@@ -667,19 +704,29 @@ def page_trace():
             st.warning("해당 QR을 찾을 수 없습니다.")
         else:
             r = t.iloc[0]
-            metric_row([("가상 셀 ID", r.cell_id), ("LOT", r.lot_id),
+            metric_row([("가상 셀 ID", r.cell_id), ("원래 LOT", r.lot_id),
+                        ("REWORK LOT", r.rework_lots if r.rework_lots else "거치지 않음"),
                         ("열처리", f"{r.furnace} · {r.seq}순차" if r.furnace else "-"), ("모델 · 고객사", f"{r.model_id} · {r.customer_id}")])
-            section("LOT 공정 이력")
-            show_df(query("""select process as 공정, equipment_id as 설비, worker_name as 작업자, started_at as 시작시각, ended_at as 종료시각,
-                                    in_qty as "In", loss_qty as "Loss", out_qty as "Out"
-                             from v_work_done where lot_id = %s order by started_at""", (r.lot_id,)),
-                    "이 LOT은 시뮬레이션으로 만든 과거 데이터라 공정 작업 이력이 없습니다.")
+            st.caption(f"셀 상태 **{r.cell_status}** · 현재 LOT **{r.current_lot_id}** · 원래 LOT은 바뀌지 않고, 재작업 중 작업 · 출하는 현재 LOT 기준으로 셉니다")
+            section("QR 이력")
+            show_df(query("""select qr_code as QR, status as 상태, issued_at as 발번, replaced_at as 대체, replaced_by as "새 QR"
+                             from qr_history where cell_id = %s order by issued_at""", (r.cell_id,)))
+            lots = [r.lot_id] + ([x.strip() for x in r.rework_lots.split("→")] if r.rework_lots else [])
+            section("공정 이력 (원래 LOT → REWORK LOT)")
+            show_df(query("""select lot_id as "LOT", process as 공정, equipment_id as 설비, worker_name as 작업자,
+                                    started_at as 시작시각, ended_at as 종료시각, in_qty as "In", loss_qty as "Loss", out_qty as "Out"
+                             from v_work_done where lot_id = any(%s) order by started_at""", (lots,)),
+                    "공정 작업 이력이 없습니다.")
+            section("이 셀의 검사 · 재작업")
+            show_df(query("""select inspected_at as 시각, process as 공정, result as 결과, defect_code as 코드 from inspection
+                             where cell_id = %s order by inspected_at""", (r.cell_id,)), "검사 불량 기록 없음")
             section("같은 열처리 회차 셀 · 영향 범위")
-            show_df(query('select cell_id as "가상 셀 ID", status as 상태, current_qr as QR from cell where heat_run_id = %s order by sheet_no, pos',
+            show_df(query('select cell_id as "가상 셀 ID", status as 상태, current_qr as QR, current_lot_id as "현재 LOT" from cell where heat_run_id = %s order by sheet_no, pos',
                           (r.heat_run_id,)))
     st.divider()
     section("최근 발번 QR")
-    show_df(query("""select qr_code as QR, qr_status as 상태, cell_id as "가상 셀 ID", lot_id as "LOT", furnace as 호기, seq as 순차
+    show_df(query("""select qr_code as QR, qr_status as 상태, cell_id as "가상 셀 ID", lot_id as "원래 LOT", rework_lots as "REWORK LOT",
+                            furnace as 호기, seq as 순차
                      from v_trace order by qr_code desc limit 20"""))
 
 
@@ -712,11 +759,13 @@ def page_claim():
                      "열처리기": ("heat_date", "기간 안에 같은 열처리기에서 돌린 셀 전부 (넓게)"),
                      "포장": ("pack_date", "기간 안에 필름포장한 셀"),
                      "지그": ("lot_date", f"기간 안에 같은 지그({a.jigs})에 앉았던 셀")}
+            if pd.notna(a.rework_lots):
+                BASIS["REWORK LOT"] = ("rework_date", f"같은 REWORK LOT({a.rework_lots})에서 재작업한 셀")
             c1, c2, c3 = st.columns([2, 1, 1])
             basis = c1.radio("기준", list(BASIS), horizontal=True, key="bs_basis")
             ref = a[BASIS[basis][0]]
             ref = pd.to_datetime(ref).date() if pd.notna(ref) else today_kst()
-            pad = 0 if basis == "열처리 회차" else 1          # 회차는 그날 하루가 기본
+            pad = 0 if basis in ("열처리 회차", "REWORK LOT") else 1          # 회차 · REWORK LOT은 그날 하루가 기본
             d_from = c2.date_input("시작일", value=ref - timedelta(days=pad), key=f"bs_from_{basis}")
             d_to = c3.date_input("종료일", value=ref + timedelta(days=pad), key=f"bs_to_{basis}")
             st.caption(f"**{basis}** 기준: {BASIS[basis][1]} · 기간을 넓히면 범위가 커집니다")
@@ -1072,7 +1121,7 @@ nav = st.navigation({
     "현장 작업": [st.Page(page_receive, title="원장 입고", icon="📦", url_path="receive"),
               st.Page(page_work, title="공정 작업", icon="🛠️", url_path="work"),
               st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),
-              st.Page(page_rework, title="QR · 리워크", icon="🏷️", url_path="rework")],
+              st.Page(page_rework, title="B급 · REWORK LOT", icon="🏷️", url_path="rework")],
     "조회 · 분석": [st.Page(page_history, title="작업 실적 조회", icon="📋", url_path="history"),
                 st.Page(page_trace, title="LOT 역추적", icon="🔍", url_path="trace"),
                 st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),
