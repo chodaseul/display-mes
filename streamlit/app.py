@@ -204,13 +204,17 @@ def page_overview():
                  from heat_run h join cell c on c.heat_run_id = h.heat_run_id
                  where h.run_date between %s and %s""", (d_from, d_to)).iloc[0]
     loss = int(s.defects + s.breaks)
-    metric_row([("투입 셀", f"{int(s.input):,}"), ("출하 셀", f"{int(s.shipped):,}"), ("불량 + 파손", f"{loss:,}"),
-                ("Loss Rate", f"{(loss / s.input * 100) if s.input else 0:.2f}%"), ("LOT 수", f"{int(s.lots)}")])
+    wip = int(s.input - s.shipped - loss)
+    metric_row([("투입 셀", f"{int(s.input):,}"), ("출하 셀", f"{int(s.shipped):,}"), ("재공 (진행 중)", f"{wip:,}"),
+                ("폐기 + 파손", f"{loss:,}"), ("Loss Rate", f"{(loss / s.input * 100) if s.input else 0:.2f}%"),
+                ("LOT 수", f"{int(s.lots)}")])
+    st.caption("투입 = 출하 + 재공 + 폐기·파손 · B급으로 재작업해 살린 셀은 출하에 들어갑니다")
     st.divider()
 
     def cards(group_col, colors, title):
         df = query(f"""select {group_col} as k, count(*) input,
-                              count(*) filter (where c.status in ('정상','출하')) out_cells,
+                              count(*) filter (where c.status = '출하') out_cells,
+                              count(*) filter (where c.status = '정상') wip,
                               count(*) filter (where c.status in ('불량','폐기','파손')) loss,
                               count(distinct h.lot_id) lots
                        from heat_run h join cell c on c.heat_run_id = h.heat_run_id join lot l on l.lot_id = h.lot_id
@@ -230,7 +234,7 @@ def page_overview():
                 with b:
                     centered_metric("Out", f"{r.out_cells:,}")
                     centered_metric("Loss Rate", f"{r.loss / r.input * 100:.2f}%")
-                st.caption(f"단위: 셀 · 실적 {r.lots}건")
+                st.caption(f"단위: 셀 · LOT {r.lots}개 · 재공 {r.wip:,}")
 
     cards("l.model_id", MODEL_COLORS, "모델별 생산 요약")
     cards("h.equipment_id", FURNACE_COLORS, "열처리 호기별 생산 요약")
@@ -763,10 +767,12 @@ def page_claim():
                         format_func=lambda x: f"#{x} | {ci.loc[x, 'status']} | {ci.loc[x, 'cause_type']} 이상 | {ci.loc[x, 'qr_code']}")
     r = ci.loc[pick]
     metric_row([("의심 셀", f"{int(r.suspect_cells):,}"), ("의심 LOT", f"{int(r.suspect_lots)}"),
-                ("이미 출하 (고객 확인 필요)", f"{int(r.shipped):,}"), ("사내 재공 (출하 보류)", f"{int(r.in_house):,}")])
+                ("이미 출하 (고객 확인 필요)", f"{int(r.shipped):,}"), ("사내 재공 (출하 보류)", f"{int(r.in_house):,}"),
+                ("폐기 · 파손 (조치 불필요)", f"{int(r.scrapped):,}")])
     show_df(query("""select cc.lot_id as "LOT", cc.heat_run_id as 열처리회차,
                             count(*) as 셀, count(*) filter (where cc.status_at_claim = '출하') as 출하됨,
-                            count(*) filter (where cc.status_at_claim in ('정상','불량','리워크')) as 사내재공
+                            count(*) filter (where cc.status_at_claim in ('정상','불량','리워크')) as 사내재공,
+                            count(*) filter (where cc.status_at_claim in ('폐기','파손')) as "폐기·파손"
                      from claim_cell cc where cc.claim_id = %s group by 1, 2 order by 1""", (int(pick),)))
     with st.form("claim_update"):
         c1, c2 = st.columns([1, 3])
@@ -784,7 +790,8 @@ def page_claim():
 @st.cache_data(ttl=3600, show_spinner="결정트리 학습 중...")
 def _defect_tree():
     from defect_tree import evaluate, importance, rules, train
-    df = query("select furnace, seq, model_id, jig_use, row_no, col_no, defect from v_defect_features")
+    df = query("""select furnace, seq, model_id, jig_use, row_no, col_no, defect from v_defect_features
+                  where run_date >= current_date - 30""")   # 데이터가 매일 쌓이므로 최근 30일로 학습
     if df.empty or df.defect.sum() == 0:
         return None
     model, X, y, test = train(df)
@@ -850,17 +857,18 @@ def page_analysis():
 
     with tabs[3]:
         section("일별 수율")
-        dy = query("select day, lots, input_cells, shipped, defects, breaks, scrapped, yield_pct from v_daily_output")
+        dy = query("""select day, lots, input_cells, shipped, b_grade, defects, breaks, scrapped, yield_pct
+                      from v_daily_output where day < current_date""")   # 오늘은 아직 진행 중이라 제외
         if not dy.empty:
             st.line_chart(dy, x="day", y="yield_pct", y_label="수율 (%)", color="#5FD39A")
             show_df(dy.sort_values("day", ascending=False).rename(columns={
-                "day": "일자", "lots": "LOT", "input_cells": "투입", "shipped": "출하", "defects": "불량",
+                "day": "일자", "lots": "LOT", "input_cells": "투입", "shipped": "출하", "b_grade": "B급 살림", "defects": "외관 불량",
                 "breaks": "파손", "scrapped": "폐기", "yield_pct": "수율(%)"}))
 
 
     with tabs[4]:
         section("불량 예측 · 결정트리", "열처리 호기 · 순차 · 지그 사용 횟수 · 좌석으로 불량 조건을 스스로 찾습니다")
-        st.caption("scikit-learn DecisionTreeClassifier (깊이 3) · 2주 가상 운전 기록의 셀 6만여 개로 학습 · 25%는 시험용으로 떼어둠")
+        st.caption("scikit-learn DecisionTreeClassifier (깊이 3) · 최근 30일 가상 운전 기록의 셀 약 13만 개로 학습 · 25%는 시험용으로 떼어둠")
         tr = _defect_tree()
         if tr is None:
             st.info("학습할 데이터가 없습니다.")
