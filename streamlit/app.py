@@ -781,9 +781,20 @@ def page_claim():
 # =========================================================
 # 7. 분석
 # =========================================================
+
+@st.cache_data(ttl=3600, show_spinner="결정트리 학습 중...")
+def _defect_tree():
+    from defect_tree import evaluate, importance, rules, train
+    df = query("select furnace, seq, model_id, jig_use, row_no, col_no, defect from v_defect_features")
+    if df.empty or df.defect.sum() == 0:
+        return None
+    model, X, y, test = train(df)
+    return rules(model, X, y), importance(model, X), evaluate(model, test)
+
+
 def page_analysis():
     page_title("Analysis", "분석", "지난 운전 기록에서 문제를 찾고, 누가 무엇을 결정할지까지")
-    tabs = st.tabs(["열처리 호기 × 순차", "설비 보전 · MTTR", "지그 수명 × 파손", "일별 실적"])
+    tabs = st.tabs(["열처리 호기 × 순차", "설비 보전 · MTTR", "지그 수명 × 파손", "일별 실적", "🌳 불량 예측 (결정트리)"])
 
     with tabs[0]:
         section("열처리 회차별 외관 불량률")
@@ -847,6 +858,30 @@ def page_analysis():
                 "day": "일자", "lots": "LOT", "input_cells": "투입", "shipped": "출하", "defects": "불량",
                 "breaks": "파손", "scrapped": "폐기", "yield_pct": "수율(%)"}))
 
+
+    with tabs[4]:
+        section("불량 예측 · 결정트리", "열처리 호기 · 순차 · 지그 사용 횟수 · 좌석으로 불량 조건을 스스로 찾습니다")
+        st.caption("scikit-learn DecisionTreeClassifier (깊이 3) · 2주 가상 운전 기록의 셀 6만여 개로 학습 · 25%는 시험용으로 떼어둠")
+        tr = _defect_tree()
+        if tr is None:
+            st.info("학습할 데이터가 없습니다.")
+        else:
+            rl, imp, ev = tr
+            top = rl.iloc[0]
+            base = rl["불량"].sum() / rl["셀"].sum() * 100
+            st.info(f"**모델이 찾은 가장 위험한 조건** {top['조건']} → 불량률 {top['불량률(%)']:.2f}% "
+                    f"(전체 평균 {base:.2f}%의 {top['불량률(%)'] / base:.1f}배)  \n"
+                    f"**현장에서 쓰면** 위험도 상위 20% 셀만 골라 검사해도 시험 데이터 불량의 {ev['상위 20% 위험 셀이 잡은 불량']}%를 잡습니다")
+            c1, c2 = st.columns([3, 2])
+            with c1:
+                st.markdown("**트리가 나눈 조건 (불량률 높은 순)**")
+                st.dataframe(rl, width="stretch", hide_index=True,
+                             column_config={"불량률(%)": st.column_config.ProgressColumn("불량률(%)", min_value=0,
+                                                                                     max_value=float(rl["불량률(%)"].max()), format="%.2f%%")})
+            with c2:
+                st.markdown("**변수 중요도** (트리가 많이 쓴 기준)")
+                st.bar_chart(imp.set_index("변수"), height=260, color="#F0954A")
+            st.caption(f"시험 셀 {ev['시험 셀']:,}개 · 시험 불량 {ev['시험 불량']}개 · 데이터가 쌓일수록 다시 학습합니다")
 
 # =========================================================
 # 8. 알람 · 텔레그램 호출
