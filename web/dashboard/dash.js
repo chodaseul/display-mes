@@ -82,8 +82,9 @@
     }
     const ids = calls.map((a) => a.alarm_id);
     const callRows = ids.length ? await rest("alarm_call?select=alarm_id,call_level,worker_id,sent_at,responded_at&alarm_id=in.(" + ids.join(",") + ")") : [];
-    const doneToday = done.filter((d) => d.ended_at >= today);
-    const doneYday = done.filter((d) => d.ended_at < today);
+    const t0 = new Date(today).getTime();                     // 시각은 글자가 아니라 시간값으로 비교 (+09:00 / Z 섞임)
+    const doneToday = done.filter((d) => new Date(d.ended_at).getTime() >= t0);
+    const doneYday = done.filter((d) => new Date(d.ended_at).getTime() < t0);
     S = { eq, jigs, queue, heats, done, doneToday, doneYday, daily, alarms, stops, resp, calls, callRows, furnace,
           dotToday: dotToday.length, reworkToday: reworkToday.length, faults, claims, at: new Date() };
   }
@@ -168,7 +169,7 @@
           return `<div class="m ${LAMP[e.status] === "ok" ? "" : LAMP[e.status]}" data-eq="${id}">
             <div class="m-h"><span>${id.replace("HT-0", "")}호기</span><i class="lamp ${w ? LAMP[e.status] : e.status === "가동" ? "idle" : LAMP[e.status]}" title="${e.status}"></i></div>
             ${w ? `<div class="lot">${w.lot_id}${h ? ` · ${h.seq}순차` : ""}</div><div class="bar"><i style="width:${pct}%"></i></div>
-                   <div class="t"><span>${h ? h.temp_set + "℃" : ""}</span><span>${left ? `${Math.floor(left / 60)}h ${left % 60}m 남음` : "곧 종료"}</span></div>`
+                   <div class="t" title="${h ? "설정 " + h.temp_set + "℃" : ""}"><span>${left ? `${Math.floor(left / 60)}시간 ${left % 60}분 남음` : "곧 종료"}</span></div>`
                 : `<div class="lot idle">${e.status === "가동" ? "대기 중 (비어 있음)" : e.status}</div><div class="bar"></div><div class="t"><span></span><span></span></div>`}
           </div>`; }).join("")}</div>`;
       } else {
@@ -318,7 +319,7 @@
   function bindLots() { $("dBody").querySelectorAll("tr[data-lot]").forEach((tr) => (tr.onclick = () => openLot(tr.dataset.lot))); }
 
   function openShipments() {
-    const rows = S.doneToday.slice().sort((a, b) => b.ended_at.localeCompare(a.ended_at));
+    const rows = S.doneToday.slice().sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at));
     const by = PROCESSES.map((p) => { const d = rows.filter((x) => x.process === p); return [p, d.length, sum(d, (x) => x.in_qty), sum(d, (x) => x.loss_qty), sum(d, (x) => x.out_qty)]; });
     drawer("Today", "오늘 공정별 실적", `${kv([["출하", fmt(shipped(S.doneToday)) + "셀"], ["계획 (지금까지)", fmt(planByNow()) + "셀"], ["Loss", fmt(sum(rows, (x) => x.loss_qty)) + "셀"]])}
       <table class="t"><tr><th>공정</th><th>LOT</th><th>In</th><th>Loss</th><th>Out</th></tr>${by.map((r) => `<tr class="clk" data-p="${r[0]}"><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td><td>${fmt(r[3])}</td><td>${fmt(r[4])}</td></tr>`).join("")}</table>
@@ -419,7 +420,7 @@
     const d = S.doneToday.filter((x) => !p || x.process === p);
     drawer("Process", p || "라인 안 LOT 전체", `${kv([["진행", q.filter((x) => x.work_status === "진행").length], ["대기", q.filter((x) => x.work_status === "대기").length], ["오늘 처리", `${d.length} LOT`]])}
       ${q.length ? `<table class="t"><tr><th>LOT</th><th>모델</th><th>공정</th><th>상태</th><th>설비</th><th>셀</th><th>경과</th></tr>${q.map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${x.lot_id}</td><td>${x.model_id}</td><td>${x.process}</td><td style="color:${x.work_status === "HOLD" ? "var(--warn)" : x.work_status === "진행" ? "var(--ok)" : "var(--mut)"}">${x.work_status}</td><td>${x.equipment_id || "-"}</td><td>${fmt(x.good_cells)}</td><td>${x.elapsed_min != null ? x.elapsed_min + "분" : "-"}</td></tr>`).join("")}</table>` : '<div class="note">지금 이 공정에 LOT 이 없습니다</div>'}
-      ${d.length ? `<div><h3>오늘 끝난 작업</h3><table class="t"><tr><th>종료</th><th>LOT</th><th>설비</th><th>In</th><th>Loss</th><th>Out</th></tr>${d.sort((a, b) => b.ended_at.localeCompare(a.ended_at)).map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${hm(x.ended_at)}</td><td>${x.lot_id}</td><td>${x.equipment_id || "-"}</td><td>${fmt(x.in_qty)}</td><td>${fmt(x.loss_qty)}</td><td>${fmt(x.out_qty)}</td></tr>`).join("")}</table></div>` : ""}`);
+      ${d.length ? `<div><h3>오늘 끝난 작업</h3><table class="t"><tr><th>종료</th><th>LOT</th><th>설비</th><th>In</th><th>Loss</th><th>Out</th></tr>${d.sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at)).map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${hm(x.ended_at)}</td><td>${x.lot_id}</td><td>${x.equipment_id || "-"}</td><td>${fmt(x.in_qty)}</td><td>${fmt(x.loss_qty)}</td><td>${fmt(x.out_qty)}</td></tr>`).join("")}</table></div>` : ""}`);
     bindLots();
   }
 
