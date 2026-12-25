@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0B141F">
+  <meta name="theme-color" content="#0A131D">
   <title>Display MES · 관제 모니터링</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -14,47 +14,48 @@
 <body>
   <header class="top">
     <div class="brand"><span class="logo">D</span><div><b>Display MES</b><small>A-Line · 관제 모니터링</small></div></div>
+    <div id="shift" class="shift"></div>
     <div class="topright">
       <span id="src" class="chip">연결 중…</span>
       <span id="clock" class="chip mono">--:--:--</span>
     </div>
   </header>
 
-  <main class="grid">
-    <section class="kpis" id="kpis"></section>
-
-    <section class="card flowcard">
-      <div class="ch"><h2>공정 흐름</h2><span class="hint">공정을 누르면 LOT 목록</span></div>
-      <div id="flow" class="flow"></div>
+  <main class="page">
+    <!-- 1. 오늘 생산 -->
+    <section class="band">
+      <div class="band-h"><h2>오늘 생산</h2><span id="dayHint" class="hint"></span></div>
+      <div id="kpis" class="kpis"></div>
     </section>
 
-    <section class="card jigcard">
-      <div class="ch"><h2>지그 현황 <span id="jigTotal" class="muted"></span></h2><span class="hint">칸 하나 = 지그 1개 · 누르면 좌석판</span></div>
-      <div id="jigBar" class="stackbar"></div>
-      <div id="jigLegend" class="legend"></div>
-      <div id="jigGrid" class="jiggrid"></div>
-      <div class="jigfoot">
-        <div><h3>사용 중 지그 위치</h3><div id="jigLoc" class="mini"></div></div>
-        <div><h3>사용 횟수별 파손 (1,000셀당)</h3><div id="jigLife" class="mini"></div></div>
-        <div><h3>투입 가능 예측</h3><div id="jigForecast" class="forecast"></div></div>
+    <!-- 2. 공정 라인 -->
+    <section class="card linecard">
+      <div class="ch"><h2>공정 라인</h2>
+        <div class="legend-s"><span><i class="lamp ok"></i>가동</span><span><i class="lamp warn"></i>주의</span><span><i class="lamp bad"></i>정지</span><span class="hint">공정·설비를 누르면 상세</span></div>
       </div>
+      <div id="line" class="line"></div>
+      <div id="loops" class="loops"></div>
     </section>
 
-    <section class="card eqcard">
-      <div class="ch"><h2>설비 상태</h2><span class="hint">설비를 누르면 이력</span></div>
-      <div id="equip" class="equip"></div>
+    <!-- 3. 추세 · 예외 -->
+    <section class="card trendcard">
+      <div class="ch"><h2>누적 출하 <span class="muted">오늘 vs 어제 · 계획</span></h2><span id="trendNote" class="hint"></span></div>
+      <div id="trend" class="trend"></div>
     </section>
-
     <section class="card excard">
       <div class="ch"><h2>지금 봐야 할 것</h2><span id="exCount" class="badge">0</span></div>
       <div id="exceptions" class="exlist"></div>
     </section>
 
+    <!-- 4. 품질 · 보전 -->
+    <section class="card qcard">
+      <div class="ch"><h2>열처리 회차별 외관 불량률</h2><span class="hint">누적 · 막대를 누르면 회차 상세</span></div>
+      <div id="quality" class="quality"></div>
+    </section>
     <section class="card mttrcard">
-      <div class="ch"><h2>설비 보전 · MTTR</h2><span class="hint">지난 2주</span></div>
+      <div class="ch"><h2>설비 보전 · MTTR</h2><span class="hint">정지 → 재가동</span></div>
       <div id="mttr" class="mttr"></div>
     </section>
-
     <section class="card callcard">
       <div class="ch"><h2>최근 알람 호출</h2><span class="hint">텔레그램 1차 → 2차 → 3차</span></div>
       <div id="calls" class="calls"></div>

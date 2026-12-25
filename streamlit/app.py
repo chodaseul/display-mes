@@ -650,7 +650,7 @@ def page_history():
         st.warning("조건에 해당하는 작업 실적이 없습니다.")
         return
     metric_row([("작업 건수", f"{len(df):,} 건"), ("In", f"{int(df['In'].sum()):,}"), ("Loss", f"{int(df['Loss'].sum()):,}"),
-                ("평균 작업 시간", f"{df['작업(분)'].mean():.1f} 분")])
+                ("평균 작업 시간", f"{df['작업(분)'].mean():.0f} 분")])
     show_df(df)
 
 
@@ -819,20 +819,20 @@ def page_analysis():
 
     with tabs[1]:
         section("설비 정지 · 복구")
-        ar = query("""select shift, count(*) as alarms, round(avg(ack_minutes)::numeric, 1) as avg_ack_min,
-                             round(avg(reached_level)::numeric, 2) as avg_call_level
+        ar = query("""select shift, count(*) as alarms, round(avg(ack_minutes))::int as avg_ack_min,
+                             round(100.0 * avg((reached_level >= 2)::int))::int as escalated_pct
                       from v_alarm_response where grade = '상' and acked_at is not null group by 1 order by 1""")
-        sl = query("select shift, sum(lost_cells) as lost_cells, round(avg(stop_minutes)::numeric,1) as avg_stop_min from v_stop_loss group by 1")
-        mt = query("""select count(*) as stops, round(avg(stop_minutes)::numeric, 1) as mttr,
-                             round(avg(stop_minutes) filter (where shift = '주간')::numeric, 1) as mttr_day,
-                             round(avg(stop_minutes) filter (where shift = '야간')::numeric, 1) as mttr_night,
+        sl = query("select shift, sum(lost_cells) as lost_cells, round(avg(stop_minutes))::int as avg_stop_min from v_stop_loss group by 1")
+        mt = query("""select count(*) as stops, round(avg(stop_minutes))::int as mttr,
+                             round(avg(stop_minutes) filter (where shift = '주간'))::int as mttr_day,
+                             round(avg(stop_minutes) filter (where shift = '야간'))::int as mttr_night,
                              sum(lost_cells) as lost
                       from v_stop_loss where run_at is not null""")
         if not mt.empty and mt.stops[0]:
             k = st.columns(4)
-            k[0].metric("MTTR (평균 복구 시간)", f"{mt.mttr[0]:.1f}분", help="설비 정지 → 재가동까지 평균. 응답 시간 + 조치 시간")
-            k[1].metric("주간 MTTR", f"{mt.mttr_day[0]:.1f}분")
-            k[2].metric("야간 MTTR", f"{mt.mttr_night[0]:.1f}분", delta=f"{mt.mttr_night[0] - mt.mttr_day[0]:+.1f}분 vs 주간", delta_color="inverse")
+            k[0].metric("MTTR (평균 복구 시간)", f"{mt.mttr[0]}분", help="설비 정지 → 재가동까지 평균. 응답 시간 + 조치 시간")
+            k[1].metric("주간 MTTR", f"{mt.mttr_day[0]}분")
+            k[2].metric("야간 MTTR", f"{mt.mttr_night[0]}분", delta=f"{mt.mttr_night[0] - mt.mttr_day[0]:+d}분 vs 주간", delta_color="inverse")
             k[3].metric("정지 손실 합계", f"{int(mt.lost[0]):,}셀", help=f"정지 {int(mt.stops[0])}회")
         if not ar.empty:
             m = ar.merge(sl, on="shift", how="left")
@@ -842,20 +842,22 @@ def page_analysis():
             d = m.set_index("shift")
             if {"주간", "야간"} <= set(d.index):
                 st.info(f"**발견** 야간 평균 응답 {d.loc['야간','avg_ack_min']}분 · 주간 {d.loc['주간','avg_ack_min']}분, "
-                        f"야간은 평균 {d.loc['야간','avg_call_level']}차 호출까지 감 · 야간 정지 손실 {int(d.loc['야간','lost_cells']):,}셀  \n"
+                        f"야간 상 알람의 {d.loc['야간','escalated_pct']}%가 2차 호출까지 감 · 야간 정지 손실 {int(d.loc['야간','lost_cells']):,}셀  \n"
                         f"**결정 (생산 관리자)** 야간 1차 무응답 10분 → 2차 자동 호출을 텔레그램으로 강제, 응답 시간을 주간 수준으로")
-            show_df(m.rename(columns={"shift": "근무", "alarms": "상 알람", "avg_ack_min": "평균 응답(분)", "avg_call_level": "평균 호출 단계",
+            show_df(m.rename(columns={"shift": "근무", "alarms": "상 알람", "avg_ack_min": "평균 응답(분)", "escalated_pct": "2차 이상 호출(%)",
                                       "lost_cells": "정지 손실(셀)", "avg_stop_min": "평균 정지(분)"}))
 
     with tabs[2]:
         section("지그 사용 횟수별 파손")
-        jb = query("select use_band, jigs, cells, breaks, breaks_per_1k from v_jig_life_break")
+        jb = query("""select use_band, jigs, cells, breaks,
+                             round(10000.0 * breaks / nullif(cells, 0))::int as per_10k
+                      from v_jig_life_break""")
         if not jb.empty:
-            st.bar_chart(jb, x="use_band", y="breaks_per_1k", y_label="1,000셀당 파손", color="#F0954A")
-            hi = jb.iloc[-1]; lo = jb.iloc[:-1].breaks_per_1k.mean()
-            st.info(f"**발견** 사용 {hi.use_band}회 지그의 파손 {hi.breaks_per_1k}건/1,000셀 · 그 이하 평균 {lo:.2f}건의 {hi.breaks_per_1k / lo:.0f}배  \n"
+            st.bar_chart(jb, x="use_band", y="per_10k", y_label="셀 1만 개당 파손 (개)", color="#F0954A")
+            hi = jb.iloc[-1]; lo = jb.iloc[:-1].per_10k.mean()
+            st.info(f"**발견** 사용 {hi.use_band}회 지그는 셀 1만 개당 {hi.per_10k}개 파손 · 그 이하는 평균 {lo:.0f}개 → {hi.per_10k / lo:.0f}배  \n"
                     f"**결정 (설비·지그 담당)** 사용 150회를 교체 기준으로, 140회부터 틀어짐 검사 주기 단축")
-            show_df(jb.rename(columns={"use_band": "사용 횟수", "jigs": "지그 수", "cells": "셀", "breaks": "파손", "breaks_per_1k": "1,000셀당 파손"}))
+            show_df(jb.rename(columns={"use_band": "사용 횟수", "jigs": "지그 수", "cells": "셀", "breaks": "파손", "per_10k": "1만 셀당 파손"}))
 
     with tabs[3]:
         section("일별 수율")
