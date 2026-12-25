@@ -252,20 +252,59 @@ def page_overview():
 
 
 # =========================================================
+# 0-2. 수주 · 출하 (간이 ERP)
+# =========================================================
+def page_order():
+    page_title("Sales Order", "수주 · 출하", "수주 → 원장 입고(LOT) → 출하 셀 수로 진행률 · 납기 판단")
+    o = query("select * from v_order_progress order by due_date desc, order_no desc")
+    if not o.empty:
+        metric_row([("진행 중 수주", f"{int(o.status.isin(['접수', '생산 중']).sum())} 건"),
+                    ("납기 지연", f"{int((o.status == '지연').sum())} 건"),
+                    ("출하 완료", f"{int((o.status == '출하 완료').sum())} 건"),
+                    ("누적 출하 셀", f"{int(o.shipped.sum()):,}")])
+    section("수주 등록")
+    models = query("select m.model_id, c.name as customer from model m join customer c using (customer_id) order by 1")
+    mi = models.set_index("model_id")
+    with st.form("order"):
+        c1, c2, c3 = st.columns(3)
+        model = c1.selectbox("모델", models.model_id, format_func=lambda m: f"{m} | {mi.loc[m, 'customer']}")
+        qty = c2.number_input("수량 (셀)", min_value=100, step=100, value=1900)
+        due = c3.date_input("납기", value=date.today() + timedelta(days=7), min_value=date.today())
+        if st.form_submit_button("수주 등록", type="primary"):
+            run("select fn_order_create(%s, %s, %s)", (model, int(qty), due), "수주 {result} 등록 · 원장 입고에서 LOT을 만드세요")
+    st.divider()
+    section("수주 진행 현황", "출하 셀 ÷ 수주 수량 = 진행률 · 납기가 지났는데 덜 나가면 지연")
+    if o.empty:
+        st.info("수주가 없습니다.")
+        return
+    st.dataframe(
+        o.rename(columns={"order_no": "수주", "customer_id": "고객사", "model_id": "모델", "order_qty": "수주 수량",
+                          "due_date": "납기", "lots": "LOT", "shipped": "출하", "wip": "재공", "remaining": "잔량",
+                          "progress_pct": "진행률", "status": "상태"})
+         [["수주", "상태", "고객사", "모델", "수주 수량", "납기", "LOT", "출하", "재공", "잔량", "진행률"]],
+        width="stretch", hide_index=True,
+        column_config={"진행률": st.column_config.ProgressColumn("진행률", min_value=0, max_value=100, format="%.0f%%")})
+
+
+# =========================================================
 # 1. 원장 입고
 # =========================================================
 def page_receive():
     page_title("Receiving", "원장 입고", "원장 박스 1개 = LOT 1개 = 원장 50장")
     section("원장 입고")
     st.caption("원장 박스 1개 = LOT 1개 = 원장 50장. 가상 셀 ID는 가공이 끝나면 500개가 생성되고 지그 5개에 배정됩니다.")
-    models = query("select m.model_id, c.name as customer from model m join customer c using (customer_id) order by 1")
-    with st.form("receive"):
-        c1, c2 = st.columns(2)
-        model = c1.selectbox("▼ 모델", models["model_id"],
-                             format_func=lambda m: f"{m} | {models.set_index('model_id').loc[m, 'customer']}")
-        order_no = c2.text_input("수주 번호", value="SO-001")
-        if st.form_submit_button("입고", type="primary"):
-            run("select fn_receive_lot(%s, %s)", (model, order_no or None), "{result} 입고 완료 · 가공 대기")
+    orders = query("""select order_no, model_id, customer_id, remaining, due_date, status from v_order_progress
+                      where status in ('접수','생산 중','지연') order by due_date, order_no""")
+    if orders.empty:
+        st.info("진행 중인 수주가 없습니다. 먼저 [수주 · 출하] 화면에서 수주를 등록하세요.")
+    else:
+        oi = orders.set_index("order_no")
+        with st.form("receive"):
+            order_no = st.selectbox("▼ 수주 선택 (모델은 수주를 따라갑니다)", orders.order_no,
+                                    format_func=lambda o: f"{o} | {oi.loc[o, 'model_id']} · {oi.loc[o, 'customer_id']} | "
+                                                          f"남은 {int(oi.loc[o, 'remaining']):,}셀 | 납기 {oi.loc[o, 'due_date']} | {oi.loc[o, 'status']}")
+            if st.form_submit_button("입고", type="primary"):
+                run("select fn_receive_for_order(%s)", (order_no,), "{result} 입고 완료 · 가공 대기")
     st.divider()
     section("가공 대기 LOT")
     show_df(query("""select lot_id as "LOT", model_id as 모델, created_at as 입고시각 from v_work_queue
@@ -881,7 +920,8 @@ _ASSETS = Path(__file__).resolve().parent / "assets"
 st.logo(str(_ASSETS / "logo.png"), size="large", icon_image=str(_ASSETS / "icon.png"))
 
 nav = st.navigation({
-    "현황": [st.Page(page_overview, title="생산 현황", icon="📈", url_path="overview", default=True)],
+    "현황": [st.Page(page_overview, title="생산 현황", icon="📈", url_path="overview", default=True),
+             st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order")],
     "현장 작업": [st.Page(page_receive, title="원장 입고", icon="📦", url_path="receive"),
               st.Page(page_work, title="공정 작업", icon="🛠️", url_path="work"),
               st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),
