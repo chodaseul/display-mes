@@ -1,0 +1,11 @@
+# Streamlit 테마 — 관제 화면(web/dashboard)과 같은 어두운 계열
+[theme]
+base = "dark"
+primaryColor = "#F0954A"
+backgroundColor = "#0E1824"
+secondaryBackgroundColor = "#16263A"
+textColor = "#E6EDF3"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"

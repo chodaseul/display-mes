@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>Display MES 시스템 구성도와 사용 매뉴얼</title>
+<style>
+@page{size:A4 landscape;margin:0}
+*{box-sizing:border-box}
+:root{--main:#B9583A;--main2:#F6E6DF;--teal:#2F6F73;--teal2:#E3F0EF;--pur:#5B4A9B;--pur2:#ECE9F6;--ink:#222;--mut:#666;--line:#D9D2CC;--bg:#FBF8F5}
+body{margin:0;font-family:'Noto Sans CJK KR','Noto Sans KR',sans-serif;color:var(--ink);font-size:11.5px;line-height:1.5}
+.page{width:297mm;height:210mm;padding:11mm 13mm 9mm;position:relative;page-break-after:always;overflow:hidden}
+.page:last-child{page-break-after:auto}
+h1{font-size:22px;margin:0}
+h2{font-size:17px;margin:0 0 8px;padding-left:9px;border-left:5px solid var(--main)}
+h3{font-size:13px;margin:0 0 6px;color:var(--main)}
+.sub{color:var(--mut);font-size:11px;margin-top:2px}
+.foot{position:absolute;bottom:5mm;left:0;right:0;text-align:center;font-size:9px;color:#999}
+.box{background:var(--bg);border-radius:10px;padding:10px 12px}
+table{border-collapse:collapse;width:100%;font-size:11px}
+th{background:var(--main);color:#fff;font-weight:600;padding:5px 7px;text-align:left}
+td{border-bottom:1px solid var(--line);padding:5px 7px;vertical-align:top}
+td.n{text-align:center;width:28px}
+.badge{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--main);color:#fff;font-size:10.5px;font-weight:700;text-align:center;line-height:18px}
+.tag{display:inline-block;font-size:10px;padding:0 6px;border-radius:9px;border:1px solid currentColor;white-space:nowrap}
+.done{color:#3B7A57}.plan{color:#A06A18}
+.flow{display:flex;gap:6px;align-items:stretch}
+.flow .st{flex:1;border:1.5px solid var(--main);border-radius:9px;padding:7px 6px;text-align:center;background:#fff}
+.flow .st b{display:block;color:var(--main);font-size:12px;margin-bottom:3px}
+.flow .st span{font-size:10.5px;color:#444}
+.flow .ar{align-self:center;color:var(--main);font-size:16px}
+.flow .st.last{background:var(--main)}
+.flow .st.last b,.flow .st.last span{color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.steps li{display:flex;gap:9px;align-items:flex-start}
+.steps li .badge{flex:none;margin-top:1px}
+code{font-family:'Noto Sans Mono CJK KR',monospace;background:#EFE9E4;padding:0 4px;border-radius:3px;font-size:10.5px}
+pre{font-family:'Noto Sans Mono CJK KR',monospace;background:#2B2B2B;color:#F2F2F2;border-radius:8px;padding:8px 10px;font-size:10.5px;margin:4px 0 0;line-height:1.55;white-space:pre-wrap}
+img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block}
+.cap{font-size:10px;color:var(--mut);margin-top:3px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kpi{border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff}
+.kpi b{display:block;font-size:20px;color:var(--main)}
+.kpi span{font-size:10.5px;color:var(--mut)}
+</style></head><body>
+
+<!-- ======================= 1. 구성도 ======================= -->
+<div class="page">
+  <div style="display:flex;justify-content:space-between;align-items:end">
+    <div><h1>Display MES 시스템 구성도와 사용 매뉴얼</h1>
+      <div class="sub">가상 디스플레이 공장 MES · 기준일 2026-11-16 · 작성 조다슬</div></div>
+    <div class="kpis" style="width:520px">
+      <div class="kpi"><b>3개</b><span>화면 (작업·분석·관제)</span></div>
+      <div class="kpi"><b>7공정</b><span>원장 입고 ~ 포장·출하</span></div>
+      <div class="kpi"><b>600개</b><span>지그 · 2주 운전 기록</span></div>
+      <div class="kpi"><b>66,000</b><span>셀 추적 데이터</span></div>
+    </div>
+  </div>
+  <h2 style="margin-top:12px">1. 시스템 구성도</h2>
+  <svg viewBox="0 0 1000 490" width="100%" height="470" style="display:block">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8A4A35"/></marker>
+      <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#999"/></marker>
+    </defs>
+    <style>text{font-family:'Noto Sans CJK KR',sans-serif}.t{font-size:15px;font-weight:700}.s{font-size:11.5px;fill:#444}.l{font-size:11px;fill:#8A4A35;font-weight:600}</style>
+
+    <!-- 1 사용자 -->
+    <rect x="10" y="150" width="140" height="170" rx="12" fill="#F4F4F4" stroke="#999" stroke-width="1.3"/>
+    <rect x="30" y="140" width="100" height="20" rx="10" fill="#999"/><text x="80" y="154" text-anchor="middle" font-size="10.5" fill="#fff">서비스 밖 · 사람</text>
+    <circle cx="28" cy="180" r="10" fill="#B9583A"/><text x="28" y="184" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">1</text>
+    <text x="85" y="186" text-anchor="middle" class="t">사용자</text>
+    <text x="80" y="214" text-anchor="middle" class="s">작업자 · 반장</text>
+    <text x="80" y="232" text-anchor="middle" class="s">공정 작업 입력</text>
+    <text x="80" y="262" text-anchor="middle" class="s">관리자</text>
+    <text x="80" y="280" text-anchor="middle" class="s">분석 · 결정</text>
+    <text x="80" y="306" text-anchor="middle" font-size="10.5" fill="#888">PC · 폰</text>
+
+    <!-- 서비스 범위 -->
+    <rect x="185" y="20" width="610" height="430" rx="16" fill="none" stroke="#B9583A" stroke-width="1.6" stroke-dasharray="8 6"/>
+    <rect x="205" y="10" width="190" height="20" rx="10" fill="#B9583A"/><text x="300" y="24" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="600">Display MES 범위 (점선 안쪽)</text>
+
+    <!-- 2 Streamlit -->
+    <rect x="210" y="50" width="265" height="250" rx="12" fill="#B9583A"/>
+    <circle cx="228" cy="70" r="10" fill="#fff"/><text x="228" y="74" text-anchor="middle" font-size="11" fill="#B9583A" font-weight="700">2</text>
+    <text x="350" y="76" text-anchor="middle" class="t" fill="#fff">현장 작업 · 분석 화면</text>
+    <text x="342" y="94" text-anchor="middle" font-size="11" fill="#FBE3D9">Python Streamlit · 내 PC에서 실행</text>
+    <g font-size="11.5">
+      <rect x="225" y="105" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="121" text-anchor="middle" font-weight="700" fill="#B9583A">공정 작업</text><text x="342" y="136" text-anchor="middle" class="s">시작 → HOLD/재개 → 종료 · 불량 입력</text>
+      <rect x="225" y="149" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="165" text-anchor="middle" font-weight="700" fill="#B9583A">지그 세척 · 검사</text><text x="342" y="180" text-anchor="middle" class="s">세척 시작/종료 · 틀어짐 판정</text>
+      <rect x="225" y="193" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="209" text-anchor="middle" font-weight="700" fill="#B9583A">QR · 리워크 · 역추적</text><text x="342" y="224" text-anchor="middle" class="s">QR 하나로 LOT·호기·순차 찾기</text>
+      <rect x="225" y="237" width="235" height="50" rx="7" fill="#fff"/><text x="342" y="254" text-anchor="middle" font-weight="700" fill="#B9583A">📊 분석</text><text x="342" y="269" text-anchor="middle" class="s">호기×순차 불량 · MTTR · 지그 수명</text><text x="342" y="283" text-anchor="middle" class="s">발견 → 결정까지 표시</text>
+    </g>
+
+    <!-- 3 관제 -->
+    <rect x="210" y="330" width="265" height="100" rx="12" fill="#fff" stroke="#B9583A" stroke-width="1.6"/>
+    <circle cx="228" cy="350" r="10" fill="#B9583A"/><text x="228" y="354" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">3</text>
+    <text x="350" y="356" text-anchor="middle" class="t">관제 화면</text>
+    <text x="342" y="375" text-anchor="middle" class="s">HTML · JS · 배포: Vercel</text>
+    <text x="342" y="395" text-anchor="middle" class="s">LOT·열처리·재공·지그 실시간 (5초)</text>
+    <text x="342" y="413" text-anchor="middle" class="s">읽기 전용 · 공개 키</text>
+
+    <!-- 4 Supabase -->
+    <rect x="530" y="110" width="240" height="190" rx="12" fill="#ECE9F6" stroke="#5B4A9B" stroke-width="1.6"/>
+    <circle cx="548" cy="130" r="10" fill="#5B4A9B"/><text x="548" y="134" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">4</text>
+    <text x="658" y="136" text-anchor="middle" class="t" fill="#3E3270">데이터 저장소</text>
+    <text x="650" y="154" text-anchor="middle" font-size="11" fill="#5B4A9B">Supabase · PostgreSQL</text>
+    <text x="650" y="180" text-anchor="middle" class="s">LOT · 셀 · 지그 좌석 · 열처리 태그</text>
+    <text x="650" y="198" text-anchor="middle" class="s">QR · 리워크 · 작업 실적 · 알람</text>
+    <text x="650" y="222" text-anchor="middle" font-size="11.5" font-weight="700" fill="#3E3270">규칙은 DB 함수가 지킨다</text>
+    <text x="650" y="240" text-anchor="middle" class="s">인터락 · 파손 좌석 당김</text>
+    <text x="650" y="258" text-anchor="middle" class="s">리워크 2회 초과 폐기</text>
+    <text x="650" y="282" text-anchor="middle" font-size="10.5" fill="#777">관제는 읽기만 (행 단위 보안)</text>
+
+    <!-- 5 텔레그램 -->
+    <rect x="530" y="330" width="240" height="100" rx="12" fill="#fff" stroke="#A06A18" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <circle cx="548" cy="350" r="10" fill="#A06A18"/><text x="548" y="354" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">5</text>
+    <text x="658" y="356" text-anchor="middle" class="t" fill="#7A4F10">텔레그램 알람</text>
+    <text x="650" y="376" text-anchor="middle" class="s">상 알람 → 1차 당직 폰</text>
+    <text x="650" y="394" text-anchor="middle" class="s">10분 무응답 → 2차 · 3차</text>
+    <text x="650" y="414" text-anchor="middle" font-size="10.5" fill="#A06A18" font-weight="600">구현 예정 (11/18)</text>
+
+    <!-- 6 설비 -->
+    <rect x="830" y="110" width="160" height="190" rx="12" fill="#F4F4F4" stroke="#999" stroke-width="1.3" stroke-dasharray="6 4"/>
+    <rect x="845" y="100" width="130" height="20" rx="10" fill="#999"/><text x="910" y="114" text-anchor="middle" font-size="10.5" fill="#fff">서비스 밖 · 확장 예정</text>
+    <circle cx="848" cy="140" r="10" fill="#777"/><text x="848" y="144" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">6</text>
+    <text x="915" y="146" text-anchor="middle" class="t">설비 · 센서</text>
+    <text x="910" y="178" text-anchor="middle" class="s">OpenCV</text><text x="910" y="194" text-anchor="middle" font-size="10.5" fill="#777">지그 틀어짐 측정</text>
+    <text x="910" y="222" text-anchor="middle" class="s">Arduino</text><text x="910" y="238" text-anchor="middle" font-size="10.5" fill="#777">열처리 온도</text>
+    <text x="910" y="266" text-anchor="middle" class="s">PLC</text><text x="910" y="282" text-anchor="middle" font-size="10.5" fill="#777">포장검사 리젝트</text>
+
+    <!-- 보는 방법 -->
+    <rect x="830" y="330" width="160" height="100" rx="10" fill="#fff" stroke="#ddd"/>
+    <text x="910" y="350" text-anchor="middle" font-size="11.5" font-weight="700">보는 방법</text>
+    <circle cx="848" cy="368" r="8" fill="#B9583A"/><text x="848" y="371.5" text-anchor="middle" font-size="9" fill="#fff">1</text><text x="862" y="372" font-size="10.5">번호 = 2장 표 번호</text>
+    <line x1="842" y1="390" x2="856" y2="390" stroke="#B9583A" stroke-dasharray="4 3" stroke-width="1.5"/><text x="862" y="394" font-size="10.5">MES 범위</text>
+    <line x1="842" y1="410" x2="856" y2="410" stroke="#999" stroke-dasharray="4 3" stroke-width="1.5"/><text x="862" y="414" font-size="10.5">예정 · 확장</text>
+
+    <!-- 화살표 -->
+    <line x1="150" y1="215" x2="207" y2="215" stroke="#8A4A35" stroke-width="1.6" marker-end="url(#a)"/>
+    <text x="166" y="205" text-anchor="middle" class="l">입력</text>
+    <line x1="477" y1="190" x2="527" y2="190" stroke="#8A4A35" stroke-width="1.6" marker-end="url(#a)" marker-start="url(#a)"/>
+    <text x="502" y="182" text-anchor="middle" class="l">읽기·쓰기</text>
+    <path d="M560 302 L560 316 L500 316 L500 375 L478 375" fill="none" stroke="#8A4A35" stroke-width="1.6" marker-end="url(#a)"/>
+    <text x="506" y="326" class="l" text-anchor="start">읽기</text>
+    <line x1="650" y1="302" x2="650" y2="327" stroke="#A06A18" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#a)"/>
+    <text x="656" y="319" class="l" fill="#A06A18">알람</text>
+    <path d="M208 400 L120 400 L120 322" fill="none" stroke="#8A4A35" stroke-width="1.6" marker-end="url(#a)"/>
+    <text x="127" y="393" text-anchor="start" class="l">반장 확인</text>
+    <path d="M650 432 L650 466 L60 466 L60 322" fill="none" stroke="#A06A18" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#a)"/>
+    <text x="350" y="482" text-anchor="middle" class="l" fill="#A06A18">당직자 폰 알림 · 응답(ACK)</text>
+    <line x1="828" y1="205" x2="773" y2="205" stroke="#999" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#g)"/>
+    <text x="812" y="197" text-anchor="middle" font-size="10.5" fill="#888">측정값</text>
+  </svg>
+  <div class="foot">1 / 6</div>
+</div>
+
+<!-- ======================= 2. 구성 요소 + 흐름 ======================= -->
+<div class="page">
+  <h2>2. 구성 요소</h2>
+  <table>
+    <tr><th class="n">No</th><th style="width:140px">구성 요소</th><th style="width:170px">이름 (폴더 · 파일)</th><th>역할</th><th style="width:170px">기술 · 배포</th><th style="width:80px">상태</th></tr>
+    <tr><td class="n"><span class="badge">1</span></td><td>사용자</td><td>-</td><td>작업자·반장: 공정 작업 입력 / 관리자: 분석 보고 결정</td><td>웹 브라우저</td><td>-</td></tr>
+    <tr><td class="n"><span class="badge">2</span></td><td>현장 작업 · 분석 화면</td><td><code>streamlit/app.py</code><br><code>run_streamlit.bat</code></td><td>생산 현황, 원장 입고, 공정 작업(시작·HOLD·종료), 지그 세척·검사, QR 리워크, 작업 실적 조회, LOT 역추적, 분석</td><td>Python Streamlit<br>내 PC 실행</td><td><span class="tag done">완료</span></td></tr>
+    <tr><td class="n"><span class="badge">3</span></td><td>관제 화면</td><td><code>web/dashboard/</code></td><td>LOT·열처리 호기·재공·지그 상태를 5초마다 보여줌. 클릭 상세·지그 600개 현황은 개편 중</td><td>HTML · JS<br>Vercel</td><td><span class="tag plan">개편 중</span></td></tr>
+    <tr><td class="n"><span class="badge">4</span></td><td>데이터 저장소</td><td><code>db/001 ~ 006 .sql</code></td><td>테이블 · 인터락 함수 · 분석 뷰 · 2주 가상 운전 기록 · 관제 읽기 권한</td><td>Supabase<br>PostgreSQL</td><td><span class="tag done">완료</span></td></tr>
+    <tr><td class="n"><span class="badge">5</span></td><td>텔레그램 알람</td><td><code>alarm/</code> (예정)</td><td>상 알람을 1차 당직자에게, 10분 무응답이면 2차·3차로. 응답 시간 기록</td><td>Telegram Bot API</td><td><span class="tag plan">11/18</span></td></tr>
+    <tr><td class="n"><span class="badge">6</span></td><td>설비 · 센서</td><td>-</td><td>OpenCV 지그 틀어짐, Arduino 열처리 온도, PLC 포장검사 리젝트</td><td>OpenCV · Arduino · PLC</td><td><span class="tag plan">확장</span></td></tr>
+  </table>
+
+  <h2 style="margin-top:16px">3. LOT 하나가 흘러가는 길</h2>
+  <div class="flow">
+    <div class="st"><b>① 원장 입고</b><span>LOT 생성<br>원장 50장</span></div><div class="ar">▶</div>
+    <div class="st"><b>② 가공</b><span>종료 시 가상 셀 500개<br>지그 5개 자동 배정</span></div><div class="ar">▶</div>
+    <div class="st"><b>③ 열처리</b><span>시작 시 인터락<br>열처리 태그 발번</span></div><div class="ar">▶</div>
+    <div class="st"><b>④ 외관검사</b><span>불량 유형별<br>수량 입력</span></div><div class="ar">▶</div>
+    <div class="st"><b>⑤ 필름포장</b><span>종료 시 QR 발번<br>지그 → 세척 대기</span></div><div class="ar">▶</div>
+    <div class="st"><b>⑥ 포장검사</b><span>불량 셀은<br>리워크 (새 QR)</span></div><div class="ar">▶</div>
+    <div class="st last"><b>⑦ 포장·출하</b><span>정상 셀 출하<br>LOT 완료</span></div>
+  </div>
+
+  <div class="grid2" style="margin-top:14px">
+    <div class="box">
+      <h3>셀을 어떻게 끝까지 추적하나</h3>
+      <table>
+        <tr><th>단계</th><th>셀을 알아보는 방법</th></tr>
+        <tr><td>원장 입고</td><td>LOT 번호 (원장 박스)</td></tr>
+        <tr><td>가공 ~ 필름포장</td><td>가상 셀 ID + <b>지그 좌석 (행·열)</b></td></tr>
+        <tr><td>열처리 후</td><td>+ 열처리 태그 (호기-날짜-순차)</td></tr>
+        <tr><td>필름포장 후</td><td><b>실물 셀 QR</b> (고객사 규칙)</td></tr>
+      </table>
+    </div>
+    <div class="box">
+      <h3>DB가 막아주는 것 (인터락)</h3>
+      <ul class="steps">
+        <li><span class="badge">1</span><span>모델마다 들어갈 수 있는 열처리 호기가 정해져 있다 (A100 → HT-01·02, B200 → HT-03)</span></li>
+        <li><span class="badge">2</span><span>세척·검사를 안 거친 지그, 사용 금지 지그가 섞인 LOT은 열처리에 못 들어간다</span></li>
+        <li><span class="badge">3</span><span>사용 가능한 지그가 5개 미만이면 가공을 시작할 수 없다</span></li>
+        <li><span class="badge">4</span><span>파손이 나면 그 셀을 빼고 뒤 셀들이 한 칸씩 앞으로 당겨진다</span></li>
+        <li><span class="badge">5</span><span>리워크는 2번까지. 3번째 불량이면 폐기</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot">2 / 6</div>
+</div>
+
+<!-- ======================= 4. 처음 한 번 설정 ======================= -->
+<div class="page">
+  <h2>4. 처음 한 번만 하는 설정</h2>
+  <div class="grid2">
+    <div class="box">
+      <h3>A. 데이터 저장소 (Supabase) — SQL 6개를 순서대로</h3>
+      <ul class="steps">
+        <li><span class="badge">1</span><span>supabase.com → 프로젝트 → 왼쪽 <b>SQL Editor</b> → New query</span></li>
+        <li><span class="badge">2</span><span><code>db</code> 폴더의 파일을 하나씩 열어 전체 복사 → 붙여넣기 → <b>Run</b><br>
+          <code>001_common</code> → <code>002_mes_core</code> → <code>003_dashboard_read</code> → <code>004_ops_analysis</code> → <code>005_simulate</code></span></li>
+        <li><span class="badge">3</span><span>가상 공장 2주치 기록 만들기 (약 10초)<pre>select fn_simulate();</pre></span></li>
+        <li><span class="badge">4</span><span>마지막으로 <code>006_work</code> 실행 (공정 작업 기능)</span></li>
+      </ul>
+      <p class="cap">모든 SQL은 다시 실행해도 안전하다. fn_simulate()를 다시 돌리면 그 뒤에 006도 다시 실행한다.</p>
+    </div>
+    <div class="box">
+      <h3>B. 현장 작업 화면 (Streamlit) — 내 PC</h3>
+      <ul class="steps">
+        <li><span class="badge">1</span><span><code>.env.example</code>을 복사해 <code>.env</code>로 이름 바꾸기</span></li>
+        <li><span class="badge">2</span><span><code>.env</code>의 <code>DATABASE_URL</code>에 Supabase 연결 주소 넣기<br><span class="cap">Supabase → Connect → Session pooler 주소. 비밀번호 칸을 내 DB 비밀번호로</span></span></li>
+        <li><span class="badge">3</span><span><code>run_streamlit.bat</code> 더블클릭 → 브라우저가 열린다</span></li>
+      </ul>
+      <p class="cap">처음 한 번은 PowerShell에서 패키지 설치가 필요하다</p>
+      <pre>cd display-mes
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r streamlit\requirements.txt</pre>
+    </div>
+    <div class="box">
+      <h3>C. 관제 화면</h3>
+      <ul class="steps">
+        <li><span class="badge">1</span><span><code>web/dashboard/config.js</code>에 Supabase 주소와 <b>공개 키(publishable)</b>가 들어 있다</span></li>
+        <li><span class="badge">2</span><span>내 PC: <code>index.html</code> 더블클릭 → 오른쪽 아래 <b>● LIVE · Supabase</b>가 뜨면 연결 성공</span></li>
+        <li><span class="badge">3</span><span>인터넷 주소로: Vercel → Import → display-mes → Root Directory <code>web/dashboard</code> → Deploy</span></li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>D. 지키는 규칙</h3>
+      <ul class="steps">
+        <li><span class="badge">1</span><span><code>.env</code> (DB 비밀번호 · 텔레그램 토큰)는 GitHub에 올리지 않는다</span></li>
+        <li><span class="badge">2</span><span>관제 화면은 공개 키로 <b>읽기만</b> 한다. 쓰기는 비밀번호가 있는 Streamlit만</span></li>
+        <li><span class="badge">3</span><span>규칙(인터락)은 화면이 아니라 DB 함수에 둔다 → 어느 화면에서 들어와도 같은 규칙</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot">3 / 6</div>
+</div>
+
+<!-- ======================= 5. 공정 작업 ======================= -->
+<div class="page">
+  <h2>5. 공정 작업 화면 사용법</h2>
+  <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:14px">
+    <div>
+      <div class="flow" style="margin-bottom:10px">
+        <div class="st"><b>공정 선택</b><span>가공 ~ 포장·출하<br>지그 세척 · 지그 검사</span></div><div class="ar">▶</div>
+        <div class="st"><b>작업 시작</b><span>LOT · 설비 · 작업자<br>시작 시간 기록</span></div><div class="ar">▶</div>
+        <div class="st"><b>HOLD / 재개</b><span>사유 기록<br>HOLD 시간 따로 집계</span></div><div class="ar">▶</div>
+        <div class="st last"><b>작업 종료</b><span>불량 수량 입력<br>확인 팝업 → 종료</span></div>
+      </div>
+      <table>
+        <tr><th style="width:80px">공정</th><th>종료하면 자동으로</th><th style="width:95px">입력하는 불량</th></tr>
+        <tr><td>가공</td><td>가상 셀 500개 생성 · 사용 가능 지그 5개에 좌석 배정 · 지그 <b>사용 중</b></td><td>파손</td></tr>
+        <tr><td>열처리</td><td>시작할 때 인터락 검사 + 열처리 태그 발번 / 종료 시각 기록</td><td>파손 (좌석 당김)</td></tr>
+        <tr><td>외관검사</td><td>입력한 수량만큼 불량 처리 · 검사 이력</td><td>스크래치 · 이물 · 파손</td></tr>
+        <tr><td>필름포장</td><td>정상 셀 전부 <b>QR 발번</b> · 지그에서 하차 · 지그 <b>세척 대기</b></td><td>필름 불량</td></tr>
+        <tr><td>포장검사</td><td>불량 셀 표시 → QR · 리워크 메뉴에서 재작업</td><td>필름 · 스크래치 · 이물</td></tr>
+        <tr><td>포장·출하</td><td>정상 셀 출하 · LOT 완료</td><td>-</td></tr>
+      </table>
+      <div class="box" style="margin-top:10px">
+        <h3>화면에 보이는 숫자</h3>
+        <ul class="steps">
+          <li><span class="badge">1</span><span>위쪽 4칸: 대기 LOT · 진행 중 · HOLD · 오늘 완료</span></li>
+          <li><span class="badge">2</span><span>In / Loss / Out: 불량을 입력하면 바로 계산된다 (In − 불량 = Out)</span></li>
+          <li><span class="badge">3</span><span>실적 표: 작업 시간은 HOLD 시간을 뺀 값</span></li>
+        </ul>
+      </div>
+    </div>
+    <div>
+      <img class="shot" src="m_work.png" style="height:330px;object-fit:cover;object-position:top">
+      <div class="cap">공정 작업 · 가공 — 위: 대기/진행/HOLD/오늘 완료, 아래: [작업 시작] 박스. 스크롤하면 [작업 종료]와 실적</div>
+      <img class="shot" src="w2.png" style="margin-top:8px;height:255px;object-fit:cover;object-position:top">
+      <div class="cap">작업 종료 확인 팝업 — In · Loss · Out, 불량 내역, 비고를 보여주고 한 번 더 확인</div>
+    </div>
+  </div>
+  <div class="foot">4 / 6</div>
+</div>
+
+<!-- ======================= 6. 지그 · 다른 메뉴 ======================= -->
+<div class="page">
+  <h2>6. 지그 한 바퀴</h2>
+  <div class="flow">
+    <div class="st"><b>사용 가능</b><span>가공 종료 때<br>5개씩 자동 배정</span></div><div class="ar">▶</div>
+    <div class="st"><b>사용 중</b><span>셀이 좌석에 앉아<br>열처리까지 이동</span></div><div class="ar">▶</div>
+    <div class="st"><b>세척 대기</b><span>필름포장 종료 때<br>자동으로 바뀜</span></div><div class="ar">▶</div>
+    <div class="st"><b>세척 중</b><span>지그 세척 탭<br>여러 개 한 번에</span></div><div class="ar">▶</div>
+    <div class="st"><b>검사 대기</b><span>세척 종료 때<br>자동으로 바뀜</span></div><div class="ar">▶</div>
+    <div class="st last"><b>틀어짐 검사</b><span>1.00mm 이하 → 사용 가능<br>초과 → 사용 금지 + 알람</span></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px">
+    <div>
+      <img class="shot" src="m_jig.png" style="height:250px;object-fit:cover;object-position:top">
+      <div class="cap">공정 작업 · 지그 세척 탭 — 세척 대기 지그를 오래 기다린 순으로 넣는다</div>
+    </div>
+    <div>
+      <h2 style="font-size:15px">7. 다른 메뉴</h2>
+      <table>
+        <tr><th style="width:95px">메뉴</th><th>언제 쓰나</th></tr>
+        <tr><td>생산 현황</td><td>첫 화면. 기간을 고르면 투입·출하·Loss Rate, 모델별·호기별 카드, 일자별 Trend, 공정별 재공</td></tr>
+        <tr><td>원장 입고</td><td>원장 박스가 들어오면 LOT 생성. 가공 대기로 들어간다</td></tr>
+        <tr><td>지그 좌석판</td><td>지그 10×10 좌석에 어떤 셀이 앉아 있는지. 설비가 보낸 파손 좌표를 직접 넣을 수도 있다</td></tr>
+        <tr><td>QR · 리워크</td><td>포장검사 불량 셀을 재작업 → 새 QR. 이전 QR은 '대체됨'으로 남는다</td></tr>
+        <tr><td>작업 실적 조회</td><td>기간 · 공정 · LOT으로 검색. 시작·종료·작업 시간·In/Loss/Out</td></tr>
+        <tr><td>LOT 역추적</td><td>고객 클레임 QR 하나 → 셀 · LOT · 열처리 호기 · 순차 · 공정 이력 · 같은 회차 셀</td></tr>
+        <tr><td>📊 분석</td><td>지난 2주 기록에서 문제를 찾고 결정을 적는다 (다음 장)</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="foot">5 / 6</div>
+</div>
+
+<!-- ======================= 8. 분석 + 시연 ======================= -->
+<div class="page">
+  <h2>8. 📊 분석 — 데이터로 찾은 것과 결정</h2>
+  <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:14px">
+    <table>
+      <tr><th style="width:110px">탭</th><th>발견</th><th>결정</th></tr>
+      <tr><td>열처리 호기×순차</td><td>HT-02 3순차만 불량률 4.2% (다른 회차 약 1%)</td><td>3순차 전 HT-02 예열 조건 점검</td></tr>
+      <tr><td>설비 보전 · MTTR</td><td>평균 복구 48.9분. 야간 55.9분 · 주간 42.0분</td><td>야간 알람 에스컬레이션 → 텔레그램</td></tr>
+      <tr><td>지그 수명 × 파손</td><td>사용 150회 이상 지그만 파손이 약 10배</td><td>150회 도달 지그 교체 · 점검</td></tr>
+      <tr><td>일별 실적</td><td>투입 · 출하 · 불량 · 파손 · 수율 추이</td><td>-</td></tr>
+    </table>
+    <img class="shot" src="m_ana.png" style="height:200px;object-fit:cover;object-position:top">
+  </div>
+
+  <h2 style="margin-top:14px">9. 5분 시연 순서</h2>
+  <div class="flow">
+    <div class="st"><b>① 분석</b><span>HT-02 3순차<br>막대 하나만 튐</span></div><div class="ar">▶</div>
+    <div class="st"><b>② 역추적</b><span>QR 하나 →<br>호기 · 순차 · 영향 셀</span></div><div class="ar">▶</div>
+    <div class="st"><b>③ 원장 입고</b><span>새 LOT 만들기</span></div><div class="ar">▶</div>
+    <div class="st"><b>④ 가공</b><span>시작 → 종료<br>지그 5개 배정</span></div><div class="ar">▶</div>
+    <div class="st"><b>⑤ 열처리</b><span>B200을 HT-01에 →<br>인터락에 막힘</span></div><div class="ar">▶</div>
+    <div class="st"><b>⑥ 파손</b><span>열처리 종료 때 파손 2<br>→ 좌석판 확인</span></div><div class="ar">▶</div>
+    <div class="st last"><b>⑦ 관제 화면</b><span>LIVE로<br>바로 반영</span></div>
+  </div>
+
+  <h2 style="margin-top:14px">10. 이런 메시지가 뜨면</h2>
+  <table>
+    <tr><th style="width:290px">메시지</th><th>뜻</th><th style="width:280px">이렇게</th></tr>
+    <tr><td>🔌 DB 연결 실패 · 비밀번호가 틀렸어</td><td>.env 의 DB 비밀번호가 Supabase와 다르다</td><td>.env 의 DATABASE_URL 비밀번호 고치고 새로고침</td></tr>
+    <tr><td>🔌 Supabase 서버에 연결이 안 돼</td><td>인터넷 문제, 또는 프로젝트가 일시정지(Paused)</td><td>Supabase 대시보드에서 Restore</td></tr>
+    <tr><td>🔒 인터락: 모델 ○○은(는) HT-0○ 투입 불가</td><td>그 모델은 그 호기에 넣을 수 없다</td><td>열처리 탭 위의 허용 호기 확인</td></tr>
+    <tr><td>🔒 인터락: 지그 ○○ 상태 불가</td><td>세척·검사 전이거나 사용 금지 지그</td><td>지그 세척 → 지그 검사 먼저</td></tr>
+    <tr><td>🔒 사용 가능한 지그가 5개 미만</td><td>가공을 끝내도 셀을 실을 지그가 없다</td><td>지그 세척 · 검사로 사용 가능 지그 만들기</td></tr>
+    <tr><td>⚠️ 폐기: 리워크 2회 초과</td><td>세 번째 불량이라 셀을 폐기했다</td><td>정상 동작 (규칙)</td></tr>
+  </table>
+  <div class="foot">6 / 6 · 학습용 포트폴리오 · 공장 · 고객사 · 수치는 모두 가상</div>
+</div>
+</body></html>

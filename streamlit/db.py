@@ -1,0 +1,69 @@
+"""DB 연결 도우미. DATABASE_URL 은 저장소 루트의 .env 에서 읽는다."""
+from pathlib import Path
+import os
+
+import pandas as pd
+import psycopg
+from psycopg.types.numeric import FloatLoader
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+
+class DbError(Exception):
+    """인터락 등 DB가 거절한 이유를 화면에 그대로 보여주기 위한 예외."""
+
+
+def _url() -> str:
+    url = os.getenv("DATABASE_URL")
+    if not url:                                   # 배포(Streamlit Cloud)에서는 Secrets 에서 읽는다
+        try:
+            import streamlit as st
+            url = st.secrets.get("DATABASE_URL")
+        except Exception:
+            url = None
+    if not url:
+        raise DbError("DATABASE_URL 이 없습니다. 내 PC: .env 에 넣기 / 배포: Streamlit 앱 Settings → Secrets 에 DATABASE_URL = \"...\" 넣기")
+    url = url.strip().strip('"').strip("'").strip()
+    if url.upper().startswith("DATABASE_URL"):   # 'DATABASE_URL=' 까지 같이 붙여넣은 경우
+        url = url.split("=", 1)[1].strip().strip('"').strip("'").strip()
+    if not url.startswith(("postgresql://", "postgres://")):
+        raise DbError("DATABASE_URL 형식이 이상합니다. postgresql:// 로 시작해야 합니다 (Secrets 값 확인)")
+    return url
+
+
+def _friendly(e: Exception) -> str:
+    text = str(e)
+    if "invalid dsn" in text or "missing \"=\"" in text or "invalid connection option" in text:
+        return "DATABASE_URL 형식이 이상합니다. 비밀번호에 @ # / 같은 특수문자가 있으면 Supabase 에서 비밀번호를 바꿔주세요."
+    if "password authentication failed" in text:
+        return "DB 비밀번호가 틀렸어. .env 의 DATABASE_URL 에서 ':' 와 '@' 사이 비밀번호를 확인해줘."
+    if "could not translate host" in text or "resolve host" in text or "timeout" in text.lower():
+        return "Supabase 서버에 연결이 안 돼. 인터넷, 또는 프로젝트가 Paused 상태인지 확인해줘."
+    return text.splitlines()[0][:300]
+
+
+def query(sql: str, params=None) -> pd.DataFrame:
+    try:
+        with psycopg.connect(_url(), autocommit=True, connect_timeout=10) as conn:
+            conn.adapters.register_loader("numeric", FloatLoader)   # 소수는 float로 (화면 계산용)
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            cols = [d.name for d in cur.description] if cur.description else []
+            return pd.DataFrame(cur.fetchall(), columns=cols)
+    except (psycopg.OperationalError, psycopg.ProgrammingError) as e:
+        raise DbError(_friendly(e)) from None
+
+
+def call(sql: str, params=None):
+    """함수 하나를 실행하고 첫 값을 돌려준다. DB 에러 메시지는 DbError 로 바꾼다."""
+    try:
+        with psycopg.connect(_url(), autocommit=True, connect_timeout=10) as conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            row = cur.fetchone()
+            return row[0] if row else None
+    except (psycopg.OperationalError, psycopg.ProgrammingError) as e:
+        raise DbError(_friendly(e)) from None
+    except psycopg.Error as e:
+        msg = e.diag.message_primary if getattr(e, "diag", None) and e.diag.message_primary else str(e)
+        raise DbError(msg) from None

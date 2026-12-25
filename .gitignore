@@ -1,0 +1,20 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+.venv/
+venv/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+.streamlit/secrets.toml
+
+# 내부 작업 메모 (내 PC에만 보관, 공개 저장소에 올리지 않음)
+AGENTS.md
+docs/DECISIONS.md
+docs/HANDOFF.md
+docs/PROJECT_PLAN.md
+docs/tasks/
+publish_once.bat
+push_log.txt
