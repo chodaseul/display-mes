@@ -173,6 +173,11 @@ def workers():
     return dict(zip(w.worker_id, w.name))
 
 
+def workers_of(*depts):
+    w = query("select worker_id, name from worker where active and dept = any(%s) order by worker_id", (list(depts),))
+    return dict(zip(w.worker_id, w.name))
+
+
 @st.cache_data(ttl=600, show_spinner=False)
 def today_kst() -> date:
     """배포 서버(Streamlit Cloud)는 UTC라서 한국 날짜를 따로 계산한다."""
@@ -489,7 +494,7 @@ def jig_wash():
 
 def jig_inspect():
     insp = query("select carrier_id, use_count from carrier where status = '검사 대기' order by updated_at limit 300")
-    metric_row([("검사 대기 지그", f"{len(insp):,} 개"), ("판정 기준", "1.00 mm 이하"), ("불합격 시", "사용 금지 + 알람")])
+    metric_row([("검사 대기 지그", f"{len(insp):,} 개"), ("판정 기준", "1.00 mm 이하"), ("불합격 시", "사용 금지 → 생산기술 처리 결정")])
     st.caption("세척이 끝난 지그의 틀어짐을 측정합니다. (확장 예정: OpenCV가 체커보드 사진으로 측정)")
     section("틀어짐 검사")
     if insp.empty:
@@ -500,8 +505,10 @@ def jig_inspect():
             c1, c2 = st.columns(2)
             j = c1.selectbox("▼ 지그 선택", insp.carrier_id, format_func=lambda x: f"{x} | 사용 {int(ii.loc[x, 'use_count'])}회")
             skew = c2.number_input("틀어짐 (mm)", 0.0, 5.0, 0.45, 0.05)
+            qs = workers_of("품질")
+            who = st.selectbox("점검자 (품질)", list(qs), format_func=lambda w: qs[w])
             if st.form_submit_button("판정", type="primary"):
-                run("select fn_inspect_carrier(%s, %s::numeric)", (j, skew), j + " 판정: {result}")
+                run("select fn_inspect_carrier(%s, %s::numeric, 1.00, %s)", (j, skew, who), j + " 판정: {result}")
     st.divider()
     section("검사 실적")
     show_df(query("""select inspected_at as 검사시각, carrier_id as 지그, skew_mm as "틀어짐(mm)", result as 결과
@@ -835,6 +842,95 @@ def page_claim():
 
 
 # =========================================================
+# 설비 보전 · 지그 관리 (판정 [품질] → 처리 결정 [생산기술] → 수리 [보전] / 폐기 승인 [생산관리])
+# =========================================================
+def page_jig():
+    page_title("Jig", "지그 관리", "틀어짐 판정 [품질] → 수리 · 폐기 결정 [생산기술] → 수리 완료 [보전] · 폐기 최종 승인 [생산관리]")
+    st.markdown("""
+```
+세척 [제조] → 틀어짐 검사 [품질] ─┬ 합격 → 투입 가능 (판정으로 끝)
+                                └ 불합격 → 사용 금지 · 격리 (즉시)
+                                     → 처리 결정 [생산기술] ─┬ 수리 → 수리 완료 [보전] → 재검사 [품질]
+                                                           └ 폐기 요청 → 최종 승인 [생산관리] → 폐기 · 새 지그 입고
+```""")
+    js = query("select * from v_jig_status")
+    cnt = lambda st_: int((js.disp_status == st_).sum())
+    metric_row([("검사 대기", f"{int((js.status == '검사 대기').sum())}"), ("처리 결정 대기", f"{cnt('처리 결정 대기')}"),
+                ("수리 중", f"{cnt('수리 중')}"), ("폐기 승인 대기", f"{cnt('폐기 승인 대기')}"),
+                ("사용 가능", f"{int((js.status == '사용 가능').sum())}"), ("폐기 누적", f"{int((js.status == '폐기').sum())}")])
+    tabs = st.tabs(["① 틀어짐 검사 [품질]", "② 처리 결정 [생산기술]", "③ 수리 완료 [보전]", "④ 폐기 승인 [생산관리]", "이력"])
+
+    with tabs[0]:
+        jig_inspect()
+
+    with tabs[1]:
+        wait = js[js.disp_status == "처리 결정 대기"].sort_values("status_since")
+        if wait.empty:
+            st.info("처리 결정 대기 지그가 없습니다.")
+        else:
+            show_df(wait[["carrier_id", "last_model", "skew_mm", "use_count", "status_since", "inspector", "last_lot"]].rename(columns={
+                "carrier_id": "지그", "last_model": "마지막 적용 모델", "skew_mm": "틀어짐(mm)", "use_count": "사용 횟수",
+                "status_since": "격리 시각", "inspector": "판정", "last_lot": "마지막 LOT"}))
+            wi = wait.set_index("carrier_id")
+            pt = workers_of("생산기술")
+            with st.form("jig_decide"):
+                c1, c2, c3 = st.columns([2, 1, 2])
+                j = c1.selectbox("▼ 지그", wait.carrier_id, format_func=lambda x: f"{x} | {wi.loc[x, 'skew_mm']}mm | 사용 {wi.loc[x, 'use_count']}회")
+                dec = c2.radio("결정", ["수리", "폐기"], horizontal=True)
+                who = c3.selectbox("결정자 (생산기술)", list(pt), format_func=lambda w: pt[w])
+                reason = st.text_input("사유", placeholder="예: 프레임 교정으로 복구 가능 / 사용 175회 이상 · 재발 위험")
+                if st.form_submit_button("결정", type="primary"):
+                    run("select fn_jig_decide(%s, %s, %s, %s)", (j, dec, who, reason or None), "{result}")
+
+    with tabs[2]:
+        rep_ = js[js.disp_status == "수리 중"].sort_values("decided_at")
+        if rep_.empty:
+            st.info("수리 중인 지그가 없습니다.")
+        else:
+            show_df(rep_[["carrier_id", "last_model", "skew_mm", "disp_reason", "decided_by", "decided_at"]].rename(columns={
+                "carrier_id": "지그", "last_model": "모델", "skew_mm": "틀어짐(mm)", "disp_reason": "사유", "decided_by": "결정", "decided_at": "결정 시각"}))
+            mt = workers_of("보전", "생산기술")
+            with st.form("jig_repair"):
+                c1, c2 = st.columns(2)
+                j = c1.selectbox("▼ 수리 끝난 지그", rep_.carrier_id)
+                who = c2.selectbox("수리자 (보전)", list(mt), format_func=lambda w: mt[w])
+                if st.form_submit_button("수리 완료 → 재검사 대기", type="primary"):
+                    run("select fn_jig_repair_done(%s, %s)", (j, who), "{result}")
+
+    with tabs[3]:
+        ap = js[js.disp_status == "폐기 승인 대기"].sort_values("decided_at")
+        if ap.empty:
+            st.info("폐기 승인 대기 건이 없습니다.")
+        else:
+            show_df(ap[["carrier_id", "last_model", "skew_mm", "use_count", "disp_reason", "decided_by", "decided_at"]].rename(columns={
+                "carrier_id": "지그", "last_model": "마지막 적용 모델", "skew_mm": "틀어짐(mm)", "use_count": "사용 횟수",
+                "disp_reason": "폐기 사유", "decided_by": "요청 (생산기술)", "decided_at": "요청 시각"}))
+            ai = ap.set_index("carrier_id")
+            pm = workers_of("생산관리")
+            with st.form("jig_scrap"):
+                c1, c2 = st.columns(2)
+                j = c1.selectbox("▼ 지그", ap.carrier_id)
+                who = c2.selectbox("승인자 (생산관리)", list(pm), format_func=lambda w: pm[w])
+                note = st.text_input("반려 사유 (반려할 때만)")
+                b1, b2 = st.columns(2)
+                ok = b1.form_submit_button("폐기 승인 · 새 지그 입고", type="primary", width="stretch")
+                no = b2.form_submit_button("반려 → 다시 처리 결정", width="stretch")
+                if ok:
+                    run("select fn_jig_scrap_approve(%s, %s, true)", (int(ai.loc[j, "disp_id"]), who), "{result}")
+                if no:
+                    run("select fn_jig_scrap_approve(%s, %s, false, %s)", (int(ai.loc[j, "disp_id"]), who, note or None), "{result}")
+        st.caption("다른 부서 사람을 고르면 DB 함수가 막습니다 (권한 확인은 화면이 아니라 DB에서)")
+
+    with tabs[4]:
+        show_df(query("""select d.decided_at as 결정시각, d.carrier_id as 지그, j.model_id as 모델, j.skew_mm as "틀어짐(mm)",
+                                wi.name as 판정, d.decision as 결정, wd.name as 결정자, d.status as 상태,
+                                coalesce(wr.name, wa.name) as "수리 · 승인", coalesce(d.done_at, d.approved_at) as 처리시각, d.reason as 사유
+                         from jig_disposition d left join jig_inspection j on j.id = d.inspection_id
+                         left join worker wi on wi.worker_id = j.inspector_id left join worker wd on wd.worker_id = d.decided_by
+                         left join worker wr on wr.worker_id = d.done_by left join worker wa on wa.worker_id = d.approved_by
+                         order by d.id desc limit 100"""), "처리 이력이 없습니다.")
+
+# =========================================================
 # 7. 분석
 # =========================================================
 
@@ -1126,7 +1222,8 @@ nav = st.navigation({
                 st.Page(page_trace, title="LOT 역추적", icon="🔍", url_path="trace"),
                 st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),
                 st.Page(page_analysis, title="분석", icon="📊", url_path="analysis")],
-    "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm")],
+    "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm"),
+               st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig")],
     "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],
 })
 with st.sidebar:

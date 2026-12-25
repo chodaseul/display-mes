@@ -29,6 +29,7 @@
   const JIG = [
     ["사용 중", "var(--s-use)"], ["세척 대기", "var(--s-wash)"], ["세척 중", "var(--s-washing)"],
     ["검사 대기", "var(--s-insp)"], ["사용 가능", "var(--s-ok)"], ["사용 금지", "var(--s-ban)"],
+    ["수리 중", "var(--vio)"], ["폐기", "#3A4757"],
   ];
   const JIG_COLOR = Object.fromEntries(JIG);
   const LAMP = { "가동": "ok", "주의": "warn", "정지": "bad" };
@@ -239,7 +240,8 @@
       <div class="loop" id="loopJ"><span class="tag">지그 순환</span><span class="pth">
         ${nd("라인 위", c["사용 중"], JIG_COLOR["사용 중"])}${ar}${nd("세척 대기", c["세척 대기"], JIG_COLOR["세척 대기"])}${ar}${nd("세척 중", c["세척 중"], JIG_COLOR["세척 중"])}${ar}
         ${nd("검사 대기", c["검사 대기"], JIG_COLOR["검사 대기"], c["검사 대기"] > 60)}${ar}${nd("투입 가능", c["사용 가능"], JIG_COLOR["사용 가능"], c["사용 가능"] < 50)}
-        ${c["사용 금지"] ? `<span class="ar">·</span>${nd("사용 금지", c["사용 금지"], JIG_COLOR["사용 금지"])}` : ""}</span>
+        <span class="ar">·</span>${nd("사용 금지", c["사용 금지"], JIG_COLOR["사용 금지"], c["사용 금지"] > 0)}${ar}${nd("수리 중", c["수리 중"], JIG_COLOR["수리 중"])}
+        <span class="ar">·</span>${nd("폐기", c["폐기"], JIG_COLOR["폐기"])}</span>
         <span class="btn">지그 ${fmt(S.jigs.length)}개 보기 →</span></div>`;
     $("loopJ").onclick = () => openJigFleet();
     $("loopJ").querySelectorAll(".nd.clk").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openJigList(el.dataset.s); }));
@@ -400,7 +402,9 @@
     const rows = await rest(`v_jig_status?select=*&status=eq.${enc(status)}&order=status_since.asc`);
     const longest = rows[0];
     const NOTE = {
-      "사용 금지": "세척 뒤 틀어짐 검사에서 기준(1.00mm)을 넘어 격리된 지그 · 수리하거나 폐기",
+      "사용 금지": "틀어짐 검사 불합격 → 즉시 격리 · [생산기술]이 수리/폐기 결정 · 폐기는 [생산관리] 최종 승인",
+      "수리 중": "[생산기술]이 수리로 결정 → 보전 수리실 · 끝나면 [품질] 재검사",
+      "폐기": "[생산관리] 승인으로 폐기된 지그 · 같은 수만큼 새 지그가 입고 검사로 들어옴",
       "검사 대기": "세척은 끝났고 치수(틀어짐) 검사를 기다리는 중 · 오래 기다린 지그가 위",
       "세척 대기": "필름포장 뒤 지그에서 셀을 내리고 세척을 기다리는 중",
       "세척 중": "세정기(CL-01)에서 세척 중 · 약 30분",
@@ -409,7 +413,7 @@
     };
     drawer("Jig", `${status} 지그 ${fmt(rows.length)}개`, `${kv([["개수", fmt(rows.length)], ["가장 오래", longest ? `${longest.carrier_id} · ${ago(longest.status_since)}` : "-"], ["평균 사용 횟수", rows.length ? Math.round(avg(rows.map((r) => r.use_count))) + "회" : "-"]])}
       <div class="note">${NOTE[status] || ""}</div>
-      ${rows.length ? `<table class="t"><tr><th>지그</th><th>모델</th><th>지금 위치</th><th>이 상태가 된 때</th><th>마지막 사용</th><th>사용</th><th>최근 검사 · 승인</th></tr>
+      ${rows.length ? `<table class="t"><tr><th>지그</th><th>모델</th><th>지금 위치</th><th>이 상태가 된 때</th><th>마지막 사용</th><th>사용</th><th>판정 · 처리</th></tr>
         ${rows.map((r) => `<tr class="clk" data-j="${r.carrier_id}"><td><b>${r.carrier_id}</b></td>
           <td>${r.model_now ? `<b>${r.model_now}</b><br><span class="muted" style="margin:0">적용 중</span>` : r.last_model ? `${r.last_model}<br><span class="muted" style="margin:0">마지막 적용</span>` : "-"}</td>
           <td>${esc(r.location || "-")}</td>
@@ -418,7 +422,9 @@
           <td>${r.use_count}회${r.use_count >= 150 ? " ⚠" : ""}</td>
           <td><span style="color:${r.last_result === "불합격" ? "var(--bad)" : "var(--ink2)"}">${r.skew_mm != null ? (+r.skew_mm).toFixed(2) + "mm" : "-"}${r.last_result ? " · " + r.last_result : ""}</span>
             ${r.inspector ? `<br><span class="muted" style="margin:0">점검 ${esc(r.inspector)}</span>` : ""}
-            ${r.last_result ? (r.approver ? `<br><span class="muted" style="margin:0">승인 ${esc(r.approver)} · ${t(r.approved_at)}</span>` : `<br><b style="color:var(--warn)">승인 대기</b>`) : ""}</td></tr>`).join("")}</table>` : '<div class="note">해당 지그가 없습니다</div>'}`);
+            ${r.disp_status ? `<br><b style="color:${r.disp_status.includes("대기") ? "var(--warn)" : "var(--ink2)"}">${r.disp_status}</b>` : ""}
+            ${r.decided_by ? `<br><span class="muted" style="margin:0">결정 ${esc(r.decided_by)} · ${r.decision}</span>` : ""}
+            ${r.scrap_approver ? `<br><span class="muted" style="margin:0">폐기 승인 ${esc(r.scrap_approver)} · ${t(r.scrap_approved_at)}</span>` : ""}</td></tr>`).join("")}</table>` : '<div class="note">해당 지그가 없습니다</div>'}`);
     $("dBody").querySelectorAll("tr[data-j]").forEach((tr) => (tr.onclick = () => openJig(tr.dataset.j)));
   }
 
@@ -442,7 +448,7 @@
     const [[j], seats, insp, brk] = await Promise.all([
       rest(`v_jig_status?select=*&carrier_id=eq.${enc(id)}`),
       rest(`v_carrier_seats?select=row_no,col_no,cell_id,lot_id&carrier_id=eq.${enc(id)}`),
-      rest(`jig_inspection?select=inspected_at,skew_mm,result,model_id,inspector_id,approved_by,approved_at&carrier_id=eq.${enc(id)}&order=inspected_at.desc&limit=5`),
+      rest(`jig_inspection?select=inspected_at,skew_mm,result,model_id,inspector_id&carrier_id=eq.${enc(id)}&order=inspected_at.desc&limit=5`),
       rest(`break_log?select=occurred_at,row_no,col_no,cell_id,equipment_id&carrier_id=eq.${enc(id)}&order=occurred_at.desc&limit=5`),
     ]);
     const occ = Object.fromEntries(seats.map((s) => [`${s.row_no}-${s.col_no}`, s.cell_id]));
@@ -454,10 +460,11 @@
     const lot = seats[0] && seats[0].lot_id;
     drawer("Jig", id, `${kv([["상태", `<span style="color:${JIG_COLOR[j.status]}">${j.status}</span>`], ["지금 위치", esc(j.location || "-")], ["이 상태가 된 때", `${t(j.status_since)} (${ago(j.status_since)})`]])}
       ${kv([["적용 모델", j.model_now ? `${j.model_now} (적용 중)` : j.last_model ? `${j.last_model} (마지막)` : "-"], ["마지막 사용", j.last_lot ? `${j.last_lot} · ${j.last_furnace || "-"}` : "-"], ["마지막 사용 시각", t(j.last_used_at)]])}
-      ${j.last_result ? kv([["최근 검사", `${(+j.skew_mm).toFixed(2)}mm · <span style="color:${j.last_result === "불합격" ? "var(--bad)" : "var(--ok)"}">${j.last_result}</span>${j.inspected_model ? ` · ${j.inspected_model} 적용 후` : ""}`], ["점검자", esc(j.inspector || "-")], ["승인", j.approver ? `${esc(j.approver)}<br><span class="muted" style="margin:0">${t(j.approved_at)}</span>` : '<span style="color:var(--warn)">승인 대기</span>']]) : ""}
+      ${j.last_result ? kv([["최근 검사", `${(+j.skew_mm).toFixed(2)}mm · <span style="color:${j.last_result === "불합격" ? "var(--bad)" : "var(--ok)"}">${j.last_result}</span>${j.inspected_model ? ` · ${j.inspected_model} 적용 후` : ""}`], ["판정 [품질]", esc(j.inspector || "-")], ["처리", j.disp_status ? `<span style="color:${j.disp_status.includes("대기") ? "var(--warn)" : "var(--ink2)"}">${j.disp_status}</span>` : (j.last_result === "합격" ? "판정으로 종료" : "-")]]) : ""}
+      ${j.decided_by ? kv([["결정 [생산기술]", `${esc(j.decided_by)} · ${j.decision}<br><span class="muted" style="margin:0">${t(j.decided_at)}</span>`], ["수리 [보전]", j.repaired_by ? `${esc(j.repaired_by)}<br><span class="muted" style="margin:0">${t(j.repaired_at)}</span>` : "-"], ["폐기 승인 [생산관리]", j.scrap_approver ? `${esc(j.scrap_approver)}<br><span class="muted" style="margin:0">${t(j.scrap_approved_at)}</span>` : (j.decision === "폐기" ? '<span style="color:var(--warn)">승인 대기</span>' : "-")]]) : ""}
       ${kv([["사용 횟수", `${j.use_count}회${j.use_count >= 150 ? " ⚠" : ""}`], ["검사 시각", t(j.last_inspected_at)], ["기준", "틀어짐 1.00mm 이하"]])}
       ${seats.length ? `<div><h3>좌석판 · LOT <a href="#" id="jLot" style="color:var(--acc)">${lot}</a> · 셀 ${seats.length}/100</h3><div class="seat">${grid}</div><div class="note" style="margin-top:6px">행 = 원장 · 열 = 원장 안 위치 · 주황 점선 = 파손으로 비게 된 좌석</div></div>` : '<div class="note">지금은 셀이 앉아 있지 않은 지그입니다.</div>'}
-      <div><h3>틀어짐 검사 (기준 1.00mm)</h3>${insp.length ? `<table class="t"><tr><th>시각</th><th>모델</th><th>틀어짐</th><th>결과</th><th>점검</th><th>승인</th></tr>${insp.map((i) => `<tr><td>${t(i.inspected_at)}</td><td>${i.model_id || "-"}</td><td>${(+i.skew_mm).toFixed(2)}mm</td><td style="color:${i.result === "합격" ? "var(--ok)" : "var(--bad)"}">${i.result}</td><td>${esc((workers[i.inspector_id] || {}).name || i.inspector_id || "-")}</td><td>${i.approved_by ? esc((workers[i.approved_by] || {}).name || i.approved_by) + "<br>" + t(i.approved_at) : '<span style="color:var(--warn)">승인 대기</span>'}</td></tr>`).join("")}</table>` : '<div class="note">기록 없음</div>'}</div>
+      <div><h3>틀어짐 검사 (기준 1.00mm)</h3>${insp.length ? `<table class="t"><tr><th>시각</th><th>모델</th><th>틀어짐</th><th>판정</th><th>판정자 [품질]</th></tr>${insp.map((i) => `<tr><td>${t(i.inspected_at)}</td><td>${i.model_id || "-"}</td><td>${(+i.skew_mm).toFixed(2)}mm</td><td style="color:${i.result === "합격" ? "var(--ok)" : "var(--bad)"}">${i.result}</td><td>${esc((workers[i.inspector_id] || {}).name || i.inspector_id || "-")}</td></tr>`).join("")}</table>` : '<div class="note">기록 없음</div>'}</div>
       <div><h3>파손 이력</h3>${brk.length ? `<table class="t"><tr><th>시각</th><th>좌석</th><th>설비</th><th>셀</th></tr>${brk.map((b) => `<tr><td>${t(b.occurred_at)}</td><td>${b.row_no}-${b.col_no}</td><td>${b.equipment_id || "-"}</td><td>${b.cell_id || "-"}</td></tr>`).join("")}</table>` : '<div class="note">파손 없음</div>'}</div>`);
     const a = $("jLot"); if (a) a.onclick = (e) => { e.preventDefault(); openLot(lot); };
   }
