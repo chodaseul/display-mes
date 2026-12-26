@@ -38,7 +38,7 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block
 .cap{font-size:10px;color:var(--mut);margin-top:3px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .kpi{border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff}
-.kpi b{display:block;font-size:20px;color:var(--main)}
+.kpi b{display:block;white-space:nowrap;font-size:18px;color:var(--main)}
 .kpi span{font-size:10.5px;color:var(--mut)}
 </style></head><body>
 
@@ -46,12 +46,12 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block
 <div class="page">
   <div style="display:flex;justify-content:space-between;align-items:end">
     <div><h1>Display MES 시스템 구성도와 사용 매뉴얼</h1>
-      <div class="sub">가상 디스플레이 공장 MES · 기준일 2026-11-16 · 작성 조다슬</div></div>
+      <div class="sub">가상 디스플레이 공장 MES · 기준일 2026-12-25 · 작성 조다슬</div></div>
     <div class="kpis" style="width:520px">
       <div class="kpi"><b>3개</b><span>화면 (작업·분석·관제)</span></div>
       <div class="kpi"><b>7공정</b><span>원장 입고 ~ 포장·출하</span></div>
-      <div class="kpi"><b>600개</b><span>지그 · 2주 운전 기록</span></div>
-      <div class="kpi"><b>66,000</b><span>셀 추적 데이터</span></div>
+      <div class="kpi"><b>20대 · 600개</b><span>설비 · 지그</span></div>
+      <div class="kpi"><b>24만+</b><span>셀 추적 (매일 늘어남)</span></div>
     </div>
   </div>
   <h2 style="margin-top:12px">1. 시스템 구성도</h2>
@@ -81,12 +81,12 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block
     <rect x="210" y="50" width="265" height="250" rx="12" fill="#B9583A"/>
     <circle cx="228" cy="70" r="10" fill="#fff"/><text x="228" y="74" text-anchor="middle" font-size="11" fill="#B9583A" font-weight="700">2</text>
     <text x="350" y="76" text-anchor="middle" class="t" fill="#fff">현장 작업 · 분석 화면</text>
-    <text x="342" y="94" text-anchor="middle" font-size="11" fill="#FBE3D9">Python Streamlit · 내 PC에서 실행</text>
+    <text x="342" y="94" text-anchor="middle" font-size="11" fill="#FBE3D9">Python Streamlit · 배포: Streamlit Cloud</text>
     <g font-size="11.5">
       <rect x="225" y="105" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="121" text-anchor="middle" font-weight="700" fill="#B9583A">공정 작업</text><text x="342" y="136" text-anchor="middle" class="s">시작 → HOLD/재개 → 종료 · 불량 입력</text>
-      <rect x="225" y="149" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="165" text-anchor="middle" font-weight="700" fill="#B9583A">지그 세척 · 검사</text><text x="342" y="180" text-anchor="middle" class="s">세척 시작/종료 · 틀어짐 판정</text>
-      <rect x="225" y="193" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="209" text-anchor="middle" font-weight="700" fill="#B9583A">QR · 리워크 · 역추적</text><text x="342" y="224" text-anchor="middle" class="s">QR 하나로 LOT·호기·순차 찾기</text>
-      <rect x="225" y="237" width="235" height="50" rx="7" fill="#fff"/><text x="342" y="254" text-anchor="middle" font-weight="700" fill="#B9583A">📊 분석</text><text x="342" y="269" text-anchor="middle" class="s">호기×순차 불량 · MTTR · 지그 수명</text><text x="342" y="283" text-anchor="middle" class="s">발견 → 결정까지 표시</text>
+      <rect x="225" y="149" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="165" text-anchor="middle" font-weight="700" fill="#B9583A">B급 · REWORK LOT · 지그 관리</text><text x="342" y="180" text-anchor="middle" class="s">100셀 구성 · 부서별 판정 · 승인</text>
+      <rect x="225" y="193" width="235" height="38" rx="7" fill="#fff"/><text x="342" y="209" text-anchor="middle" font-weight="700" fill="#B9583A">역추적 · 클레임 · 고장 접수</text><text x="342" y="224" text-anchor="middle" class="s">의심 범위 조회 · 자동 HOLD · 위험 신호</text>
+      <rect x="225" y="237" width="235" height="50" rx="7" fill="#fff"/><text x="342" y="254" text-anchor="middle" font-weight="700" fill="#B9583A">📊 분석</text><text x="342" y="269" text-anchor="middle" class="s">불량 · MTTR · 지그 수명 · 결정트리</text><text x="342" y="283" text-anchor="middle" class="s">발견 → 결정까지 표시</text>
     </g>
 
     <!-- 3 관제 -->
@@ -94,7 +94,7 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block
     <circle cx="228" cy="350" r="10" fill="#B9583A"/><text x="228" y="354" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">3</text>
     <text x="350" y="356" text-anchor="middle" class="t">관제 화면</text>
     <text x="342" y="375" text-anchor="middle" class="s">HTML · JS · 배포: Vercel</text>
-    <text x="342" y="395" text-anchor="middle" class="s">LOT·열처리·재공·지그 실시간 (5초)</text>
+    <text x="342" y="395" text-anchor="middle" class="s">3D 라인 · 지금 봐야 할 것 (10초 갱신)</text>
     <text x="342" y="413" text-anchor="middle" class="s">읽기 전용 · 공개 키</text>
 
     <!-- 4 Supabase -->
@@ -103,19 +103,19 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block
     <text x="658" y="136" text-anchor="middle" class="t" fill="#3E3270">데이터 저장소</text>
     <text x="650" y="154" text-anchor="middle" font-size="11" fill="#5B4A9B">Supabase · PostgreSQL</text>
     <text x="650" y="180" text-anchor="middle" class="s">LOT · 셀 · 지그 좌석 · 열처리 태그</text>
-    <text x="650" y="198" text-anchor="middle" class="s">QR · 리워크 · 작업 실적 · 알람</text>
+    <text x="650" y="198" text-anchor="middle" class="s">QR · REWORK LOT · HOLD · 알람</text>
     <text x="650" y="222" text-anchor="middle" font-size="11.5" font-weight="700" fill="#3E3270">규칙은 DB 함수가 지킨다</text>
-    <text x="650" y="240" text-anchor="middle" class="s">인터락 · 파손 좌석 당김</text>
-    <text x="650" y="258" text-anchor="middle" class="s">리워크 2회 초과 폐기</text>
+    <text x="650" y="240" text-anchor="middle" class="s">인터락 · 부서 권한 · 품질 HOLD</text>
+    <text x="650" y="258" text-anchor="middle" class="s">가상 공장이 5분마다 진행 (pg_cron)</text>
     <text x="650" y="282" text-anchor="middle" font-size="10.5" fill="#777">관제는 읽기만 (행 단위 보안)</text>
 
     <!-- 5 텔레그램 -->
-    <rect x="530" y="330" width="240" height="100" rx="12" fill="#fff" stroke="#A06A18" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <rect x="530" y="330" width="240" height="100" rx="12" fill="#fff" stroke="#A06A18" stroke-width="1.5"/>
     <circle cx="548" cy="350" r="10" fill="#A06A18"/><text x="548" y="354" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">5</text>
     <text x="658" y="356" text-anchor="middle" class="t" fill="#7A4F10">텔레그램 알람</text>
     <text x="650" y="376" text-anchor="middle" class="s">상 알람 → 1차 당직 폰</text>
     <text x="650" y="394" text-anchor="middle" class="s">10분 무응답 → 2차 · 3차</text>
-    <text x="650" y="414" text-anchor="middle" font-size="10.5" fill="#A06A18" font-weight="600">구현 예정 (11/18)</text>
+    <text x="650" y="414" text-anchor="middle" font-size="10.5" fill="#A06A18" font-weight="600">폰에서 ✅ 확인 버튼</text>
 
     <!-- 6 설비 -->
     <rect x="830" y="110" width="160" height="190" rx="12" fill="#F4F4F4" stroke="#999" stroke-width="1.3" stroke-dasharray="6 4"/>
@@ -140,221 +140,46 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;display:block
     <text x="502" y="182" text-anchor="middle" class="l">읽기·쓰기</text>
     <path d="M560 302 L560 316 L500 316 L500 375 L478 375" fill="none" stroke="#8A4A35" stroke-width="1.6" marker-end="url(#a)"/>
     <text x="506" y="326" class="l" text-anchor="start">읽기</text>
-    <line x1="650" y1="302" x2="650" y2="327" stroke="#A06A18" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#a)"/>
+    <line x1="650" y1="302" x2="650" y2="327" stroke="#A06A18" stroke-width="1.6" marker-end="url(#a)"/>
     <text x="656" y="319" class="l" fill="#A06A18">알람</text>
     <path d="M208 400 L120 400 L120 322" fill="none" stroke="#8A4A35" stroke-width="1.6" marker-end="url(#a)"/>
     <text x="127" y="393" text-anchor="start" class="l">반장 확인</text>
-    <path d="M650 432 L650 466 L60 466 L60 322" fill="none" stroke="#A06A18" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#a)"/>
+    <path d="M650 432 L650 466 L60 466 L60 322" fill="none" stroke="#A06A18" stroke-width="1.6" marker-end="url(#a)"/>
     <text x="350" y="482" text-anchor="middle" class="l" fill="#A06A18">당직자 폰 알림 · 응답(ACK)</text>
     <line x1="828" y1="205" x2="773" y2="205" stroke="#999" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#g)"/>
     <text x="812" y="197" text-anchor="middle" font-size="10.5" fill="#888">측정값</text>
   </svg>
-  <div class="foot">1 / 6</div>
+  <div class="foot">1 / 7</div>
 </div>
 
-<!-- ======================= 2. 구성 요소 + 흐름 ======================= -->
+
 <div class="page">
-  <h2>2. 구성 요소</h2>
-  <table>
-    <tr><th class="n">No</th><th style="width:140px">구성 요소</th><th style="width:170px">이름 (폴더 · 파일)</th><th>역할</th><th style="width:170px">기술 · 배포</th><th style="width:80px">상태</th></tr>
-    <tr><td class="n"><span class="badge">1</span></td><td>사용자</td><td>-</td><td>작업자·반장: 공정 작업 입력 / 관리자: 분석 보고 결정</td><td>웹 브라우저</td><td>-</td></tr>
-    <tr><td class="n"><span class="badge">2</span></td><td>현장 작업 · 분석 화면</td><td><code>streamlit/app.py</code><br><code>run_streamlit.bat</code></td><td>생산 현황, 원장 입고, 공정 작업(시작·HOLD·종료), 지그 세척·검사, QR 리워크, 작업 실적 조회, LOT 역추적, 분석</td><td>Python Streamlit<br>내 PC 실행</td><td><span class="tag done">완료</span></td></tr>
-    <tr><td class="n"><span class="badge">3</span></td><td>관제 화면</td><td><code>web/dashboard/</code></td><td>LOT·열처리 호기·재공·지그 상태를 5초마다 보여줌. 클릭 상세·지그 600개 현황은 개편 중</td><td>HTML · JS<br>Vercel</td><td><span class="tag plan">개편 중</span></td></tr>
-    <tr><td class="n"><span class="badge">4</span></td><td>데이터 저장소</td><td><code>db/001 ~ 006 .sql</code></td><td>테이블 · 인터락 함수 · 분석 뷰 · 2주 가상 운전 기록 · 관제 읽기 권한</td><td>Supabase<br>PostgreSQL</td><td><span class="tag done">완료</span></td></tr>
-    <tr><td class="n"><span class="badge">5</span></td><td>텔레그램 알람</td><td><code>alarm/</code> (예정)</td><td>상 알람을 1차 당직자에게, 10분 무응답이면 2차·3차로. 응답 시간 기록</td><td>Telegram Bot API</td><td><span class="tag plan">11/18</span></td></tr>
-    <tr><td class="n"><span class="badge">6</span></td><td>설비 · 센서</td><td>-</td><td>OpenCV 지그 틀어짐, Arduino 열처리 온도, PLC 포장검사 리젝트</td><td>OpenCV · Arduino · PLC</td><td><span class="tag plan">확장</span></td></tr>
-  </table>
-
-  <h2 style="margin-top:16px">3. LOT 하나가 흘러가는 길</h2>
-  <div class="flow">
-    <div class="st"><b>① 원장 입고</b><span>LOT 생성<br>원장 50장</span></div><div class="ar">▶</div>
-    <div class="st"><b>② 가공</b><span>종료 시 가상 셀 500개<br>지그 5개 자동 배정</span></div><div class="ar">▶</div>
-    <div class="st"><b>③ 열처리</b><span>시작 시 인터락<br>열처리 태그 발번</span></div><div class="ar">▶</div>
-    <div class="st"><b>④ 외관검사</b><span>불량 유형별<br>수량 입력</span></div><div class="ar">▶</div>
-    <div class="st"><b>⑤ 필름포장</b><span>종료 시 QR 발번<br>지그 → 세척 대기</span></div><div class="ar">▶</div>
-    <div class="st"><b>⑥ 포장검사</b><span>불량 셀은<br>리워크 (새 QR)</span></div><div class="ar">▶</div>
-    <div class="st last"><b>⑦ 포장·출하</b><span>정상 셀 출하<br>LOT 완료</span></div>
-  </div>
-
-  <div class="grid2" style="margin-top:14px">
-    <div class="box">
-      <h3>셀을 어떻게 끝까지 추적하나</h3>
-      <table>
-        <tr><th>단계</th><th>셀을 알아보는 방법</th></tr>
-        <tr><td>원장 입고</td><td>LOT 번호 (원장 박스)</td></tr>
-        <tr><td>가공 ~ 필름포장</td><td>가상 셀 ID + <b>지그 좌석 (행·열)</b></td></tr>
-        <tr><td>열처리 후</td><td>+ 열처리 태그 (호기-날짜-순차)</td></tr>
-        <tr><td>필름포장 후</td><td><b>실물 셀 QR</b> (고객사 규칙)</td></tr>
-      </table>
-    </div>
-    <div class="box">
-      <h3>DB가 막아주는 것 (인터락)</h3>
-      <ul class="steps">
-        <li><span class="badge">1</span><span>모델마다 들어갈 수 있는 열처리 호기가 정해져 있다 (A100 → HT-01·02, B200 → HT-03)</span></li>
-        <li><span class="badge">2</span><span>세척·검사를 안 거친 지그, 사용 금지 지그가 섞인 LOT은 열처리에 못 들어간다</span></li>
-        <li><span class="badge">3</span><span>사용 가능한 지그가 5개 미만이면 가공을 시작할 수 없다</span></li>
-        <li><span class="badge">4</span><span>파손이 나면 그 셀을 빼고 뒤 셀들이 한 칸씩 앞으로 당겨진다</span></li>
-        <li><span class="badge">5</span><span>리워크는 2번까지. 3번째 불량이면 폐기</span></li>
-      </ul>
-    </div>
-  </div>
-  <div class="foot">2 / 6</div>
+<h2>2. 구성 요소</h2><table><tr><th style=width:28px>No</th><th style=width:115px>구성 요소</th><th style=width:175px>이름 (폴더 · 주소)</th><th>역할</th><th style=width:150px>기술 · 배포</th><th style=width:55px>상태</th></tr><tr><td><span class="badge">1</span></td><td>사용자</td><td>-</td><td>작업자 · 반장: 작업 입력 / 품질 · 생산기술 · 보전 · 생산관리: 자기 부서의 판정과 승인</td><td>웹 브라우저</td><td>-</td></tr><tr><td><span class="badge">2</span></td><td>현장 작업 · 분석</td><td><code>streamlit/</code><br>display-mes.streamlit.app</td><td>공정 작업, REWORK LOT, 지그 관리, 클레임 · HOLD, 고장 접수, 역추적, 분석</td><td>Streamlit Cloud</td><td><span class="tag done">완료</span></td></tr><tr><td><span class="badge">3</span></td><td>관제 화면</td><td><code>web/dashboard/</code><br>display-mes.vercel.app</td><td>오늘 생산, 지금 봐야 할 것, 3D · 2D 공정 라인, 지그 순환, MTTR. 읽기 전용</td><td>HTML · JS · three.js · Vercel</td><td><span class="tag done">완료</span></td></tr><tr><td><span class="badge">4</span></td><td>데이터 저장소</td><td><code>db/001 ~ 029.sql</code></td><td>테이블, 인터락 함수, 분석 뷰, 실시간 가상 공장</td><td>Supabase · PostgreSQL</td><td><span class="tag done">완료</span></td></tr><tr><td><span class="badge">5</span></td><td>텔레그램 알람</td><td><code>db/007_telegram.sql</code></td><td>상 알람 → 1차 당직, 10분 무응답이면 2차 · 3차. 누가 언제 응답했는지 기록</td><td>Telegram Bot · pg_cron</td><td><span class="tag done">완료</span></td></tr><tr><td><span class="badge">6</span></td><td>설비 · 센서</td><td>-</td><td>OpenCV 지그 틀어짐, 아두이노 열처리 온도, PLC 리젝트</td><td>-</td><td><span class="tag plan">확장</span></td></tr></table><h2 style="margin-top:14px">3. LOT 하나가 흘러가는 길</h2><div class="flow"><div class="st"><b>① 원장 입고</b><span>수주를 골라<br>LOT 생성</span></div><div class="ar">▶</div><div class="st"><b>② 가공</b><span>셀 500개<br>지그 5개 배정</span></div><div class="ar">▶</div><div class="st"><b>③ 열처리</b><span>시작 시 인터락<br>회차 태그</span></div><div class="ar">▶</div><div class="st"><b>④ 외관검사</b><span>불량은<br>전부 폐기</span></div><div class="ar">▶</div><div class="st"><b>⑤ 필름포장</b><span>QR 발번<br>지그 → 세척</span></div><div class="ar">▶</div><div class="st"><b>⑥ 포장검사</b><span>B급은 분리<br>→ REWORK LOT</span></div><div class="ar">▶</div><div class="st last"><b>⑦ 포장·출하</b><span>정상 셀 출하<br>LOT 완료</span></div></div><div class="grid2" style="margin-top:12px"><div class="box"><h3>셀을 어떻게 끝까지 추적하나</h3><table><tr><th style=width:105px>단계</th><th>셀을 알아보는 방법</th></tr><tr><td>원장 입고</td><td>LOT 번호 (원장 박스)</td></tr><tr><td>가공 ~ 필름포장</td><td>가상 셀 ID + <b>지그 좌석 (행 · 열)</b> + 열처리 회차 (호기 · 순차)</td></tr><tr><td>필름포장 후</td><td><b>실물 셀 QR</b> (고객사 규칙)</td></tr><tr><td>재작업</td><td><b>원래 LOT은 그대로</b>, 현재 LOT만 REWORK LOT으로 · 이전 QR도 역추적됨</td></tr></table></div><div class="box"><h3>DB가 막아주는 것 (인터락)</h3><ul class="steps"><li><span class="badge">1</span><span>모델마다 들어갈 수 있는 열처리 호기가 정해져 있음 (A100 → HT-01 · 02, B200 → HT-03)</span></li><li><span class="badge">2</span><span>세척 · 검사를 안 거친 지그, 사용 금지 지그는 열처리 투입 불가 · 가용 지그 5개 미만이면 가공 불가</span></li><li><span class="badge">3</span><span>품질 HOLD 중인 LOT은 작업 시작 · 스캔 · 재개 · 출하 불가</span></li><li><span class="badge">4</span><span>판정과 승인은 그 일을 맡은 부서 사람만 가능</span></li><li><span class="badge">5</span><span>재작업은 셀 기준 2번까지, 그다음 불량은 폐기</span></li></ul></div></div>
+<div class="foot">2 / 7</div>
 </div>
 
-<!-- ======================= 4. 처음 한 번 설정 ======================= -->
 <div class="page">
-  <h2>4. 처음 한 번만 하는 설정</h2>
-  <div class="grid2">
-    <div class="box">
-      <h3>A. 데이터 저장소 (Supabase) — SQL 6개를 순서대로</h3>
-      <ul class="steps">
-        <li><span class="badge">1</span><span>supabase.com → 프로젝트 → 왼쪽 <b>SQL Editor</b> → New query</span></li>
-        <li><span class="badge">2</span><span><code>db</code> 폴더의 파일을 하나씩 열어 전체 복사 → 붙여넣기 → <b>Run</b><br>
-          <code>001_common</code> → <code>002_mes_core</code> → <code>003_dashboard_read</code> → <code>004_ops_analysis</code> → <code>005_simulate</code></span></li>
-        <li><span class="badge">3</span><span>가상 공장 2주치 기록 만들기 (약 10초)<pre>select fn_simulate();</pre></span></li>
-        <li><span class="badge">4</span><span>마지막으로 <code>006_work</code> 실행 (공정 작업 기능)</span></li>
-      </ul>
-      <p class="cap">모든 SQL은 다시 실행해도 안전하다. fn_simulate()를 다시 돌리면 그 뒤에 006도 다시 실행한다.</p>
-    </div>
-    <div class="box">
-      <h3>B. 현장 작업 화면 (Streamlit) — 내 PC</h3>
-      <ul class="steps">
-        <li><span class="badge">1</span><span><code>.env.example</code>을 복사해 <code>.env</code>로 이름 바꾸기</span></li>
-        <li><span class="badge">2</span><span><code>.env</code>의 <code>DATABASE_URL</code>에 Supabase 연결 주소 넣기<br><span class="cap">Supabase → Connect → Session pooler 주소. 비밀번호 칸을 내 DB 비밀번호로</span></span></li>
-        <li><span class="badge">3</span><span><code>run_streamlit.bat</code> 더블클릭 → 브라우저가 열린다</span></li>
-      </ul>
-      <p class="cap">처음 한 번은 PowerShell에서 패키지 설치가 필요하다</p>
-      <pre>cd display-mes
-py -3.12 -m venv .venv
-.venv\Scripts\pip install -r streamlit\requirements.txt</pre>
-    </div>
-    <div class="box">
-      <h3>C. 관제 화면</h3>
-      <ul class="steps">
-        <li><span class="badge">1</span><span><code>web/dashboard/config.js</code>에 Supabase 주소와 <b>공개 키(publishable)</b>가 들어 있다</span></li>
-        <li><span class="badge">2</span><span>내 PC: <code>index.html</code> 더블클릭 → 오른쪽 아래 <b>● LIVE · Supabase</b>가 뜨면 연결 성공</span></li>
-        <li><span class="badge">3</span><span>인터넷 주소로: Vercel → Import → display-mes → Root Directory <code>web/dashboard</code> → Deploy</span></li>
-      </ul>
-    </div>
-    <div class="box">
-      <h3>D. 지키는 규칙</h3>
-      <ul class="steps">
-        <li><span class="badge">1</span><span><code>.env</code> (DB 비밀번호 · 텔레그램 토큰)는 GitHub에 올리지 않는다</span></li>
-        <li><span class="badge">2</span><span>관제 화면은 공개 키로 <b>읽기만</b> 한다. 쓰기는 비밀번호가 있는 Streamlit만</span></li>
-        <li><span class="badge">3</span><span>규칙(인터락)은 화면이 아니라 DB 함수에 둔다 → 어느 화면에서 들어와도 같은 규칙</span></li>
-      </ul>
-    </div>
-  </div>
-  <div class="foot">3 / 6</div>
+<h2>4. 공정 작업</h2><div style="display:grid;grid-template-columns:1.08fr 1fr;gap:14px;margin-top:0px"><div><div class="flow"><div class="st"><b>공정 선택</b><span>가공 ~ 포장·출하<br>세정 · 지그</span></div><div class="ar">▶</div><div class="st"><b>작업 시작</b><span>LOT · 설비<br>작업자</span></div><div class="ar">▶</div><div class="st"><b>HOLD / 재개</b><span>사유 기록<br>시간 따로 집계</span></div><div class="ar">▶</div><div class="st last"><b>작업 종료</b><span>불량 입력<br>확인 팝업</span></div></div><div style="height:10px"></div><table><tr><th style=width:70px>공정</th><th>종료하면 자동으로</th><th style=width:150px>입력하는 불량</th></tr><tr><td>가공</td><td>셀 500개 생성 · 지그 5개에 좌석 배정</td><td>파손</td></tr><tr><td>열처리</td><td>시작할 때 인터락 + 회차 태그 / 종료 시각 기록</td><td>파손 (뒤 셀 좌석 당김)</td></tr><tr><td>외관검사</td><td>불량 셀 폐기 · 검사 이력</td><td>스크래치 · 이 나감 · 이물 · 파손</td></tr><tr><td>세정</td><td>REWORK LOT 전용. 이전 QR을 전부 스캔해야 시작</td><td>-</td></tr><tr><td>필름포장</td><td>QR 발번 · 지그에서 하차 · 지그는 세척 대기</td><td>필름 불량</td></tr><tr><td>포장검사</td><td>B급은 B급 대기로 분리, 나머지 불량은 폐기</td><td>얼룩 · 이물 · 필름 · 스크래치 · 이 나감</td></tr><tr><td>포장·출하</td><td>정상 셀 출하 · 수주 수량에 더함 · LOT 완료</td><td>-</td></tr></table><div class="box" style="margin-top:10px"><h3>수량은 항상 맞아야 한다</h3><b>투입 = 출하 + 폐기 · 파손 + B급 분리</b> (예: 500 = 495 + 4 + 1)<br>B급은 원래 LOT의 출하를 붙잡지 않고 따로 모입니다. 재작업해서 출하하면 원래 LOT의 수주에 더합니다.</div></div><div><img class="shot" src="m_work.png" style="height:400px;object-fit:cover;object-position:top;margin-top:0px"><div class="cap">공정 작업: 위는 공정별 대기 · 진행 · HOLD, 아래는 작업 시작 · 작업 종료 · 실적</div><div class="box" style="margin-top:10px"><h3>HOLD는 두 가지</h3><table><tr><th style=width:75px>종류</th><th>누가 거나</th><th>누가 푸나</th></tr><tr><td>작업 HOLD</td><td>작업자 (설비 점검, 자재 대기)</td><td>현장에서 [작업 재개]</td></tr><tr><td>품질 HOLD</td><td>클레임 접수 때 자동</td><td>[품질] 승인 + 사유</td></tr></table></div></div></div>
+<div class="foot">3 / 7</div>
 </div>
 
-<!-- ======================= 5. 공정 작업 ======================= -->
 <div class="page">
-  <h2>5. 공정 작업 화면 사용법</h2>
-  <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:14px">
-    <div>
-      <div class="flow" style="margin-bottom:10px">
-        <div class="st"><b>공정 선택</b><span>가공 ~ 포장·출하<br>지그 세척 · 지그 검사</span></div><div class="ar">▶</div>
-        <div class="st"><b>작업 시작</b><span>LOT · 설비 · 작업자<br>시작 시간 기록</span></div><div class="ar">▶</div>
-        <div class="st"><b>HOLD / 재개</b><span>사유 기록<br>HOLD 시간 따로 집계</span></div><div class="ar">▶</div>
-        <div class="st last"><b>작업 종료</b><span>불량 수량 입력<br>확인 팝업 → 종료</span></div>
-      </div>
-      <table>
-        <tr><th style="width:80px">공정</th><th>종료하면 자동으로</th><th style="width:95px">입력하는 불량</th></tr>
-        <tr><td>가공</td><td>가상 셀 500개 생성 · 사용 가능 지그 5개에 좌석 배정 · 지그 <b>사용 중</b></td><td>파손</td></tr>
-        <tr><td>열처리</td><td>시작할 때 인터락 검사 + 열처리 태그 발번 / 종료 시각 기록</td><td>파손 (좌석 당김)</td></tr>
-        <tr><td>외관검사</td><td>입력한 수량만큼 불량 처리 · 검사 이력</td><td>스크래치 · 이물 · 파손</td></tr>
-        <tr><td>필름포장</td><td>정상 셀 전부 <b>QR 발번</b> · 지그에서 하차 · 지그 <b>세척 대기</b></td><td>필름 불량</td></tr>
-        <tr><td>포장검사</td><td>불량 셀 표시 → QR · 리워크 메뉴에서 재작업</td><td>필름 · 스크래치 · 이물</td></tr>
-        <tr><td>포장·출하</td><td>정상 셀 출하 · LOT 완료</td><td>-</td></tr>
-      </table>
-      <div class="box" style="margin-top:10px">
-        <h3>화면에 보이는 숫자</h3>
-        <ul class="steps">
-          <li><span class="badge">1</span><span>위쪽 4칸: 대기 LOT · 진행 중 · HOLD · 오늘 완료</span></li>
-          <li><span class="badge">2</span><span>In / Loss / Out: 불량을 입력하면 바로 계산된다 (In − 불량 = Out)</span></li>
-          <li><span class="badge">3</span><span>실적 표: 작업 시간은 HOLD 시간을 뺀 값</span></li>
-        </ul>
-      </div>
-    </div>
-    <div>
-      <img class="shot" src="m_work.png" style="height:330px;object-fit:cover;object-position:top">
-      <div class="cap">공정 작업 · 가공 — 위: 대기/진행/HOLD/오늘 완료, 아래: [작업 시작] 박스. 스크롤하면 [작업 종료]와 실적</div>
-      <img class="shot" src="w2.png" style="margin-top:8px;height:255px;object-fit:cover;object-position:top">
-      <div class="cap">작업 종료 확인 팝업 — In · Loss · Out, 불량 내역, 비고를 보여주고 한 번 더 확인</div>
-    </div>
-  </div>
-  <div class="foot">4 / 6</div>
+<h2>5. B급 · REWORK LOT</h2><div class="flow"><div class="st"><b>포장검사 B급</b><span>얼룩 · 이물 · 필름<br>새 QR 없음</span></div><div class="ar">▶</div><div class="st"><b>B급 대기</b><span>같은 모델끼리<br>100셀까지</span></div><div class="ar">▶</div><div class="st"><b>REWORK LOT</b><span>R-YYMMDD-NN<br>지그 1개</span></div><div class="ar">▶</div><div class="st"><b>이전 QR 스캔</b><span>지그 좌석 배정<br>전부 찍어야 시작</span></div><div class="ar">▶</div><div class="st"><b>세정 → 필름포장</b><span>새 QR 발번</span></div><div class="ar">▶</div><div class="st last"><b>포장검사 → 출하</b><span>또 불량이면<br>다시 B급 대기</span></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px"><div class="box"><h3>100셀 원칙과 예외</h3><ul class="steps"><li><span class="badge">1</span><span>지그 1개(100셀)를 채워서 돌리는 것이 원칙</span></li><li><span class="badge">2</span><span>3일 넘게 기다린 셀이 있으면 관제 화면 "지금 봐야 할 것"에 모델 · N/100셀 · 경과일 표시 (자동으로 구성하지는 않음)</span></li><li><span class="badge">3</span><span>100셀 전에 돌려야 하면 <b>[생산관리] 승인자 + 사유</b>를 입력. 이력에 남음</span></li></ul></div><div><img class="shot" src="m_rework.png" style="height:168px;object-fit:cover;object-position:top;margin-top:0px"><div class="cap">B급 · REWORK LOT: 모델별로 몇 셀 모였는지 보고 구성</div></div></div><h2 style="margin-top:12px">6. 지그 한 바퀴 — 부서마다 할 일이 다르다</h2><div class="flow"><div class="st"><b>사용 가능</b><span>가공 종료 때<br>5개씩 배정</span></div><div class="ar">▶</div><div class="st"><b>사용 중</b><span>셀을 싣고<br>열처리까지</span></div><div class="ar">▶</div><div class="st"><b>세척 [제조]</b><span>필름포장 후<br>자동으로 대기</span></div><div class="ar">▶</div><div class="st"><b>틀어짐 검사 [품질]</b><span>1.00mm 이하 합격<br>초과면 즉시 격리</span></div><div class="ar">▶</div><div class="st"><b>처리 결정 [생산기술]</b><span>수리 또는<br>폐기 요청</span></div><div class="ar">▶</div><div class="st last"><b>수리 [보전] · 폐기 승인 [생산관리]</b><span>수리 후 재검사<br>폐기하면 새 지그 입고</span></div></div><div style="display:grid;grid-template-columns:1fr 1.1fr;gap:14px;margin-top:10px"><div class="box"><h3>왜 나눴나</h3>한 부서가 판정 · 결정 · 승인을 다 하면 서로 확인할 사람이 없습니다. 판정은 품질, 기술 판단은 생산기술, 비용이 드는 폐기만 생산관리가 승인합니다.<br><br>다른 부서 사람을 고르면 DB가 "권한: … 담당입니다"라고 막습니다.</div><div><img class="shot" src="m_jig.png" style="height:205px;object-fit:contain;background:#0E1824;object-position:top;margin-top:0px"><div class="cap">지그 관리: 탭마다 그 부서 사람만 선택 가능</div></div></div>
+<div class="foot">4 / 7</div>
 </div>
 
-<!-- ======================= 6. 지그 · 다른 메뉴 ======================= -->
 <div class="page">
-  <h2>6. 지그 한 바퀴</h2>
-  <div class="flow">
-    <div class="st"><b>사용 가능</b><span>가공 종료 때<br>5개씩 자동 배정</span></div><div class="ar">▶</div>
-    <div class="st"><b>사용 중</b><span>셀이 좌석에 앉아<br>열처리까지 이동</span></div><div class="ar">▶</div>
-    <div class="st"><b>세척 대기</b><span>필름포장 종료 때<br>자동으로 바뀜</span></div><div class="ar">▶</div>
-    <div class="st"><b>세척 중</b><span>지그 세척 탭<br>여러 개 한 번에</span></div><div class="ar">▶</div>
-    <div class="st"><b>검사 대기</b><span>세척 종료 때<br>자동으로 바뀜</span></div><div class="ar">▶</div>
-    <div class="st last"><b>틀어짐 검사</b><span>1.00mm 이하 → 사용 가능<br>초과 → 사용 금지 + 알람</span></div>
-  </div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px">
-    <div>
-      <img class="shot" src="m_jig.png" style="height:250px;object-fit:cover;object-position:top">
-      <div class="cap">공정 작업 · 지그 세척 탭 — 세척 대기 지그를 오래 기다린 순으로 넣는다</div>
-    </div>
-    <div>
-      <h2 style="font-size:15px">7. 다른 메뉴</h2>
-      <table>
-        <tr><th style="width:95px">메뉴</th><th>언제 쓰나</th></tr>
-        <tr><td>생산 현황</td><td>첫 화면. 기간을 고르면 투입·출하·Loss Rate, 모델별·호기별 카드, 일자별 Trend, 공정별 재공</td></tr>
-        <tr><td>원장 입고</td><td>원장 박스가 들어오면 LOT 생성. 가공 대기로 들어간다</td></tr>
-        <tr><td>지그 좌석판</td><td>지그 10×10 좌석에 어떤 셀이 앉아 있는지. 설비가 보낸 파손 좌표를 직접 넣을 수도 있다</td></tr>
-        <tr><td>QR · 리워크</td><td>포장검사 불량 셀을 재작업 → 새 QR. 이전 QR은 '대체됨'으로 남는다</td></tr>
-        <tr><td>작업 실적 조회</td><td>기간 · 공정 · LOT으로 검색. 시작·종료·작업 시간·In/Loss/Out</td></tr>
-        <tr><td>LOT 역추적</td><td>고객 클레임 QR 하나 → 셀 · LOT · 열처리 호기 · 순차 · 공정 이력 · 같은 회차 셀</td></tr>
-        <tr><td>📊 분석</td><td>지난 2주 기록에서 문제를 찾고 결정을 적는다 (다음 장)</td></tr>
-      </table>
-    </div>
-  </div>
-  <div class="foot">5 / 6</div>
+<h2>7. 고장 접수 · 알람</h2><div class="flow"><div class="st"><b>현장이 문장으로 접수</b><span>"바코드가 안 찍혀요"</span></div><div class="ar">▶</div><div class="st"><b>자동 분류</b><span>설비 · MES · 네트워크<br>→ 담당 팀</span></div><div class="ar">▶</div><div class="st"><b>긴급도</b><span>LSTM 0 ~ 100%</span></div><div class="ar">▶</div><div class="st"><b>조치 중</b><span>조치할 사람</span></div><div class="ar">▶</div><div class="st last"><b>완료</b><span>조치 내용 필수<br>목록에서 빠짐</span></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px"><div><div class="box" style="border:1.5px solid #B9583A"><h3>🚨 위험 신호는 점수로 판단하지 않는다</h3><b>타는 냄새 · 연기 · 불꽃 · 누출</b>이 있으면 분류 · 긴급도와 상관없이 바로 상 알람 + 당직 호출. "세정액 누출돼요"를 긴급도 모델은 0%로 봤지만 규칙이 잡습니다.</div><div style="height:8px"></div><table><tr><th style=width:70px>알람 단계</th><th>누구에게</th><th>언제</th></tr><tr><td>1차</td><td>[보전] 당직</td><td>상 알람이 생기면 바로</td></tr><tr><td>2차</td><td>[제조] 반장</td><td>10분 무응답</td></tr><tr><td>3차</td><td>[생산관리]</td><td>다시 10분 무응답</td></tr></table></div><div><img class="shot" src="m_alarm.png" style="height:200px;object-fit:cover;object-position:top;margin-top:0px"><div class="cap">알람 · 호출: 위험 신호가 있는 접수가 맨 위로</div></div></div><h2 style="margin-top:12px">8. 클레임 · 백쉽</h2><div class="flow"><div class="st"><b>반품 QR</b><span>셀 하나를 찍음</span></div><div class="ar">▶</div><div class="st"><b>의심 범위 조회</b><span>원장 · 열처리 회차 · 포장<br>지그 · REWORK LOT + 기간</span></div><div class="ar">▶</div><div class="st"><b>클레임 접수</b><span>사내 재공은<br><b style="display:inline;font-size:10.5px">자동 HOLD</b></span></div><div class="ar">▶</div><div class="st"><b>HOLD 해제</b><span>[품질] 승인<br>+ 사유</span></div><div class="ar">▶</div><div class="st last"><b>종결</b><span>원인 + 조치<br>남은 HOLD 없음</span></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px"><div class="box"><h3>자동 HOLD 되는 것</h3><table><tr><th style=width:120px>의심 셀이 있는 곳</th><th>어떻게 되나</th></tr><tr><td>진행 중인 LOT</td><td>작업 시작 · 재개 · 출하가 막힘. 하던 작업도 멈춤</td></tr><tr><td>REWORK LOT</td><td>스캔 · 세정 시작이 막힘</td></tr><tr><td>B급 대기</td><td>REWORK LOT 구성 대상에서 빠짐</td></tr><tr><td>이미 출하</td><td>고객 확인 대상으로 수량만 표시</td></tr></table></div><div><img class="shot" src="m_claim.png" style="height:185px;object-fit:cover;object-position:top;margin-top:0px"><div class="cap">클레임 상세: 묶인 LOT과 셀, 해제 승인, 조사 · 종결</div></div></div>
+<div class="foot">5 / 7</div>
 </div>
 
-<!-- ======================= 8. 분석 + 시연 ======================= -->
 <div class="page">
-  <h2>8. 📊 분석 — 데이터로 찾은 것과 결정</h2>
-  <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:14px">
-    <table>
-      <tr><th style="width:110px">탭</th><th>발견</th><th>결정</th></tr>
-      <tr><td>열처리 호기×순차</td><td>HT-02 3순차만 불량률 4.2% (다른 회차 약 1%)</td><td>3순차 전 HT-02 예열 조건 점검</td></tr>
-      <tr><td>설비 보전 · MTTR</td><td>평균 복구 48.9분. 야간 55.9분 · 주간 42.0분</td><td>야간 알람 에스컬레이션 → 텔레그램</td></tr>
-      <tr><td>지그 수명 × 파손</td><td>사용 150회 이상 지그만 파손이 약 10배</td><td>150회 도달 지그 교체 · 점검</td></tr>
-      <tr><td>일별 실적</td><td>투입 · 출하 · 불량 · 파손 · 수율 추이</td><td>-</td></tr>
-    </table>
-    <img class="shot" src="m_ana.png" style="height:200px;object-fit:cover;object-position:top">
-  </div>
+<h2>9. 관제 화면</h2><div style="display:grid;grid-template-columns:1.25fr 1fr;gap:14px;margin-top:0px"><div><img class="shot" src="../screens/dashboard_3d.png" style="height:408px;object-fit:cover;object-position:top;margin-top:0px"><div class="cap">display-mes.vercel.app · 10초마다 갱신 · 읽기 전용</div></div><div><table><tr><th style=width:95px>영역</th><th>무엇을 보나</th></tr><tr><td>오늘 생산</td><td>출하(계획 대비) · 재공 · 어제 수율 · Loss · 설비 · 알람</td></tr><tr><td>지금 봐야 할 것</td><td>급한 순서: 상 알람 · 설비 정지 · 품질 HOLD · 위험 접수 · B급 3일 경과 · 지그 병목</td></tr><tr><td>공정 라인</td><td>3D(끌어서 회전) 또는 2D. 설비를 누르면 상세</td></tr><tr><td>지그 순환</td><td>상태를 누르면 지그 번호 · 언제부터 · 지금 위치 · 판정자</td></tr><tr><td>불량률 · MTTR</td><td>회차별 외관 불량률(최근 30일), 주간 · 야간 복구 시간</td></tr></table><div class="cap" style="margin-top:6px">조회 하나가 실패하면 그 카드에만 "불러오기 실패"가 뜨고 나머지는 그대로 보입니다.</div></div></div><h2 style="margin-top:12px">10. 분석 — 데이터로 찾은 것과 결정</h2><div style="display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin-top:0px"><table><tr><th style=width:115px>탭</th><th>발견</th><th>결정</th></tr><tr><td>열처리 호기 × 순차</td><td>HT-02 3순차만 외관 불량률 약 4% (다른 회차 약 1%)</td><td>3순차 물량을 다른 호기로, 온도 안정성 점검</td></tr><tr><td>설비 보전 · MTTR</td><td>평균 복구 48.9분 · 야간이 주간보다 약 14분 김</td><td>1차 무응답 10분 → 2차 자동 호출</td></tr><tr><td>지그 수명 × 파손</td><td>사용 150회 이상 지그만 파손이 약 10배</td><td>150회를 교체 기준으로, 140회부터 검사 주기 단축</td></tr><tr><td>불량 예측 (결정트리)</td><td>기준을 안 줘도 "2호기 + 3순차", "지그 150회 초과"를 찾음</td><td>위험도 상위 20% 셀을 우선 검사</td></tr></table><div><img class="shot" src="m_ana.png" style="height:185px;object-fit:contain;background:#0E1824;object-position:top;margin-top:0px"><div class="cap">분석 · 열처리 호기 × 순차</div></div></div>
+<div class="foot">6 / 7</div>
+</div>
 
-  <h2 style="margin-top:14px">9. 5분 시연 순서</h2>
-  <div class="flow">
-    <div class="st"><b>① 분석</b><span>HT-02 3순차<br>막대 하나만 튐</span></div><div class="ar">▶</div>
-    <div class="st"><b>② 역추적</b><span>QR 하나 →<br>호기 · 순차 · 영향 셀</span></div><div class="ar">▶</div>
-    <div class="st"><b>③ 원장 입고</b><span>새 LOT 만들기</span></div><div class="ar">▶</div>
-    <div class="st"><b>④ 가공</b><span>시작 → 종료<br>지그 5개 배정</span></div><div class="ar">▶</div>
-    <div class="st"><b>⑤ 열처리</b><span>B200을 HT-01에 →<br>인터락에 막힘</span></div><div class="ar">▶</div>
-    <div class="st"><b>⑥ 파손</b><span>열처리 종료 때 파손 2<br>→ 좌석판 확인</span></div><div class="ar">▶</div>
-    <div class="st last"><b>⑦ 관제 화면</b><span>LIVE로<br>바로 반영</span></div>
-  </div>
-
-  <h2 style="margin-top:14px">10. 이런 메시지가 뜨면</h2>
-  <table>
-    <tr><th style="width:290px">메시지</th><th>뜻</th><th style="width:280px">이렇게</th></tr>
-    <tr><td>🔌 DB 연결 실패 · 비밀번호가 틀렸어</td><td>.env 의 DB 비밀번호가 Supabase와 다르다</td><td>.env 의 DATABASE_URL 비밀번호 고치고 새로고침</td></tr>
-    <tr><td>🔌 Supabase 서버에 연결이 안 돼</td><td>인터넷 문제, 또는 프로젝트가 일시정지(Paused)</td><td>Supabase 대시보드에서 Restore</td></tr>
-    <tr><td>🔒 인터락: 모델 ○○은(는) HT-0○ 투입 불가</td><td>그 모델은 그 호기에 넣을 수 없다</td><td>열처리 탭 위의 허용 호기 확인</td></tr>
-    <tr><td>🔒 인터락: 지그 ○○ 상태 불가</td><td>세척·검사 전이거나 사용 금지 지그</td><td>지그 세척 → 지그 검사 먼저</td></tr>
-    <tr><td>🔒 사용 가능한 지그가 5개 미만</td><td>가공을 끝내도 셀을 실을 지그가 없다</td><td>지그 세척 · 검사로 사용 가능 지그 만들기</td></tr>
-    <tr><td>⚠️ 폐기: 리워크 2회 초과</td><td>세 번째 불량이라 셀을 폐기했다</td><td>정상 동작 (규칙)</td></tr>
-  </table>
-  <div class="foot">6 / 6 · 학습용 포트폴리오 · 공장 · 고객사 · 수치는 모두 가상</div>
+<div class="page">
+<h2>11. 5분 시연 순서</h2><div class="flow"><div class="st"><b>① 관제 화면</b><span>3D 라인에서<br>오늘 생산 보기</span></div><div class="ar">▶</div><div class="st"><b>② 분석</b><span>HT-02 3순차<br>막대 하나만 튐</span></div><div class="ar">▶</div><div class="st"><b>③ 백쉽</b><span>반품 QR →<br>열처리 회차 범위</span></div><div class="ar">▶</div><div class="st"><b>④ 클레임 접수</b><span>사내 재공<br>자동 HOLD</span></div><div class="ar">▶</div><div class="st"><b>⑤ 막히는지 확인</b><span>HOLD LOT 출하 시도<br>→ 🔒 인터락</span></div><div class="ar">▶</div><div class="st"><b>⑥ [품질] 해제</b><span>승인자 + 사유<br>→ 출하 가능</span></div><div class="ar">▶</div><div class="st last"><b>⑦ 관제로</b><span>HOLD 목록에서<br>빠진 것 확인</span></div></div><h2 style="margin-top:12px">12. 이런 메시지가 뜨면</h2><table><tr><th style=width:290px>메시지</th><th>뜻</th><th style=width:270px>이렇게</th></tr><tr><td>🔒 인터락: 모델 ○○은(는) HT-0○ 투입 불가</td><td>그 모델은 그 호기에 넣을 수 없음</td><td>열처리 화면 위의 허용 호기 확인</td></tr><tr><td>🔒 인터락: LOT ○○은(는) 품질 HOLD 중</td><td>클레임으로 묶인 LOT</td><td>[클레임 · 백쉽]에서 [품질]이 사유를 쓰고 해제</td></tr><tr><td>🔒 권한: … 담당입니다</td><td>다른 부서 사람을 골랐음</td><td>그 일을 맡은 부서 사람으로 선택</td></tr><tr><td>🔒 100셀 전 구성은 승인자와 사유를 모두 입력</td><td>예외 구성인데 빈칸이 있음</td><td>[생산관리] 승인자 + 사유 입력, 또는 100셀까지 기다림</td></tr><tr><td>🔒 품질 HOLD ○건이 남아 있어 종결할 수 없습니다</td><td>아직 안 푼 LOT · 셀이 있음</td><td>HOLD를 모두 해제한 뒤 종결</td></tr><tr><td>🔌 Supabase 서버에 연결이 안 돼</td><td>인터넷 문제, 또는 프로젝트 일시정지</td><td>Supabase 대시보드에서 Restore</td></tr></table><h2 style="margin-top:12px">13. 내 컴퓨터에 설치하기</h2><div class="grid2"><div class="box"><h3>A. 데이터베이스 (Supabase)</h3><ul class="steps"><li><span class="badge">1</span><span>SQL Editor에서 <code>db</code> 폴더의 파일을 번호 순서대로 실행 (001 → 029)</span></li><li><span class="badge">2</span><span><code>005</code> 다음에 <code>select fn_simulate();</code>, <code>017</code> 다음에 <code>select fn_sim_catchup();</code></span></li><li><span class="badge">3</span><span><code>018</code>부터는 가상 공장이 5분마다 스스로 진행</span></li></ul></div><div class="box"><h3>B. 현장 화면 (Streamlit)</h3><ul class="steps"><li><span class="badge">1</span><span><code>.env.example</code>을 <code>.env</code>로 복사하고 <code>DATABASE_URL</code> 입력</span></li><li><span class="badge">2</span><span><code>py -3.12 -m venv .venv</code> → <code>.venv\Scripts\pip install -r streamlit\requirements.txt</code></span></li><li><span class="badge">3</span><span><code>run_streamlit.bat</code> 더블클릭 · <code>.env</code>는 GitHub에 올리지 않음</span></li></ul></div></div>
+<div class="foot">7 / 7 · 학습용 포트폴리오 · 공장 · 고객사 · 수치는 모두 가상</div>
 </div>
 </body></html>

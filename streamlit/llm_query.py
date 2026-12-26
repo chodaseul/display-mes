@@ -24,7 +24,7 @@ EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
 VIEWS = {
     "v_order_progress": "수주별 진행: order_no 수주번호, customer_id 고객사, model_id 모델, order_qty 수주수량, due_date 납기, "
                         "lots LOT수, shipped 출하셀, wip 재공셀, remaining 잔량, progress_pct 진행률, status 상태(접수/생산 중/출하 완료/지연)",
-    "v_defect_by_furnace_seq": "열처리 회차별 외관 불량: furnace 열처리기(HT-01~03), seq 순차, cells 셀수, defects 불량수, defect_pct 불량률%",
+    "v_defect_by_furnace_seq": "열처리 회차별 외관 불량(최근 30일): furnace 열처리기(HT-01~03), seq 순차, cells 셀수, defects 불량수, defect_pct 불량률%",
     "v_defect_features": "셀 한 개씩: furnace 열처리기, seq 순차, model_id 모델, jig_use 그때 지그 사용횟수, run_date 열처리일, "
                          "status 상태, defect 불량또는파손(1/0), broken 파손(1/0), visual_defect 외관불량(1/0)",
     "v_daily_output": "일별 실적(열처리일 기준): day 날짜, lots LOT수, input_cells 투입셀, shipped 출하셀, "
@@ -34,9 +34,12 @@ VIEWS = {
     "v_stop_loss": "설비 정지 한 건씩: equipment_id 설비, stop_at 정지시각, run_at 재가동시각, shift 주간/야간, "
                    "stop_minutes 정지분, lost_cells 손실셀(추정)",
     "v_claim_summary": "클레임: claim_id, received_at 접수시각, qr_code, lot_id, defect_name 불량, cause_type 원인추정, status 상태, "
-                       "suspect_cells 의심셀, shipped 출하된 의심셀, in_house 사내재공",
+                       "suspect_cells 의심셀, shipped 출하된 의심셀, in_house 접수 때 사내재공, open_holds 아직 HOLD 중인 건수",
     "v_fault_stats": "고장 접수 통계: final_category 분류(설비/MES/네트워크/미분류), team 담당, reports 건수, accuracy_pct 자동분류 정확도",
-    "fault_report": "고장 접수 한 건씩: equipment_id 설비, comment 내용, category 분류, team 담당, urgency 긴급도(0~1), reported_at",
+    "v_clean_status": "열처리기실 청소 상태: equipment_id 설비, cycle_days 주기(일), age_days 청소 후 며칠째, state 상태(정상/하루 안에 청소/투입 막힘/미루기 승인됨), delay_count 미룬 횟수",
+    "v_dot_by_clean_age": "청소 후 며칠째별 이물: equipment_id 설비, day_no 청소 후 며칠째, runs 회차수, cells 셀, dots 이물, dot_pct 이물률%",
+    "v_env_daily": "필름포장실 일별: day 날짜, humidity 습도%, temp_c 온도, cells 셀, film 필름불량, film_pct 필름불량률%",
+    "fault_report": "고장 접수 한 건씩: equipment_id 설비, comment 내용, category 분류, team 담당, urgency 긴급도(0~1), status 상태(접수/조치 중/완료), safety 위험신호 여부, reported_at",
 }
 
 

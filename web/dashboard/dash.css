@@ -66,9 +66,9 @@ h3{font-size:12px;margin:0 0 8px;color:var(--mut);font-weight:600}
 @keyframes blink{50%{opacity:.35}}
 
 .line{display:flex;align-items:stretch;gap:0;overflow-x:auto;padding-bottom:4px}
-.st{flex:1 1 0;min-width:176px;background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:12px;cursor:pointer;transition:border-color .15s;display:flex;flex-direction:column;gap:10px}
+.st{flex:1 1 0;min-width:166px;background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:12px 10px;cursor:pointer;transition:border-color .15s;display:flex;flex-direction:column;gap:10px}
 .st:hover{border-color:var(--acc)}
-.st.wide{flex:2.1 1 0;min-width:300px}
+.st.wide{flex:1.15 1 0;min-width:200px}
 .st.warn{border-color:rgba(240,180,74,.65)}.st.bad{border-color:rgba(240,106,90,.8);background:rgba(240,106,90,.06)}
 .st-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .st-h .n{font-size:15px;font-weight:800}
@@ -182,7 +182,7 @@ h3{font-size:12px;margin:0 0 8px;color:var(--mut);font-weight:600}
 .kv div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .kv small{display:block;font-size:11px;color:var(--mut)}.kv b{font-size:16px}
 table.t{width:100%;border-collapse:collapse;font-size:12px}
-table.t th{text-align:left;color:var(--mut);font-weight:600;padding:6px;border-bottom:1px solid var(--line)}
+table.t th{text-align:left;color:var(--mut);font-weight:600;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap}
 table.t td{padding:6px;border-bottom:1px solid var(--line2);font-variant-numeric:tabular-nums}
 table.t tr.clk{cursor:pointer}table.t tr.clk:hover td{background:#132030}
 .seat{display:grid;grid-template-columns:22px repeat(10,1fr);gap:3px;font-size:10.5px}
@@ -228,3 +228,10 @@ table.t tr.clk{cursor:pointer}table.t tr.clk:hover td{background:#132030}
 .tip3d .tg{font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:4px;background:rgba(95,211,154,.16);color:var(--ok)}
 .tip3d .tg.warn{background:rgba(240,180,74,.16);color:var(--warn)}.tip3d .tg.bad{background:rgba(240,106,90,.18);color:var(--bad)}.tip3d .tg.idle{background:#1b2a3b;color:var(--mut)}
 .view-2d .line3d{display:none}.view-3d .line{display:none}
+
+/* 카드 하나만 불러오기 실패 */
+.loadfail{color:var(--warn);font-size:12.5px;font-weight:600;padding:12px 14px;border:1px dashed rgba(240,180,74,.45);border-radius:10px;background:rgba(240,180,74,.07)}
+.loadfail small{display:block;margin-top:3px;font-size:11px;font-weight:500;color:var(--mut)}
+.kpi .loadfail{margin-top:8px;padding:8px 10px}.loop .loadfail{flex:1;padding:7px 12px}
+table.t td.nw,table.t td b{white-space:nowrap}
+.st-h>span.e{white-space:nowrap}.conv{flex-basis:34px}.conv .q{padding:1px 5px;font-size:10.5px}.mr{padding-left:8px;padding-right:8px}.mr .lot{font-size:11px;letter-spacing:-.02em}

@@ -39,11 +39,11 @@ function machineMesh(proc, line) {
   const g = new THREE.Group();
   const heat = proc === "열처리";
   const h = heat ? 2.2 : 1.3, w = heat ? 2.6 : 2.2, d = 2.0;
-  const mat = new THREE.MeshStandardMaterial({ color: BODY[proc], metalness: 0.55, roughness: 0.45 });
+  const mat = new THREE.MeshStandardMaterial({ color: BODY[proc], metalness: 0.12, roughness: 0.55 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   body.position.y = h / 2; g.add(body);
   // 상판 라인
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.08, d + 0.06), new THREE.MeshStandardMaterial({ color: 0x1b2836, metalness: 0.3, roughness: 0.6 }));
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.08, d + 0.06), new THREE.MeshStandardMaterial({ color: 0x33475c, metalness: 0.1, roughness: 0.6 }));
   top.position.y = h + 0.04; g.add(top);
   // 전면 패널 (HMI)
   const hmi = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.45), new THREE.MeshBasicMaterial({ color: 0x0f2a3e }));
@@ -52,7 +52,7 @@ function machineMesh(proc, line) {
   if (heat) {   // 열처리로 창
     glow = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.8), new THREE.MeshBasicMaterial({ color: 0x331a10 }));
     glow.position.set(0.45, h * 0.55, d / 2 + 0.012); g.add(glow);
-    const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.9, 16), new THREE.MeshStandardMaterial({ color: 0x55606c, metalness: 0.7, roughness: 0.3 }));
+    const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.9, 16), new THREE.MeshStandardMaterial({ color: 0x7d8a97, metalness: 0.2, roughness: 0.4 }));
     chim.position.set(-0.7, h + 0.45, -0.4); g.add(chim);
   }
   // 경광등
@@ -80,7 +80,7 @@ function machineMesh(proc, line) {
 function belt(line, i) {
   const x0 = i * DX - (PROC.length - 1) * DX / 2 + 1.35, x1 = (i + 1) * DX - (PROC.length - 1) * DX / 2 - 1.35;
   const z = (line - 2) * DZ, len = x1 - x0;
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), new THREE.MeshStandardMaterial({ color: 0x223345, metalness: 0.6, roughness: 0.4 }));
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), new THREE.MeshStandardMaterial({ color: 0x34495f, metalness: 0.15, roughness: 0.5 }));
   frame.position.set((x0 + x1) / 2, 0.55, z); scene.add(frame);
   const surf = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.76), new THREE.MeshStandardMaterial({ color: 0x0e161f, roughness: 0.9 }));
   surf.position.set((x0 + x1) / 2, 0.65, z); scene.add(surf);
@@ -106,7 +106,7 @@ function build() {
   scene.background = new THREE.Color(0x0a131d);
   scene.fog = new THREE.Fog(0x0a131d, 38, 80);
   camera = new THREE.PerspectiveCamera(38, el.clientWidth / el.clientHeight, 0.1, 200);
-  camera.position.set(-14, 17, 22);
+  camera.position.set(-6, 13, 24);
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
@@ -118,9 +118,9 @@ function build() {
   controls.autoRotate = true; controls.autoRotateSpeed = 0.35;
   controls.addEventListener("start", () => { controls.autoRotate = false; lastInteract = performance.now(); });
 
-  scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x0b1118, 0.9));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(-10, 20, 12); scene.add(sun);
-  const rim = new THREE.DirectionalLight(0xf0954a, 0.35); rim.position.set(14, 6, -14); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x2a3646, 2.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 3.0); sun.position.set(-10, 20, 12); scene.add(sun);
+  const rim = new THREE.DirectionalLight(0xf0954a, 1.2); rim.position.set(14, 6, -14); scene.add(rim);
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 30), new THREE.MeshStandardMaterial({ color: 0x0d1722, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
@@ -177,12 +177,15 @@ function animate() {
   requestAnimationFrame(animate);
   if (!el.offsetParent) return;                       // 2D 보기일 때는 쉰다
   const t = clock.getElapsedTime();
+  // 앞쪽에서만 좌우로 천천히 왔다 갔다 (한 바퀴 돌면 라인이 겹쳐 안 보임)
+  const az = controls.getAzimuthalAngle();
+  if (az > 0.42) controls.autoRotateSpeed = Math.abs(controls.autoRotateSpeed); else if (az < -0.42) controls.autoRotateSpeed = -Math.abs(controls.autoRotateSpeed);
   if (!controls.autoRotate && performance.now() - lastInteract > 12000) controls.autoRotate = true;
   Object.values(machines).forEach((m) => {
     const d = m.data; if (!d) return;
     const blink = d.lampCls === "warn" ? 0.5 + 0.5 * Math.sin(t * 6) : d.lampCls === "bad" ? (Math.sin(t * 9) > 0 ? 1 : 0.15) : 1;
     m.lamp.material.emissiveIntensity = (d.lampCls === "idle" ? 0.35 : 1.4) * blink;
-    m.lampLight.intensity = d.lampCls === "idle" ? 0 : 1.6 * blink;
+    m.lampLight.intensity = d.lampCls === "idle" ? 0 : 6 * blink;
     if (m.glow) m.glow.material.color.setHex(d.lot ? lerpHex(0x7a2e08, 0xff8a2a, 0.55 + 0.45 * Math.sin(t * 2 + m.line)) : 0x331a10);
     if (m.tray.visible) m.tray.position.y = m.h + 0.16 + Math.sin(t * 3 + m.line) * 0.02;
     m.bar.quaternion.copy(camera.quaternion); m.barBg.quaternion.copy(camera.quaternion);
