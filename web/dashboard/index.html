@@ -21,49 +21,105 @@
       <span id="src" class="chip">연결 중…</span>
       <span id="clock" class="chip mono">--:--:--</span>
     </div>
+    <nav id="tabs" class="tabs" aria-label="화면 선택"></nav>
   </header>
 
   <main class="page">
-    <!-- 1. 오늘 생산 -->
-    <section class="band">
+    <!-- 화면마다 보이는 카드: data-v 에 적힌 탭에서만 보인다 -->
+    <section class="band" data-v="home">
       <div class="band-h"><h2>오늘 생산</h2><span id="dayHint" class="hint"></span></div>
       <div id="kpis" class="kpis"></div>
     </section>
+    <section class="band" data-v="line quality env alarm">
+      <div class="band-h"><h2 id="viewTitle"></h2><span id="viewHint" class="hint"></span></div>
+      <div id="strip" class="strip"></div>
+    </section>
 
-    <!-- 2. 지금 봐야 할 것 -->
-    <section class="card excard">
+    <section class="card excard" id="excard">
       <div class="ch"><h2>지금 봐야 할 것 <span id="exCount" class="badge">0</span></h2><span class="hint">급한 것부터 · 누르면 상세</span></div>
       <div id="exceptions" class="exlist"></div>
     </section>
 
-    <!-- 3. 공정 라인 -->
-    <section class="card linecard">
+    <!-- 종합 -->
+    <section class="card flowcard" data-v="home">
+      <div class="ch"><h2>공정 한눈에</h2><button class="more" data-go="line">설비 관제 보기 →</button></div>
+      <div id="flow" class="flow"></div>
+    </section>
+    <section class="card trendcard" data-v="home">
+      <div class="ch"><h2>누적 출하 <span class="muted">오늘 vs 어제 · 계획</span></h2><span id="trendNote" class="hint"></span></div>
+      <div id="trend" class="trend"></div>
+    </section>
+    <section class="card dailycard" data-v="home">
+      <div class="ch"><h2>일별 출하 <span class="muted">최근 7일</span></h2><span class="hint">투입일 기준 · 점선은 하루 계획 4,428셀</span></div>
+      <div id="daily" class="chart"></div>
+    </section>
+
+    <!-- 설비 관제 -->
+    <section class="card linecard" data-v="line">
       <div class="ch"><h2>공정 라인</h2>
         <div class="legend-s"><span><i class="lamp ok"></i>가동</span><span><i class="lamp warn"></i>주의</span><span><i class="lamp bad"></i>정지</span><span><i class="lamp idle"></i>비어 있음</span>
           <span class="seg" id="viewSeg"><button data-v="3d">3D</button><button data-v="2d">2D</button></span></div>
       </div>
-      <div id="line3d" class="line3d"><span class="hint3d">끌어서 회전 · 휠 확대 · 설비를 누르면 상세</span></div>
+      <div id="line3d" class="line3d"><span class="hint3d">끌어서 회전 · 휠 확대 · 설비나 대기 숫자를 누르면 상세</span></div>
       <div id="line" class="line"></div>
       <div id="loops" class="loops"></div>
     </section>
 
-    <!-- 4. 추세 · 품질 -->
-    <section class="card trendcard">
-      <div class="ch"><h2>누적 출하 <span class="muted">오늘 vs 어제 · 계획</span></h2><span id="trendNote" class="hint"></span></div>
-      <div id="trend" class="trend"></div>
-    </section>
-
-    <section class="card qcard">
+    <!-- 품질 -->
+    <section class="card half" data-v="quality">
       <div class="ch"><h2>열처리 회차별 외관 불량률</h2><span class="hint">최근 30일 · 막대를 누르면 회차 상세</span></div>
       <div id="quality" class="quality"></div>
     </section>
+    <section class="card half" data-v="quality">
+      <div class="ch"><h2>불량 종류</h2><span class="hint">최근 5일 · 셀 수</span></div>
+      <div id="defects" class="quality"></div>
+    </section>
+    <section class="card half" data-v="quality">
+      <div class="ch"><h2>일별 수율</h2><span class="hint">투입일 기준 · 마감된 날만</span></div>
+      <div id="yield" class="chart"></div>
+    </section>
+    <section class="card half" data-v="quality">
+      <div class="ch"><h2>클레임 · 사내 HOLD</h2><span class="hint">종결 전</span></div>
+      <div id="claims"></div>
+    </section>
+    <section class="card full" data-v="quality"><div id="loopsB" class="loops"></div></section>
 
-    <!-- 5. 보전 -->
-    <section class="card mttrcard">
+    <!-- 환경 · 청소 -->
+    <section class="card third" data-v="env">
+      <div class="ch"><h2>필름포장실 습도</h2><span class="hint" id="envAt"></span></div>
+      <div id="gauge" class="gauge"></div>
+    </section>
+    <section class="card twothird" data-v="env">
+      <div class="ch"><h2>습도 변화 <span class="muted">최근 3일</span></h2><span class="hint">55%를 넘으면 필름 불량 주의 · 가상 데이터</span></div>
+      <div id="humid" class="chart"></div>
+    </section>
+    <section class="card full" data-v="env">
+      <div class="ch"><h2>열처리기실 청소</h2><span class="hint">주기가 지나면 투입이 막힙니다</span></div>
+      <div id="cleans" class="cleans"></div>
+    </section>
+    <section class="card half" data-v="env">
+      <div class="ch"><h2>청소 후 며칠째 × 이물률</h2><span class="hint">3개 호기 합계</span></div>
+      <div id="dotage" class="chart"></div>
+    </section>
+    <section class="card half" data-v="env">
+      <div class="ch"><h2>일별 필름 불량률</h2><span class="hint">최근 14일 · 주황은 습도 55% 이상인 날</span></div>
+      <div id="film" class="chart"></div>
+    </section>
+
+    <!-- 알람 · 보전 -->
+    <section class="card half" data-v="alarm">
+      <div class="ch"><h2>열린 알람</h2><span class="hint">누르면 상세</span></div>
+      <div id="alarms"></div>
+    </section>
+    <section class="card half" data-v="alarm">
+      <div class="ch"><h2>현장 고장 접수</h2><span class="hint">완료 전</span></div>
+      <div id="faults"></div>
+    </section>
+    <section class="card half" data-v="alarm">
       <div class="ch"><h2>설비 보전 · MTTR</h2><span class="hint">정지 → 재가동</span></div>
       <div id="mttr" class="mttr"></div>
     </section>
-    <section class="card callcard">
+    <section class="card half" data-v="alarm">
       <div class="ch"><h2>최근 알람 호출</h2><span class="hint">텔레그램 1차 → 2차 → 3차</span></div>
       <div id="calls" class="calls"></div>
     </section>
@@ -73,6 +129,7 @@
     <div class="dh"><div><small id="dKind"></small><h2 id="dTitle"></h2></div><button id="dClose" aria-label="닫기">✕</button></div>
     <div id="dBody" class="db"></div>
   </aside>
+  <div id="ctip" class="ctip" role="tooltip"></div>
   <div id="scrim" class="scrim"></div>
 </body>
 </html>

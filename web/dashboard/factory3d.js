@@ -1,6 +1,7 @@
 /*
  * Display MES · 3D 라인 뷰 (three.js)
- *   공정 6개 · 설비 대수와 모델 전용 여부는 DB 에서 받아 그대로 그린다 (전용 설비끼리만 컨베이어로 이어진다)
+ *   보유 설비를 전부 그린다 · 안 쓰는 설비는 회색으로 두고 '미사용' 표시 (전용 설비끼리만 컨베이어로 이어진다)
+ *   · 설비 머리 위: 호기 · 돌고 있는 모델 · 진행률 · 남은 시간 / 공정 사이: 대기 LOT 수 (누르면 목록)
  *   · 상태 램프: 가동(초록) · 주의(노랑 깜빡) · 정지(빨강 깜빡) · 비어 있음(회색)
  *   · 작업 중이면 설비 위에 트레이 + 진행 막대, 열처리로는 창이 주황색으로 빛남
  *   · 컨베이어 위 트레이가 흐르고, 설비 앞에 대기 LOT 수만큼 트레이가 쌓임
@@ -11,14 +12,17 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const PROC = ["가공", "열처리", "외관검사", "필름포장", "포장검사", "포장·출하"];
-const DX = 7.2, DZ = 3.4;
+const DX = 7.2;
+let DZ = 4.3, tall = false;          // tall = 폰: 라인을 세로로 세워서 본다 (위 가공 → 아래 출하)
 const COL = { ok: 0x5fd39a, warn: 0xf0b44a, bad: 0xf06a5a, idle: 0x3a4e64 };
 const BODY = { "가공": 0x34465c, "열처리": 0x4a3a34, "외관검사": 0x2f4a5c, "필름포장": 0x3a3f5c, "포장검사": 0x2f5050, "포장·출하": 0x44475a };
 
+let lay;
 let renderer, scene, camera, controls, raycaster, mouse, el, tip, clock;
 const machines = {};     // id → { group, lamp, body, glow, tray, bar, barBg, data }
 const belts = [];        // { from, to, len, trays: [] }
-const TAG = { "DP-A100": "#7CC4F2", "DP-B200": "#D0A2F5" };
+const labs = {}, waitLabs = {};   // 머리 위 글자 (HTML 로 띄워서 또렷하고 누를 수 있다)
+let waitCb = null;
 let pickCb = null, hoverId = null, lastInteract = 0;
 
 function label(text, size = 0.9, color = "#cfd9e3", bg = null) {
@@ -35,7 +39,7 @@ function label(text, size = 0.9, color = "#cfd9e3", bg = null) {
 }
 
 function machineMesh(m0, z) {
-  const { id, proc, models, tag: text } = m0, line = +id.slice(-1);
+  const { id, proc, models } = m0, line = +id.slice(-1);
   const g = new THREE.Group();
   const heat = proc === "열처리";
   const h = heat ? 2.2 : 1.3, w = heat ? 2.6 : 2.2, d = 2.0;
@@ -68,8 +72,6 @@ function machineMesh(m0, z) {
   barBg.position.set(0, h + 1.15, 0); g.add(barBg);
   const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.12), new THREE.MeshBasicMaterial({ color: 0xf0954a, side: THREE.DoubleSide }));
   bar.position.set(0, h + 1.15, 0.001); bar.scale.x = 0.0001; g.add(bar);
-  const tag = label(text, 0.5, TAG[models] || "#B9C6D3");
-  tag.position.set(0, 0.25, d / 2 + 0.35); g.add(tag);
   const x = PROC.indexOf(proc) * DX - (PROC.length - 1) * DX / 2, w2 = w / 2;
   g.position.set(x, 0, z);
   g.traverse((o) => { o.userData.eq = id; });
@@ -79,7 +81,7 @@ function machineMesh(m0, z) {
     const q = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.13, 0.55), new THREE.MeshStandardMaterial({ color: 0xc3ced9, roughness: 0.6 }));
     q.position.set(x - w2 - 0.42, 0.78 + k * 0.17, z); q.visible = false; scene.add(q); queue.push(q);
   }
-  machines[id] = { group: g, lamp, lampLight, body, top, glow, tray, bar, barBg, h, spare: !!m0.spare, data: null, proc, line, models, x, z, w2, queue };
+  machines[id] = { group: g, lamp, lampLight, body, top, glow, tray, bar, barBg, h, spare: !!m0.spare, dead: !!m0.dead, data: null, proc, line, models, x, z, w2, queue };
 }
 
 function belt(a, b) {
@@ -102,16 +104,17 @@ function belt(a, b) {
   belts.push({ g, from: a, to: b, len, trays, run: false });
 }
 
-// 설비 배치: 전용은 A100 이 뒤쪽, B200 이 앞쪽 · 공용은 가운데
+// 설비 배치: 호기 번호 순서대로 세 줄 (A100 전용이 뒤쪽, B200 전용이 앞쪽)
 function layout(list) {
   PROC.forEach((p) => {
-    const own = list.filter((d) => d.proc === p && !d.spare), n = own.length;
-    list.filter((d) => d.proc === p && d.spare).forEach((d, k) => machineMesh(d, DZ * (Math.max(1.25, n - 1) + k)));       // 예비기는 앞쪽
-    own.forEach((d, k) => machineMesh(d, n === 1 ? 0 : (k / (n - 1) - 0.5) * 2 * DZ * (n > 3 ? (n - 1) / 2 : 1)));
+    const own = list.filter((d) => d.proc === p), n = own.length;
+    own.forEach((d, k) => machineMesh(d, (k - (n - 1) / 2) * DZ * (tall ? -1 : 1)));
   });
+  list.forEach((d) => { const el = document.createElement("button"); el.className = "l3"; el.onclick = () => pickCb && pickCb(d.id); lay.appendChild(el); labs[d.id] = el; });
+  PROC.forEach((p) => { const el = document.createElement("button"); el.className = "w3"; el.onclick = () => waitCb && waitCb(p); lay.appendChild(el); waitLabs[p] = el; });
   const share = (a, b) => !a.models || !b.models || a.models.split(", ").some((m) => b.models.split(", ").includes(m));
   PROC.slice(1).forEach((p, i) => {
-    const A = Object.values(machines).filter((m) => m.proc === PROC[i]), B = Object.values(machines).filter((m) => m.proc === p);
+    const A = Object.values(machines).filter((m) => m.proc === PROC[i] && !m.dead), B = Object.values(machines).filter((m) => m.proc === p && !m.dead);
     const main = (l) => l.filter((m) => !m.spare);
     const same = main(A).length === A.length && main(B).length === B.length && A.length === B.length && A.every((a, k) => a.models === B[k].models);
     A.forEach((a, k) => B.forEach((b, l) => { if (same ? k === l : share(a, b)) belt(a, b); }));
@@ -119,20 +122,22 @@ function layout(list) {
 }
 
 function build() {
+  tall = el.clientWidth < 620; if (tall) DZ = 6.6;
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0a131d);
-  scene.fog = new THREE.Fog(0x0a131d, 38, 80);
+  scene.fog = new THREE.Fog(0x0a131d, 60, 130);
   camera = new THREE.PerspectiveCamera(38, el.clientWidth / el.clientHeight, 0.1, 200);
-  camera.position.set(-2.5, 12.5, 23);
+  if (tall) camera.position.set(15, 60, 0); else { const d = Math.max(27, Math.min(50, 70 / camera.aspect)); camera.position.set(-0.05 * d, 0.56 * d, 0.83 * d); };
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   el.appendChild(renderer.domElement);
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0.8, 0); controls.enableDamping = true; controls.dampingFactor = 0.08;
-  controls.minDistance = 12; controls.maxDistance = 55; controls.maxPolarAngle = Math.PI * 0.46;
-  controls.autoRotate = true; controls.autoRotateSpeed = 0.35;
+  controls.target.set(tall ? 0.6 : 0, 0.8, tall ? 0 : 0.6); controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.minDistance = 12; controls.maxDistance = 80; controls.maxPolarAngle = Math.PI * 0.46;
+  controls.autoRotate = !tall; controls.autoRotateSpeed = 0.35;
+  if (tall) { controls.enabled = false; renderer.domElement.style.touchAction = "pan-y"; el.querySelector(".hint3d").textContent = "설비나 대기 숫자를 누르면 상세"; }      // 폰에서는 화면 스크롤이 먼저
   controls.addEventListener("start", () => { controls.autoRotate = false; lastInteract = performance.now(); });
 
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x2a3646, 2.6));
@@ -145,12 +150,12 @@ function build() {
   // 통로 표시선
   [-1, 1].forEach((s) => {
     const lane = new THREE.Mesh(new THREE.PlaneGeometry(46, 0.08), new THREE.MeshBasicMaterial({ color: 0xc9a227 }));
-    lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.01, s * (DZ * 1.5 + 1.2)); scene.add(lane);
+    lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.01, s * (DZ * 1.5 + 0.6)); scene.add(lane);
   });
 
   PROC.forEach((p, i) => {
-    const lb = label(p, 0.75, "#F2F5F8", "rgba(19,32,47,.85)");
-    lb.position.set(i * DX - (PROC.length - 1) * DX / 2, 4.3, -DZ * 1.5 - 0.2); scene.add(lb);
+    const lb = label(p, tall ? 1.35 : 0.75, "#F2F5F8", "rgba(19,32,47,.85)");
+    if (tall) lb.position.set(i * DX - (PROC.length - 1) * DX / 2 - 4.6, 0.4, -DZ), lb.material.depthTest = false, lb.renderOrder = 5; else lb.position.set(i * DX - (PROC.length - 1) * DX / 2, 4.4, -DZ * 1.5 - 2.6); scene.add(lb);
   });
   raycaster = new THREE.Raycaster(); mouse = new THREE.Vector2(); clock = new THREE.Clock();
   renderer.domElement.addEventListener("pointermove", onMove);
@@ -189,8 +194,8 @@ function animate() {
   const t = clock.getElapsedTime();
   // 앞쪽에서만 좌우로 천천히 왔다 갔다 (한 바퀴 돌면 라인이 겹쳐 안 보임)
   const az = controls.getAzimuthalAngle();
-  if (az > 0.42) controls.autoRotateSpeed = Math.abs(controls.autoRotateSpeed); else if (az < -0.42) controls.autoRotateSpeed = -Math.abs(controls.autoRotateSpeed);
-  if (!controls.autoRotate && performance.now() - lastInteract > 12000) controls.autoRotate = true;
+  if (az > 0.2) controls.autoRotateSpeed = Math.abs(controls.autoRotateSpeed); else if (az < -0.2) controls.autoRotateSpeed = -Math.abs(controls.autoRotateSpeed);
+  if (!tall && !controls.autoRotate && performance.now() - lastInteract > 12000) controls.autoRotate = true;
   Object.values(machines).forEach((m) => {
     const d = m.data; if (!d) return;
     const blink = d.lampCls === "warn" ? 0.5 + 0.5 * Math.sin(t * 6) : d.lampCls === "bad" ? (Math.sin(t * 9) > 0 ? 1 : 0.15) : 1;
@@ -206,35 +211,49 @@ function animate() {
   }));
   controls.update();
   renderer.render(scene, camera);
+  if (!Object.keys(waitLabs).length) return;            // 아직 설비를 배치하기 전
+  const W = el.clientWidth, H = el.clientHeight, v = new THREE.Vector3();
+  const put = (node, x, y, z, on) => {
+    v.set(x, y, z).project(camera);
+    const px = (v.x * 0.5 + 0.5) * W, py = (-v.y * 0.5 + 0.5) * H, ok = on && v.z < 1 && px > -40 && px < W + 40 && py > 0 && py < H + 20;
+    node.style.visibility = ok ? "visible" : "hidden";
+    if (ok) { node.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; node.style.zIndex = 1000 - Math.round(v.z * 1000) + 1; }
+  };
+  Object.entries(machines).forEach(([id, m]) => put(labs[id], m.x, m.h + (m.dead ? 0.35 : 1.1), m.z, true));
+  PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, 0.8, tall ? 0 : DZ * 0.42, !waitLabs[p].hidden));
 }
 function lerpHex(a, b, u) {
   const ca = new THREE.Color(a), cb = new THREE.Color(b); return ca.lerp(cb, Math.max(0, Math.min(1, u))).getHex();
 }
 
 window.Factory3D = {
-  mount(container, onPick) {
+  mount(container, onPick, onWait) {
     if (renderer) return;
-    el = container; pickCb = onPick;
+    el = container; pickCb = onPick; waitCb = onWait;
+    lay = document.createElement("div"); lay.className = "lay3"; el.appendChild(lay);
     tip = document.createElement("div"); tip.className = "tip3d"; el.appendChild(tip);
     try { build(); } catch (e) { el.innerHTML = '<div class="empty">이 브라우저에서는 3D(WebGL)를 쓸 수 없습니다 · 2D 보기를 쓰세요</div>'; console.warn(e); }
   },
-  // list: [{id, proc, models, tag, name, status, lampCls, lot, seq, pct, left, wait, run}] · 첫 호출 때 설비를 배치한다
-  update(list) {
+  // list: [{id, proc, models, name, status, lampCls, lot, seq, pct, left, wait, run, off, dead, head}] · waits: {공정: {n, html}} · 첫 호출 때 설비를 배치한다
+  update(list, waits = {}) {
     if (!renderer) return;
     if (!Object.keys(machines).length) layout(list);
     list.forEach((d) => {
       const m = machines[d.id]; if (!m) return;
       m.data = d;
+      const L = labs[d.id]; if (L.dataset.h !== d.head) { L.dataset.h = d.head; L.innerHTML = d.head; } L.className = `l3 ${d.dead ? "dead" : d.off ? "off" : d.lampCls}`;
       const c = COL[d.lampCls] ?? COL.ok;
       m.lamp.material.color.setHex(c); m.lamp.material.emissive.setHex(c); m.lampLight.color.setHex(c);
       m.body.material.emissive.setHex(d.status === "정지" ? 0x3a0f0c : d.status === "주의" ? 0x2a1f08 : 0x000000);
-      [m.body, m.top].forEach((o) => { o.material.transparent = !!d.off; o.material.opacity = d.off ? 0.35 : 1; });      // 쉬는 예비기는 흐리게
+      [m.body, m.top].forEach((o) => { o.material.transparent = !!d.off; o.material.opacity = d.dead ? 0.22 : d.off ? 0.4 : 1; });      // 미사용 · 쉬는 예비기는 흐리게
+      if (d.dead) { m.body.material.color.setHex(0x55606b); m.top.material.color.setHex(0x55606b); m.lamp.visible = false; }
       m.queue.forEach((q, k) => (q.visible = k < d.wait));
       m.tray.visible = !!d.lot;
       m.bar.visible = m.barBg.visible = !!d.lot;
       const p = Math.max(0.0001, Math.min(1, (d.pct || 0) / 100));
       m.bar.scale.x = p; m.bar.position.x = -0.9 + 0.9 * p;
     });
+    PROC.forEach((p) => { const w = waits[p] || {}, L = waitLabs[p]; L.hidden = !w.n; if (w.n && L.dataset.h !== w.html) { L.dataset.h = w.html; L.innerHTML = w.html; } });
     belts.forEach((b) => { b.g.visible = !((b.from.data || {}).off || (b.to.data || {}).off); b.run = (b.to.data || {}).status !== "정지" && !!((b.from.data || {}).run || (b.to.data || {}).wait); });
   },
 };

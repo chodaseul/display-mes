@@ -2,6 +2,7 @@
  * Display MES · 관제 모니터링
  * Supabase REST(공개 키, 읽기 전용)로 10초마다 읽는다. 무엇이든 누르면 오른쪽 상세 창이 열린다.
  *   ① 오늘 생산 (출하 · 계획 대비 · 재공 · 수율 · Loss · 설비 · 알람)
+ *   화면: 종합 / 설비 관제 / 품질 / 환경 · 청소 / 알람 · 보전 (주소 끝 #line 처럼 바로 열 수 있다)
  *   ② 공정 라인 (공정마다 설비 상태 램프 · 진행/대기 LOT · 오늘 처리량, LOT 진행률까지)
  *      + B급 재작업 루프 · 지그 순환 루프
  *   ③ 누적 출하 추세 (오늘 · 어제 · 계획) · 지금 봐야 할 것
@@ -16,11 +17,12 @@
   const LINE = ["가공", "열처리", "외관검사", "필름포장", "포장검사", "포장·출하"].map((p) => ({ p, eq: [], min: 60, wide: p === "열처리" }));
   const mshort = (m) => (m ? m.replace("DP-", "") : "공용");
   const mcls = (m) => (m === "DP-A100" ? "ma" : m === "DP-B200" ? "mb" : "mc");
+  const dead = (e) => e.active === false && !e.spare;                     // 보유했지만 안 쓰는 설비
   const standby = (e) => e.active === false;                               // 예비 대기 · 투입 준비 중 (아직 LOT 을 못 넣는다)
   const spareOf = (id) => S.spare.find((x) => x.equipment_id === id);
   function setLine(eq) {
     LINE.forEach((L) => {
-      const own = eq.filter((e) => e.process === L.p);
+      const own = eq.filter((e) => e.process === L.p && !dead(e));
       if (!own.length) return;
       L.eq = own.map((e) => e.equipment_id); L.min = own[0].std_min || L.min;
     });
@@ -49,6 +51,7 @@
   };
   const hm = (iso) => new Date(iso).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
   const mins = (a, b) => Math.round(((b ? new Date(b) : new Date()) - new Date(a)) / 6e4);
+  const dur = (m) => (m >= 1440 ? `${Math.floor(m / 1440)}일 ${Math.floor((m % 1440) / 60)}시간` : m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
   const kstDate = (offsetDays = 0) => new Date(Date.now() + 9 * 3600e3 + offsetDays * 864e5).toISOString().slice(0, 10);
   const kstStart = (offsetDays = 0) => new Date(kstDate(offsetDays) + "T00:00:00+09:00").toISOString();
   const kstHour = (iso) => { const d = new Date(new Date(iso).getTime() + 9 * 3600e3); return d.getUTCHours() + d.getUTCMinutes() / 60; };
@@ -60,20 +63,44 @@
     return r.json();
   }
 
-  let S = null;
+  let S = null, busy = false, again = false;
+  // ---------------------------------------------------------------- 화면(탭): 종합 → 골라서 상세
+  const VIEWS = {
+    home: { n: "종합", h: "" },
+    line: { n: "설비 관제", h: "설비마다 지금 무엇을 하고 있나" },
+    quality: { n: "품질", h: "어디서 불량이 나고, 무엇이 묶여 있나" },
+    env: { n: "환경 · 청소", h: "습도와 청소가 불량에 어떻게 이어지나" },
+    alarm: { n: "알람 · 보전", h: "누가 부름을 받았고, 고치는 데 얼마나 걸리나" },
+  };
+  let tab = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "home";
+  const EXTRA = {                                                       // 그 화면을 볼 때만 부르는 조회
+    quality: {
+      insp: () => "inspection?select=defect_code&defect_code=not.is.null&inspected_at=gte." + enc(kstStart(-5)) + "&limit=1000",
+      codes: () => "defect_code?select=defect_code,name",
+      claimv: () => "v_claim_summary?select=claim_id,received_at,lot_id,customer_id,defect_name,status,suspect_cells,in_house,open_holds&status=neq." + enc("종결") + "&order=received_at.desc&limit=20",
+    },
+    env: {
+      envr: () => "env_reading?select=read_at,temp_c,humidity&order=read_at.desc&limit=24",
+      envd: () => "v_env_daily?select=day,humidity,cells,film,film_pct&order=day.desc&limit=14",
+      dotage: () => "v_dot_by_clean_age?select=equipment_id,day_no,runs,cells,dots",
+    },
+  };
+  const extraAt = {};
+  const EMPTY = Object.fromEntries(Object.values(EXTRA).flatMap((o) => Object.keys(o)).map((k) => [k, []]));
   let workers = {};
 
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비" };
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비",
+    insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물" };
   async function load() {
     const today = kstStart(0), yday = kstStart(-1);
     const fail = {};
     const Q = {
-      eq: "v_equipment?select=equipment_id,name,process,status,models,std_min,kind,active,spare&or=(active.eq.true,spare.eq.true)&order=equipment_id",
+      eq: "v_equipment?select=equipment_id,name,process,status,models,std_min,kind,active,spare&order=equipment_id",
       jigs: "carrier?select=carrier_id,status,use_count&order=carrier_id",
-      queue: "v_work_queue?select=lot_id,model_id,process,work_status,equipment_id,worker_name,started_at,elapsed_min,good_cells,hold_min,qhold,qhold_claims,due_date,queue_no,lot_type",
+      queue: "v_work_queue?select=lot_id,model_id,process,work_status,equipment_id,worker_name,started_at,elapsed_min,good_cells,hold_min,qhold,qhold_claims,due_date,queue_no,lot_type,ready_at",
       heats: "heat_run?select=heat_run_id,equipment_id,seq,lot_id,started_at,temp_set&ended_at=is.null",
       done: "v_work_done?select=lot_id,process,equipment_id,in_qty,loss_qty,out_qty,ended_at&ended_at=gte." + enc(yday),
       daily: "v_daily_output?select=day,input_cells,shipped,yield_pct,defects,breaks,scrapped,b_grade&day=gte." + kstDate(-8) + "&order=day",
@@ -90,9 +117,13 @@
       spare: "v_spare?select=equipment_id,name,process,state,next_dept,reason,approved_at,pm_at,qa_at,main_id,main_name,main_status,main_stop_at,prep_min",
       clean: "v_clean_status?select=equipment_id,name,cycle_days,age_days,state,last_cleaned,delay_by,delay_until,delay_reason&order=equipment_id",
     };
+    const at = tab;
+    const xk = Object.keys(EXTRA[at] || {}), due = Date.now() - (extraAt[at] || 0) > 60000;      // 상세 화면 집계는 천천히 바뀌므로 1분에 한 번만 (실패하면 바로 다시)
+    if (due) xk.forEach((k) => (Q[k] = EXTRA[at][k]()));
     const keys = Object.keys(Q);
     const res = await Promise.all(keys.map((k) => rest(Q[k]).catch((e) => { fail[k] = String(e.message || e); return []; })));
     const D = Object.fromEntries(keys.map((k, i) => [k, res[i]]));
+    if (due && xk.length) extraAt[at] = xk.some((k) => fail[k]) ? 0 : Date.now();
     if (keys.every((k) => fail[k])) throw new Error("모든 조회 실패 · " + fail.eq);
     if (!Object.keys(workers).length) {
       try { const w = await rest("worker?select=worker_id,name,role"); workers = Object.fromEntries(w.map((x) => [x.worker_id, x])); } catch (e) { fail.workers = String(e.message || e); }
@@ -105,7 +136,7 @@
     const doneToday = D.done.filter((d) => new Date(d.ended_at).getTime() >= t0);
     const doneYday = D.done.filter((d) => new Date(d.ended_at).getTime() < t0);
     setLine(D.eq);
-    S = { ...D, lotHeat, doneToday, doneYday, callRows, fail, at: new Date() };
+    S = { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (S && S[k]) || []])), ...D, loaded: { ...((S && S.loaded) || {}), [at]: true }, lotHeat, doneToday, doneYday, callRows, fail, at: new Date() };
   }
 
   // 카드 하나만 "불러오기 실패"
@@ -120,15 +151,177 @@
   function render() {
     if (!S) return;
     part("shift", [], renderShift);
-    part("kpis", [], renderKpis);
-    part("line", ["eq", "queue"], renderLine);
-    part("loops", [], renderLoops);
-    if (S.fail.done) $("trendNote").innerHTML = "";
-    part("trend", ["done"], renderTrend);
+    part("tabs", [], renderTabs);
     part("exceptions", [], renderExceptions);
-    part("quality", ["furnace"], renderQuality);
-    part("mttr", ["stops", "resp"], renderMttr);
-    part("calls", ["calls"], renderCalls);
+    if (tab !== "home") part("strip", [], renderStrip);
+    const extra = EXTRA[tab];
+    if (extra && !(S.loaded || {})[tab]) return;                         // 이 화면 데이터가 아직 안 왔다 (곧 온다)
+    if (tab === "home") {
+      if (S.fail.done) $("trendNote").innerHTML = "";
+      part("kpis", [], renderKpis); part("flow", ["eq", "queue"], renderFlow); part("trend", ["done"], renderTrend); part("daily", ["daily"], renderDaily);
+    } else if (tab === "line") {
+      part("line", ["eq", "queue"], renderLine); part("loops", [], renderLoops);
+    } else if (tab === "quality") {
+      part("quality", ["furnace"], renderQuality); part("defects", ["insp"], renderDefects); part("yield", ["daily"], renderYield);
+      part("claims", ["claimv"], renderClaims); part("loopsB", [], renderLoopB);
+    } else if (tab === "env") {
+      part("gauge", ["envr"], renderGauge); part("humid", ["envr"], renderHumid); part("cleans", ["clean"], renderCleans);
+      part("dotage", ["dotage"], renderDotAge); part("film", ["envd"], renderFilm);
+    } else if (tab === "alarm") {
+      part("alarms", ["alarms"], renderAlarms); part("faults", ["faults"], renderFaults); part("mttr", ["stops", "resp"], renderMttr); part("calls", ["calls"], renderCalls);
+    }
+  }
+
+  function go(v, push = true) {
+    if (!VIEWS[v]) v = "home";
+    tab = v;
+    if (push && location.hash.slice(1) !== v) history.pushState(null, "", v === "home" ? location.pathname + location.search : "#" + v);
+    document.body.dataset.tab = v;
+    document.querySelectorAll("[data-v]").forEach((el) => { if (el.tagName === "SECTION") el.hidden = !el.dataset.v.split(" ").includes(v); });
+    $("viewTitle").textContent = VIEWS[v].n; $("viewHint").textContent = VIEWS[v].h;
+    window.scrollTo(0, 0);
+    renderTabs(); render();
+    const on = $("tabs").querySelector(".on"); if (on) $("tabs").scrollTo({ left: on.offsetLeft - 60 });       // 폰: 고른 탭이 보이게
+    if (v === "line") setView(view);
+    if (EXTRA[v]) { if (busy) again = true; else tick(); }                // 그 화면 데이터를 바로 부른다
+  }
+  // 탭 옆 숫자 = 그 화면에서 지금 봐야 할 것
+  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "예비기": "line", "HOLD": "line",
+    "지그 부족": "line", "지그 병목": "line", "노후 지그": "line" };
+  const areaOf = (x) => AREA[x.tag] || (/알람|접수/.test(x.tag) ? "alarm" : "home");
+  function renderTabs() {
+    const ex = S ? exceptionsList() : [];
+    const keep = $("tabs").scrollLeft;
+    $("tabs").innerHTML = Object.entries(VIEWS).map(([k, v]) => {
+      const mine = ex.filter((x) => areaOf(x) === k), hi = mine.some((x) => x.g === "상");
+      return `<a href="${k === "home" ? "./" : "#" + k}" data-k="${k}" ${k === tab ? 'class="on" aria-current="page"' : ""}>${v.n}${k !== "home" && mine.length ? `<i class="${hi ? "hi" : ""}">${mine.length}</i>` : ""}</a>`;
+    }).join("");
+    $("tabs").scrollLeft = keep;
+    $("tabs").querySelectorAll("a").forEach((a) => (a.onclick = (ev) => { if (ev.ctrlKey || ev.metaKey) return; ev.preventDefault(); go(a.dataset.k); }));
+  }
+  window.addEventListener("popstate", () => go(location.hash.slice(1) || "home", false));
+
+  // ---------------------------------------------------------------- 작은 차트 (막대 · 선) + 말풍선
+  const tipOf = (h) => `data-tip="${esc(h)}"`;
+  document.addEventListener("pointermove", (ev) => {
+    const el = ev.target.closest && ev.target.closest("[data-tip]"), tp = $("ctip");
+    if (!el) { tp.style.display = "none"; return; }
+    tp.textContent = el.dataset.tip; tp.style.display = "block";
+    tp.style.left = Math.min(ev.clientX + 14, innerWidth - tp.offsetWidth - 8) + "px"; tp.style.top = Math.max(8, ev.clientY - tp.offsetHeight - 10) + "px";
+  });
+  const niceStep = (span, n) => { const r = span / n, p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= r); };
+  // rows: [{l, v, tip, hot}] · o: {h, min, ref: {v, l}, f: 값 표시, line}
+  function chart(id, rows, o = {}) {
+    const el = $(id);
+    if (!rows.length) { el.innerHTML = '<div class="empty">아직 자료가 없습니다</div>'; return; }
+    const W = Math.max(300, el.clientWidth || 600), H = o.h || 220, P = { l: 54, r: 14, t: 22, b: 26 }, f = o.f || fmt;
+    const vs = rows.map((r) => +r.v).concat(o.ref ? [o.ref.v] : []), lo = o.min ?? 0, step = niceStep((Math.max(...vs) - lo) * 1.08 || 1, 4), hi = lo + step * Math.ceil(((Math.max(...vs) - lo) * 1.04) / step || 1);
+    const y = (v) => H - P.b - ((v - lo) / (hi - lo)) * (H - P.t - P.b), bw = (W - P.l - P.r) / rows.length, cx = (i) => P.l + bw * (i + 0.5);
+    let g = ""; for (let v = lo; v <= hi + 1e-9; v += step) g += `<line class="ax" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text class="tx" x="${P.l - 8}" y="${y(v) + 4}" text-anchor="end">${f(v)}</text>`;
+    const every = Math.ceil(rows.length / Math.max(2, Math.floor((W - P.l) / (o.lw || 46))));
+    const lab = rows.map((r, i) => (i % every === 0 ? `<text class="tx" x="${cx(i)}" y="${H - 8}" text-anchor="middle">${esc(r.l)}</text>` : "")).join("");
+    const ref = o.ref ? `<line class="ref" x1="${P.l}" x2="${W - P.r}" y1="${y(o.ref.v)}" y2="${y(o.ref.v)}"/>${o.ref.l ? `<text class="tx reft" x="${P.l + 4}" y="${y(o.ref.v) - 6}">${esc(o.ref.l)}</text>` : ""}` : "";
+    const hit = rows.map((r, i) => `<rect class="hit" x="${P.l + bw * i}" y="${P.t}" width="${bw}" height="${H - P.t - P.b}" ${tipOf(r.tip || `${r.l} · ${f(r.v)}`)}/>`).join("");
+    let m;
+    if (o.line) {
+      const p = rows.map((r, i) => `${i ? "L" : "M"}${cx(i).toFixed(1)},${y(r.v).toFixed(1)}`).join(""), last = rows.length - 1;
+      m = `<path class="ln" d="${p}"/>${rows.map((r, i) => (r.hot || i === last || rows.length <= 10 ? `<circle class="pt ${r.hot ? "hot" : ""}" cx="${cx(i)}" cy="${y(r.v)}" r="4"/>` : "")).join("")}
+        <text class="val" x="${Math.min(cx(last), W - 24)}" y="${y(rows[last].v) - 10}" text-anchor="middle">${f(rows[last].v)}</text>`;
+    } else {
+      const w = Math.min(44, bw * 0.62), top = rows.reduce((a, r, i) => (+r.v > +rows[a].v ? i : a), 0);
+      m = rows.map((r, i) => { const h = Math.max(0, H - P.b - y(r.v)), q = Math.min(4, h), x = cx(i) - w / 2, b = H - P.b;
+        return `<path class="br ${r.hot ? "hot" : ""}" d="M${x},${b}V${b - h + q}Q${x},${b - h} ${x + q},${b - h}H${x + w - q}Q${x + w},${b - h} ${x + w},${b - h + q}V${b}Z"/>`
+          + (rows.length <= 8 || i === top || r.show ? `<text class="val" x="${cx(i)}" y="${b - h - 6}" text-anchor="middle">${f(r.v)}</text>` : ""); }).join("");
+    }
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(rows.map((r) => `${r.l} ${f(r.v)}`).join(", "))}">${g}${lab}${m}${ref}${hit}</svg>`;
+  }
+  const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+  const closedDays = () => S.daily.filter((d) => d.day < kstDate(0)).slice(-7);
+
+  function renderDaily() {
+    chart("daily", closedDays().map((d) => ({ l: md(d.day), v: d.shipped, tip: `${md(d.day)} 투입분 · 출하 ${fmt(d.shipped)}셀 · 수율 ${(+d.yield_pct).toFixed(1)}%` })), { h: 250, ref: { v: DAY_PLAN } });
+  }
+  function renderYield() {
+    chart("yield", closedDays().map((d) => ({ l: md(d.day), v: +d.yield_pct, hot: +d.yield_pct < 97.5, tip: `${md(d.day)} · 수율 ${(+d.yield_pct).toFixed(2)}% · 파손 ${d.breaks} · 폐기 ${d.scrapped} · B급 ${d.b_grade}` })),
+      { line: true, h: 240, min: Math.min(96, Math.floor(Math.min(...closedDays().map((d) => +d.yield_pct), 99))), f: (v) => (+v).toFixed(1) + "%", ref: { v: 97.5, l: "관리 기준 97.5%" } });
+  }
+  function renderDefects() {
+    const nm = Object.fromEntries(S.codes.map((c) => [c.defect_code, c.name])), n = {};
+    S.insp.forEach((x) => (n[x.defect_code] = (n[x.defect_code] || 0) + 1));
+    const rows = Object.entries(n).sort((a, b) => b[1] - a[1]), all = sum(rows, (r) => r[1]), mx = rows.length ? rows[0][1] : 1;
+    $("defects").innerHTML = rows.length ? rows.map(([c, v]) => `<div class="row wide" ${tipOf(`${nm[c] || c} · ${fmt(v)}셀 · 전체의 ${Math.round((v / all) * 100)}%`)}><span>${esc(nm[c] || c)}</span><div class="bar"><i style="width:${(v / mx) * 100}%"></i></div><span class="num">${fmt(v)}</span></div>`).join("")
+      + `<p>모두 ${fmt(all)}셀${S.insp.length >= 1000 ? " (최대 1,000건까지만 셈)" : ""} · 가장 많은 것은 <b>${esc(nm[rows[0][0]] || rows[0][0])}</b> ${Math.round((mx / all) * 100)}%</p>` : '<div class="empty">최근 5일 불량 기록이 없습니다</div>';
+  }
+  function renderClaims() {
+    $("claims").innerHTML = S.claimv.length ? `<div class="tw"><table class="t"><tr><th>#</th><th>접수</th><th>불량</th><th>상태</th><th>의심 셀</th><th>사내</th><th>남은 HOLD</th></tr>${S.claimv.map((c) => `<tr class="clk" data-lot="${c.lot_id}"><td>${c.claim_id}</td><td class="nw">${t(c.received_at)}</td><td>${esc(c.defect_name || "-")}</td><td>${c.status}</td><td>${fmt(c.suspect_cells)}</td><td>${fmt(c.in_house)}</td><td style="color:${c.open_holds ? "var(--warn)" : "var(--mut)"}">${c.open_holds || "없음"}</td></tr>`).join("")}</table></div>` : '<div class="empty">종결되지 않은 클레임이 없습니다 ✓</div>';
+    $("claims").querySelectorAll("tr[data-lot]").forEach((tr) => (tr.onclick = () => openLot(tr.dataset.lot)));
+  }
+  function renderAlarms() {
+    $("alarms").innerHTML = S.alarms.length ? `<div class="tw"><table class="t"><tr><th>등급</th><th>내용</th><th>발생</th><th>상태</th></tr>${S.alarms.slice(0, 12).map((a) => `<tr class="clk" data-al="${a.alarm_id}"><td><b style="color:var(--${a.grade === "상" ? "bad" : a.grade === "중" ? "warn" : "blue"})">${a.grade}</b></td><td>${esc(a.message)}</td><td class="nw">${t(a.occurred_at)}</td><td class="nw">${a.acked_at ? "확인됨" : a.status}</td></tr>`).join("")}</table></div>` : '<div class="empty">열린 알람이 없습니다 ✓</div>';
+    $("alarms").querySelectorAll("tr[data-al]").forEach((tr) => (tr.onclick = () => openAlarm(+tr.dataset.al)));
+  }
+  function renderFaults() {
+    $("faults").innerHTML = S.faults.length ? `<div class="tw"><table class="t"><tr><th>접수</th><th>설비</th><th>내용</th><th>담당</th><th>상태</th></tr>${S.faults.slice(0, 8).map((x) => `<tr class="clk"><td class="nw">${t(x.reported_at)}</td><td>${x.equipment_id || "-"}</td><td>${x.safety ? '<b style="color:var(--bad)">위험</b> ' : ""}${esc(x.comment)}</td><td class="nw">${x.team}</td><td class="nw">${x.status}</td></tr>`).join("")}</table></div>${S.faults.length > 8 ? `<div class="note">외 ${S.faults.length - 8}건 · 누르면 전체</div>` : ""}` : '<div class="empty">처리할 고장 접수가 없습니다 ✓</div>';
+    $("faults").querySelectorAll("tr.clk").forEach((tr) => (tr.onclick = () => openFaults()));
+  }
+
+  // 환경 · 청소
+  const HUM_LIMIT = 55;
+  function renderGauge() {
+    const r = S.envr[0];
+    if (!r) { $("gauge").innerHTML = '<div class="empty">측정값이 없습니다</div>'; return; }
+    const v = +r.humidity, bad = v >= HUM_LIMIT, lo = 20, hi = 80, a = (x) => Math.PI * (1 - (Math.max(lo, Math.min(hi, x)) - lo) / (hi - lo));
+    const pt = (x, rad) => `${(110 + rad * Math.cos(a(x))).toFixed(1)},${(106 - rad * Math.sin(a(x))).toFixed(1)}`, arc = (x0, x1) => `M${pt(x0, 88)}A88,88 0 0 1 ${pt(x1, 88)}`;
+    $("envAt").textContent = `${t(r.read_at)} 측정`;
+    $("gauge").innerHTML = `<svg viewBox="0 0 220 132" role="img" aria-label="습도 ${v}%"><path class="g0" d="${arc(lo, hi)}"/><path class="g1 ${bad ? "warn" : ""}" d="${arc(lo, v)}"/>
+      <line class="glim" x1="${pt(HUM_LIMIT, 74).split(",")[0]}" y1="${pt(HUM_LIMIT, 74).split(",")[1]}" x2="${pt(HUM_LIMIT, 101).split(",")[0]}" y2="${pt(HUM_LIMIT, 101).split(",")[1]}"/>
+      <text x="110" y="96" text-anchor="middle" class="gv">${Math.round(v)}%</text><text x="22" y="126" text-anchor="middle" class="tx">${lo}</text><text x="198" y="126" text-anchor="middle" class="tx">${hi}</text></svg>
+      <div class="gs"><span class="${bad ? "w" : "o"}">${bad ? "▲ 주의 · 제습기 확인" : "✓ 정상"}</span><span>기준 ${HUM_LIMIT}% 미만</span><span>온도 <b>${(+r.temp_c).toFixed(1)}℃</b></span></div>`;
+  }
+  function renderHumid() {
+    chart("humid", S.envr.slice().reverse().map((r) => ({ l: `${md(new Date(new Date(r.read_at).getTime() + 324e5).toISOString())} ${hm(r.read_at).slice(0, 2)}시`, v: +r.humidity, hot: +r.humidity >= HUM_LIMIT, tip: `${t(r.read_at)} · 습도 ${r.humidity}% · 온도 ${r.temp_c}℃` })),
+      { line: true, h: 230, min: 30, lw: 84, f: (v) => Math.round(v) + "%", ref: { v: HUM_LIMIT, l: `주의 ${HUM_LIMIT}%` } });
+  }
+  function renderCleans() {
+    $("cleans").innerHTML = S.clean.map((c) => { const st = c.state === "투입 막힘" ? "bad" : c.state === "정상" ? "ok" : "warn";
+      return `<div class="cl ${st}" data-eq="${c.equipment_id}"><div class="cl-h"><b>${esc(c.name)}</b><span style="color:var(--${st})">${c.state}</span></div><div class="v">${Math.floor(c.age_days)}<small>일째 / 주기 ${c.cycle_days}일</small></div><div class="prog"><i style="width:${Math.min(100, (c.age_days / c.cycle_days) * 100)}%;background:var(--${st})"></i></div><div class="s">마지막 청소 ${t(c.last_cleaned)}</div></div>`; }).join("");
+    $("cleans").querySelectorAll(".cl").forEach((el) => (el.onclick = () => openEquip(el.dataset.eq)));
+  }
+  function renderDotAge() {
+    const m = {}; S.dotage.forEach((r) => { const k = Math.min(8, r.day_no), x = (m[k] = m[k] || { c: 0, d: 0, n: 0 }); x.c += r.cells; x.d += r.dots; x.n += r.runs; });
+    chart("dotage", Object.keys(m).map(Number).sort((a, b) => a - b).map((k) => ({ l: k === 8 ? "8일~" : k + "일", v: (100 * m[k].d) / m[k].c, hot: k >= 7, tip: `청소 후 ${k}일째${k === 8 ? " 이상" : ""} · 이물 ${((100 * m[k].d) / m[k].c).toFixed(2)}% · ${m[k].n}회차 ${fmt(m[k].c)}셀` })), { h: 230, f: (v) => (+v).toFixed(2) + "%" });
+  }
+  function renderFilm() {
+    chart("film", S.envd.filter((d) => d.film_pct != null).reverse().map((d) => ({ l: md(d.day), v: +d.film_pct, hot: +d.humidity >= HUM_LIMIT, tip: `${md(d.day)} · 필름 불량 ${(+d.film_pct).toFixed(2)}% (${d.film}셀) · 평균 습도 ${Math.round(d.humidity)}%` })), { h: 230, f: (v) => (+v).toFixed(2) + "%" });
+  }
+
+  // 상세 화면 위쪽 숫자 줄
+  function renderStrip() {
+    const box = (l, v, cls = "", dep = []) => (failed(...dep).length ? `<div class="sb"><small>${l}</small><b>-</b></div>` : `<div class="sb ${cls}"><small>${l}</small><b>${v}</b></div>`);
+    const le = S.eq.filter((e) => PROCESSES.includes(e.process)), on = le.filter((e) => !standby(e)), work = (e) => S.queue.some((q) => q.equipment_id === e.equipment_id && q.work_status !== "대기");
+    const n = (st) => on.filter((e) => e.status === st).length, y = closedDays().slice(-1)[0];
+    const ackN = S.alarms.filter((a) => !a.acked_at).length, h = S.envr[0];
+    $("strip").innerHTML = {
+      line: () => box("보유 설비", le.length, "", ["eq"]) + box("작업 중", on.filter((e) => e.status !== "정지" && work(e)).length, "ok", ["eq", "queue"]) + box("비어 있음", on.filter((e) => e.status !== "정지" && !work(e)).length, "", ["eq", "queue"])
+        + box("주의", n("주의"), n("주의") ? "warn" : "", ["eq"]) + box("정지", n("정지"), n("정지") ? "bad" : "", ["eq"]) + box("예비", le.filter((e) => e.spare && standby(e)).length, "", ["eq"]) + box("미사용", le.filter(dead).length, "", ["eq"]) + box("대기 LOT", S.queue.filter((q) => q.work_status === "대기").length, "", ["queue"]),
+      quality: () => box("어제 수율", y ? (+y.yield_pct).toFixed(1) + "%" : "-", y && +y.yield_pct < 97.5 ? "warn" : "ok", ["daily"]) + box("B급 대기", fmt(sum(S.bwait, (x) => x.cells)) + "셀", "", ["bwait"]) + box("진행 중 REWORK LOT", S.rlots.filter((r) => r.status !== "완료").length, "", ["rlots"])
+        + box("열린 클레임", S.claims.length, S.claims.length ? "warn" : "ok", ["claims"]) + box("품질 HOLD", fmt(sum(S.holds, (x) => x.cells)) + "셀", S.holds.length ? "warn" : "ok", ["holds"]),
+      env: () => box("필름포장실 습도", h ? Math.round(h.humidity) + "%" : "-", h && +h.humidity >= HUM_LIMIT ? "warn" : "ok", ["envr"]) + box("온도", h ? (+h.temp_c).toFixed(1) + "℃" : "-", "", ["envr"])
+        + box("청소 밀린 호기", S.clean.filter((c) => c.state === "투입 막힘").length, S.clean.some((c) => c.state === "투입 막힘") ? "bad" : "ok", ["clean"]) + box("하루 안에 청소", S.clean.filter((c) => c.state === "하루 안에 청소").length, "", ["clean"]),
+      alarm: () => box("열린 알람", S.alarms.length, S.alarms.some((a) => a.grade === "상") ? "bad" : S.alarms.length ? "warn" : "ok", ["alarms"]) + box("미확인", ackN, ackN ? "warn" : "ok", ["alarms"]) + box("고장 접수 처리 중", S.faults.length, "", ["faults"])
+        + box("평균 복구 시간", Math.round(avg(S.stops.map((x) => +x.stop_minutes))) + "분", "", ["stops"]),
+    }[tab]();
+  }
+
+  // 종합: 공정 한눈에
+  function renderFlow() {
+    $("flow").innerHTML = LINE.map((L, i) => {
+      const q = S.queue.filter((x) => x.process === L.p), run = q.filter((x) => x.work_status !== "대기").length, wait = q.length - run;
+      const own = S.eq.filter((e) => L.eq.includes(e.equipment_id) && !standby(e)), st = eqStatus(own.map((e) => e.equipment_id)), d = S.doneToday.filter((x) => x.process === L.p);
+      const pct = own.length ? Math.min(100, (run / own.length) * 100) : 0;
+      return `${i ? '<span class="fa">›</span>' : ""}<button class="fl ${st === "정지" ? "bad" : st === "주의" ? "warn" : ""}" data-p="${L.p}"><span class="fl-h"><i class="lamp ${st !== "가동" ? LAMP[st] : run ? "ok" : "idle"}"></i>${L.p}</span><b>${run}<small>/ ${own.length}대 작업 중</small></b><span class="prog"><i style="width:${pct}%"></i></span><span class="s">대기 ${wait} · 오늘 ${S.fail.done ? "-" : d.length} LOT</span></button>`;
+    }).join("");
+    $("flow").querySelectorAll(".fl").forEach((el) => (el.onclick = () => openProcess(el.dataset.p)));
   }
 
   // ---------------------------------------------------------------- 상단 교대
@@ -169,7 +362,7 @@
         s: `폐기 · 파손 · 투입 대비 <b>${inToday ? ((lossToday / inToday) * 100).toFixed(2) : "0.00"}%</b>`, go: () => openShipments() },
       { l: "설비 가동", dep: ["eq"], v: `${lineEq.filter((e) => e.status !== "정지").length}<small>/ ${lineEq.length}</small>`, cls: stop ? "bad" : warn ? "warn" : "ok",
         s: stop ? `<b style="color:var(--bad)">정지 ${stop}대</b>` : warn ? `<b style="color:var(--warn)">주의 ${warn}대</b> · 나머지 정상` : "모두 정상 가동",
-        go: () => { const e = S.eq.find((x) => x.status !== "가동"); e ? openEquip(e.equipment_id) : $("line").scrollIntoView({ behavior: "smooth" }); } },
+        go: () => { const e = S.eq.find((x) => x.status !== "가동"); e ? openEquip(e.equipment_id) : go("line"); } },
       { l: "열린 알람", dep: ["alarms"], v: S.alarms.length, cls: openHi ? "bad" : S.alarms.length ? "warn" : "ok",
         s: `상 <b>${openHi}</b> · 중·하 <b>${S.alarms.length - openHi}</b>`, go: () => S.alarms[0] && openAlarm(S.alarms[0].alarm_id) },
     ];
@@ -194,9 +387,9 @@
       const st = eqStatus(L.eq), cls = st === "정지" ? "bad" : st === "주의" ? "warn" : "";
       if (i > 0) {
         const busy = run.length > 0 || S.queue.some((x) => x.process === LINE[i - 1].p && x.work_status === "진행");
-        parts.push(`<div class="conv ${busy ? "run" : ""}"><div class="belt"></div><span class="q ${wait.length ? (wait.length >= 3 ? "many" : "") : "zero"}" title="${L.p} 대기 LOT${nextLot ? ` · 다음 ${nextLot.lot_id} · 납기 ${dueTxt(nextLot.due_date)}` : ""}">대기 ${wait.length}</span></div>`);
+        parts.push(`<div class="conv ${busy ? "run" : ""}"><div class="belt"></div><span class="q ${wait.length ? (wait.length >= 3 ? "many" : "") : "zero"}" data-w="${L.p}" title="${L.p} 대기 LOT${nextLot ? ` · 다음 ${nextLot.lot_id} · 납기 ${dueTxt(nextLot.due_date)}` : ""}">대기 ${wait.length}</span></div>`);
       }
-      const live = L.eq.filter((id) => !standby(S.eq.find((e) => e.equipment_id === id) || {})), nSpare = L.eq.length - live.length;
+      const live = L.eq.filter((id) => !standby(S.eq.find((e) => e.equipment_id === id) || {})), nSpare = L.eq.length - live.length, nDead = S.eq.filter((e) => e.process === L.p && dead(e)).length;
       const nOk = live.filter((id) => ((S.eq.find((e) => e.equipment_id === id) || {}).status || "가동") === "가동").length;
       const body = `<div class="rows">${L.eq.map((id) => {
         const e = S.eq.find((x) => x.equipment_id === id) || { status: "가동" };
@@ -210,7 +403,7 @@
           <div class="bar">${w ? `<i style="width:${pct}%"></i>` : ""}</div>${w ? `<div class="left">${leftTxt}</div>` : ""}</div>`;
       }).join("")}</div>`;
       parts.push(`<div class="st ${L.wide ? "wide" : ""} ${cls}" data-p="${L.p}">
-        <div class="st-h"><div><div class="n">${L.p}</div><div class="e">${run.length + hold.length ? `작업 중 ${run.length + hold.length} LOT · ${fmt(inside)}셀` : "작업 중 없음"}</div></div><span class="e" style="color:${st === "가동" ? "var(--ok)" : st === "주의" ? "var(--warn)" : "var(--bad)"}">${nOk === live.length ? `${live.length}대 정상` : `${live.length - nOk}대 ${st}`}${nSpare ? ` · 예비 ${nSpare}` : ""}</span></div>
+        <div class="st-h"><div><div class="n">${L.p}</div><div class="e">${run.length + hold.length ? `작업 중 ${run.length + hold.length} LOT · ${fmt(inside)}셀` : "작업 중 없음"}</div></div><span class="e" style="color:${st === "가동" ? "var(--ok)" : st === "주의" ? "var(--warn)" : "var(--bad)"}">${nOk === live.length ? `${live.length}대 정상` : `${live.length - nOk}대 ${st}`}${nSpare ? ` · 예비 ${nSpare}` : ""}${nDead ? ` · 미사용 ${nDead}` : ""}</span></div>
         ${body}
         <div class="st-foot">${S.fail.done ? '<span class="loss">오늘 처리 · 불러오기 실패</span>' : ""}<span${S.fail.done ? " hidden" : ""}>오늘 처리 <b>${d.length}</b> LOT · <b>${fmt(sum(d, (x) => x.out_qty))}</b>셀</span>${sum(d, (x) => x.loss_qty) ? `<span class="loss">Loss ${fmt(sum(d, (x) => x.loss_qty))}</span>` : ""}</div>
       </div>`);
@@ -218,6 +411,7 @@
     $("line").innerHTML = parts.join("");
     $("line").querySelectorAll(".st").forEach((el) => (el.onclick = () => openProcess(el.dataset.p)));
     $("line").querySelectorAll(".mr").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openEquip(el.dataset.eq); }));
+    $("line").querySelectorAll(".q[data-w]").forEach((el) => (el.onclick = () => openWait(el.dataset.w)));
     update3d();
   }
 
@@ -235,46 +429,48 @@
     const list = [], waits = {};
     S.queue.filter((q) => q.work_status === "대기").forEach((q) => { const id = queueAt(q); if (id) waits[id] = (waits[id] || 0) + 1; });
     LINE.forEach((L) => {
-      L.eq.forEach((id) => {
-        const e = S.eq.find((x) => x.equipment_id === id) || { status: "가동", name: id };
-        const w = S.queue.find((x) => x.equipment_id === id && x.work_status !== "대기");
+      S.eq.filter((e) => e.process === L.p).forEach((e) => {
+        const id = e.equipment_id, w = S.queue.find((x) => x.equipment_id === id && x.work_status !== "대기");
         const h = L.p === "열처리" && w ? S.heats.find((x) => x.lot_id === w.lot_id) : null;
-        const el = w ? Math.max(0, mins(w.started_at)) : 0, left = Math.max(0, L.min - el);
-        list.push({ id, proc: L.p, models: e.models || null, spare: !!e.spare, off: standby(e), tag: `${id.slice(-1)}호기 ${e.spare ? "예비" : mshort(e.models)}`, name: `${e.name} · ${e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`, wait: waits[id] || 0, run: !!w && w.work_status === "진행",
-          status: w && w.work_status === "HOLD" ? "HOLD" : standby(e) ? (spareOf(id) || {}).state || "예비 대기" : e.status,
-          lampCls: e.status !== "가동" ? LAMP[e.status] : w ? (w.work_status === "HOLD" ? "warn" : "ok") : "idle",
-          lot: w ? w.lot_id : null, seq: h ? h.seq : null, pct: w ? Math.min(100, (el / L.min) * 100) : 0,
-          left: w ? (w.work_status === "HOLD" ? "HOLD 중" : left >= 60 ? `${Math.floor(left / 60)}시간 ${left % 60}분 남음` : `${left}분 남음`) : "" });
+        const el = w ? Math.max(0, mins(w.started_at)) : 0, left = Math.max(0, L.min - el), pct = w ? Math.min(100, Math.round((el / L.min) * 100)) : 0;
+        const st = dead(e) ? "미사용" : standby(e) ? (spareOf(id) || {}).state || "예비 대기" : w && w.work_status === "HOLD" ? "HOLD" : e.status;
+        const no = `<b>${id.slice(-1)}호기</b>`, chip = w ? `<em class="md ${mcls(w.model_id)}">${mshort(w.model_id)}</em>` : "";
+        const line2 = w ? `<small>${st === "HOLD" ? "HOLD" : e.status === "정지" ? "정지" : left ? `${dur(left)} 남음` : "곧 종료"}</small>` : "";
+        const head = w ? `<span>${no}${chip}<strong>${pct}%</strong></span>${line2}` : `<span>${no}${st === "가동" ? "비어 있음" : st}</span>`;
+        list.push({ id, proc: L.p, models: e.models || null, spare: !!e.spare, dead: dead(e), off: standby(e), head, wait: waits[id] || 0, run: !!w && w.work_status === "진행",
+          name: `${e.name} · ${dead(e) ? "미사용" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`, status: st,
+          lampCls: standby(e) ? "idle" : e.status !== "가동" ? LAMP[e.status] : w ? (w.work_status === "HOLD" ? "warn" : "ok") : "idle",
+          lot: w ? w.lot_id : null, seq: h ? h.seq : null, pct, left: w ? (st === "HOLD" ? "HOLD 중" : `${dur(el)} 경과 · ${dur(left)} 남음`) : "" });
       });
     });
-    window.Factory3D.update(list);
+    const mid = {};
+    LINE.forEach((L) => {
+      const q = S.queue.filter((x) => x.process === L.p && x.work_status === "대기"), by = {};
+      q.forEach((x) => (by[x.model_id] = (by[x.model_id] || 0) + 1));
+      mid[L.p] = { n: q.length, html: `<span>대기 <b>${q.length}</b></span>${Object.keys(by).sort().map((m) => `<em class="md ${mcls(m)}">${mshort(m)} ${by[m]}</em>`).join("")}` };
+    });
+    window.Factory3D.update(list, mid);
   }
   function setView(v) {
     document.body.classList.toggle("view-3d", v === "3d"); document.body.classList.toggle("view-2d", v === "2d");
     document.querySelectorAll("#viewSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
     try { localStorage.setItem("dmes-view", v); } catch (e) { /* 저장 못 해도 괜찮음 */ }
-    if (v === "3d" && window.Factory3D) { window.Factory3D.mount($("line3d"), (id) => openEquip(id)); update3d(); }
+    view = v;
+    if (v === "3d" && tab === "line" && window.Factory3D) { window.Factory3D.mount($("line3d"), (id) => openEquip(id), (p) => openWait(p)); update3d(); }
   }
   let view = "3d"; try { view = localStorage.getItem("dmes-view") || "3d"; } catch (e) { /* 기본 3D */ }
+  document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
   document.querySelectorAll("#viewSeg button").forEach((b) => (b.onclick = () => setView(b.dataset.v)));
   window.addEventListener("factory3d-ready", () => setView(document.body.classList.contains("view-2d") ? "2d" : "3d"));
   setView(view);
 
+  const ar = '<span class="ar">→</span>';
   function renderLoops() {
     const c = Object.fromEntries(JIG.map(([s]) => [s, S.jigs.filter((j) => j.status === s).length]));
     const ST = { "라인 위": "사용 중", "투입 가능": "사용 가능" };
     const nd = (label, n, color, warn) => `<span class="nd clk ${warn ? "warn" : ""}" data-s="${ST[label] || label}" title="눌러서 ${label} 지그 목록"><i style="background:${color}"></i>${label} <b>${fmt(n)}</b></span>`;
-    const ar = '<span class="ar">→</span>';
-    const cl = S.eq.find((e) => e.equipment_id === "CL-01") || { status: "가동" };
-    const bw = sum(S.bwait, (x) => x.cells), ready = S.bwait.filter((x) => x.ready || x.overdue);
-    const open = S.rlots.filter((r) => r.status !== "완료");
-    const rShip = sum(S.doneToday.filter((d) => d.lot_id.startsWith("R-") && d.process === "포장·출하"), (d) => d.out_qty);
-    const fB = failed("bwait", "rlots"), fJ = failed("jigs");
+    const fJ = failed("jigs");
     $("loops").innerHTML = `
-      <div class="loop" id="loopB"><span class="tag">B급 재작업</span>${fB.length ? failBox(fB) : `<span class="pth">
-        <span class="nd">포장검사 B급</span>${ar}<span class="nd ${ready.length ? "warn" : ""}">B급 대기 <b>${fmt(bw)}</b>셀${S.bwait.length ? ` <span class="muted">(${S.bwait.map((x) => `${x.model_id.slice(-4)} ${x.cells}/100`).join(" · ")})</span>` : ""}</span>${ar}
-        <span class="nd"><i class="lamp ${LAMP[cl.status]}"></i>REWORK LOT <b>${open.length}</b>개${open.length ? ` <span class="muted">(${open.map((r) => r.status).join(" · ")})</span>` : ""}</span>${ar}
-        <span class="nd">재작업 출하 · 오늘 <b>${S.fail.done ? "-" : fmt(rShip)}</b>셀</span></span>`}</div>
       <div class="loop" id="loopJ"><span class="tag">지그 순환</span>${fJ.length ? failBox(fJ) : `<span class="pth">
         ${nd("라인 위", c["사용 중"], JIG_COLOR["사용 중"])}${ar}${nd("세척 대기", c["세척 대기"], JIG_COLOR["세척 대기"])}${ar}${nd("세척 중", c["세척 중"], JIG_COLOR["세척 중"])}${ar}
         ${nd("검사 대기", c["검사 대기"], JIG_COLOR["검사 대기"], c["검사 대기"] > 60)}${ar}${nd("투입 가능", c["사용 가능"], JIG_COLOR["사용 가능"], c["사용 가능"] < 50)}
@@ -283,6 +479,18 @@
         <span class="btn">지그 ${fmt(S.jigs.length)}개 보기 →</span>`}</div>`;
     $("loopJ").onclick = () => { if (!fJ.length) openJigFleet(); };
     $("loopJ").querySelectorAll(".nd.clk").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openJigList(el.dataset.s); }));
+  }
+  function renderLoopB() {
+    const cl = S.eq.find((e) => e.equipment_id === "CL-01") || { status: "가동" };
+    const bw = sum(S.bwait, (x) => x.cells), ready = S.bwait.filter((x) => x.ready || x.overdue);
+    const open = S.rlots.filter((r) => r.status !== "완료");
+    const rShip = sum(S.doneToday.filter((d) => d.lot_id.startsWith("R-") && d.process === "포장·출하"), (d) => d.out_qty);
+    const fB = failed("bwait", "rlots");
+    $("loopsB").innerHTML = `
+      <div class="loop" id="loopB"><span class="tag">B급 재작업</span>${fB.length ? failBox(fB) : `<span class="pth">
+        <span class="nd">포장검사 B급</span>${ar}<span class="nd ${ready.length ? "warn" : ""}">B급 대기 <b>${fmt(bw)}</b>셀${S.bwait.length ? ` <span class="muted">(${S.bwait.map((x) => `${x.model_id.slice(-4)} ${x.cells}/100`).join(" · ")})</span>` : ""}</span>${ar}
+        <span class="nd"><i class="lamp ${LAMP[cl.status]}"></i>REWORK LOT <b>${open.length}</b>개${open.length ? ` <span class="muted">(${open.map((r) => r.status).join(" · ")})</span>` : ""}</span>${ar}
+        <span class="nd">재작업 출하 · 오늘 <b>${S.fail.done ? "-" : fmt(rShip)}</b>셀</span></span><span class="btn">REWORK LOT 보기 →</span>`}</div>`;
     $("loopB").onclick = () => { if (!fB.length) openRework(); };
   }
 
@@ -294,7 +502,7 @@
     return { pts: out, total: acc };
   }
   function renderTrend() {
-    const W = 860, Hh = 250, P = { l: 52, r: 18, t: 14, b: 30 };
+    const W = Math.max(320, $("trend").clientWidth || 860), Hh = 250, P = { l: 52, r: 18, t: 14, b: 30 };
     const today = cumulative(S.doneToday), yday = cumulative(S.doneYday);
     const now = nowHour();
     today.pts.push([now, today.total]); yday.pts.push([24, yday.total]);
@@ -305,7 +513,7 @@
     const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
     const step = Math.max(500, Math.ceil(maxY / 4 / 500) * 500);
     const grid = [0, 1, 2, 3, 4].map((k) => k * step).filter((v) => v <= maxY).map((v) => { return `<line class="ax" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text class="tx" x="${P.l - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`; }).join("");
-    const xt = [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<text class="tx" x="${x(h)}" y="${Hh - 10}" text-anchor="middle">${h}시</text>`).join("");
+    const xt = (W < 520 ? [0, 6, 12, 18, 24] : [0, 3, 6, 9, 12, 15, 18, 21, 24]).map((h) => `<text class="tx" x="${x(h)}" y="${Hh - 10}" text-anchor="middle">${h}시</text>`).join("");
     const area = path(today.pts) + `L${x(now)},${y(0)}L${x(0)},${y(0)}Z`;
     $("trend").innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="누적 출하">${grid}${xt}
       <path class="plan" d="${path(plan)}"/><path class="yday" d="${path(yday.pts)}"/>
@@ -356,7 +564,8 @@
     return ex.sort((a, b) => a.rank - b.rank);
   }
   function renderExceptions() {
-    const ex = exceptionsList();
+    const ex = exceptionsList().filter((x) => tab === "home" || areaOf(x) === tab);
+    $("excard").hidden = tab === "alarm" || (tab !== "home" && !ex.length);                    // 상세 화면에서는 그 화면 것만, 없으면 카드째 숨긴다
     $("exCount").textContent = ex.length;
     $("exCount").className = "badge" + (ex.some((x) => x.g === "상") ? "" : " zero");
     $("exceptions").innerHTML = ex.length ? ex.map((x, i) => `<div class="ex g${x.g}" data-i="${i}"><span class="tg">${x.tag}</span><div style="min-width:0"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div></div>`).join("")
@@ -559,9 +768,9 @@
     ]);
     const cur = S.queue.filter((q) => q.equipment_id === id && q.work_status !== "대기");
     const d = S.doneToday.filter((x) => x.equipment_id === id);
-    drawer("Equipment", `${e.name} (${id})`, `${kv([["상태", standby(e) ? `<span style="color:var(--mut)">${(spareOf(id) || {}).state || "예비 대기"}</span>` : `<span style="color:var(--${LAMP[e.status] || "ok"})">${e.status}</span>`], ["공정", `${e.process} · ${e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`], ["오늘 처리", `${d.length} LOT · ${fmt(sum(d, (x) => x.out_qty))}셀`]])}
-      ${e.spare ? spareSteps(id) : ""}
-      ${cur.length ? `<div><h3>작업 중</h3><table class="t"><tr><th>LOT</th><th>상태</th><th>작업자</th><th>경과</th></tr>${cur.map((c) => `<tr class="clk" data-lot="${c.lot_id}"><td>${c.lot_id}</td><td>${c.work_status}</td><td>${c.worker_name || "-"}</td><td>${c.elapsed_min}분</td></tr>`).join("")}</table></div>` : '<div class="note">지금 작업 중인 LOT 없음</div>'}
+    drawer("Equipment", `${e.name} (${id})`, `${kv([["상태", standby(e) ? `<span style="color:var(--mut)">${dead(e) ? "미사용" : (spareOf(id) || {}).state || "예비 대기"}</span>` : `<span style="color:var(--${LAMP[e.status] || "ok"})">${e.status}</span>`], ["공정", `${e.process} · ${dead(e) ? "안 씀" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`], ["오늘 처리", `${d.length} LOT · ${fmt(sum(d, (x) => x.out_qty))}셀`]])}
+      ${e.spare ? spareSteps(id) : dead(e) ? '<div class="note">보유한 설비지만 지금 구성(12대)에서는 쓰지 않습니다 · LOT을 넣으면 DB가 막습니다</div>' : ""}
+      ${cur.length ? `<div><h3>작업 중</h3><table class="t"><tr><th>LOT</th><th>상태</th><th>작업자</th><th>경과</th></tr>${cur.map((c) => `<tr class="clk" data-lot="${c.lot_id}"><td>${c.lot_id}</td><td>${c.work_status}</td><td>${c.worker_name || "-"}</td><td>${dur(c.elapsed_min)}</td></tr>`).join("")}</table></div>` : '<div class="note">지금 작업 중인 LOT 없음</div>'}
       <div><h3>알람</h3>${al.length ? `<table class="t"><tr><th>#</th><th>등급</th><th>내용</th><th>상태</th><th>발생</th></tr>${al.map((a) => `<tr class="clk" data-al="${a.alarm_id}"><td>${a.alarm_id}</td><td>${a.grade}</td><td>${esc(a.message)}</td><td>${a.status}</td><td>${t(a.occurred_at)}</td></tr>`).join("")}</table>` : '<div class="note">알람 없음</div>'}</div>
       <div><h3>현장 고장 접수</h3>${fr.length ? `<table class="t"><tr><th>접수</th><th>상태</th><th>내용</th><th>분류 → 담당</th><th>긴급도</th></tr>${fr.map((f) => `<tr><td>${t(f.reported_at)}</td><td>${f.status}</td><td>${esc(f.comment)}</td><td>${f.category} → ${f.team}</td><td>${Math.round((+f.urgency || 0) * 100)}%</td></tr>`).join("")}</table>` : '<div class="note">접수 없음</div>'}</div>
       <div><h3>상태 변경 이력</h3>${ev.length ? `<table class="t"><tr><th>시각</th><th>변경</th><th>사유</th></tr>${ev.map((x) => `<tr><td>${t(x.occurred_at)}</td><td>${x.from_status || "-"} → ${x.to_status}</td><td>${esc(x.reason || "")}</td></tr>`).join("")}</table>` : '<div class="note">이력 없음</div>'}</div>`);
@@ -583,6 +792,18 @@
       <div><h3>공정 이력</h3>${hist.length ? `<table class="t"><tr><th>공정</th><th>설비</th><th>작업자</th><th>시작</th><th>분</th><th>In</th><th>Loss</th><th>Out</th></tr>${hist.map((h) => `<tr><td>${h.process}</td><td>${h.equipment_id || "-"}</td><td>${esc(h.worker_name || "-")}</td><td>${t(h.started_at)}</td><td>${h.work_min ?? "-"}</td><td>${fmt(h.in_qty)}</td><td>${fmt(h.loss_qty)}</td><td>${fmt(h.out_qty)}</td></tr>`).join("")}</table>` : '<div class="note">끝난 공정이 아직 없습니다</div>'}</div>`);
   }
 
+  // 공정 앞에 서 있는 LOT: 몇 시간째인지 · 다음에 어디로 들어가는지
+  function openWait(p) {
+    const q = S.queue.filter((x) => x.process === p && x.work_status === "대기").map((x) => ({ ...x, w: x.ready_at ? Math.max(0, mins(x.ready_at)) : 0 }))
+      .sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9") || b.w - a.w);
+    const long = q.slice().sort((a, b) => b.w - a.w)[0];
+    const plan = p === "열처리" ? "열처리는 정해진 순차 시각에 투입합니다" : "비는 설비로 납기 급한 LOT부터 들어갑니다";
+    drawer("Waiting", `${p} 앞 대기`, `${kv([["대기 LOT", q.length + "개"], ["대기 셀", fmt(sum(q, (x) => x.good_cells))], ["가장 오래", long ? dur(long.w) : "-"]])}
+      ${q.length ? `<div class="tw" style="max-height:none"><table class="t"><tr><th>순번</th><th>LOT</th><th>모델</th><th>셀</th><th>대기 시간</th><th>납기</th><th>들어갈 설비</th></tr>${q.map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${x.queue_no || "-"}</td><td class="nw">${x.lot_id}</td><td>${mshort(x.model_id)}</td><td>${fmt(x.good_cells)}</td><td class="nw"><b style="color:${x.w >= 120 ? "var(--warn)" : "var(--ink)"}">${dur(x.w)}</b></td><td class="nw">${dueTxt(x.due_date)}</td><td class="nw">${x.qhold ? `<span style="color:var(--warn)">품질 HOLD ${x.qhold_claims}</span>` : queueAt(x) || "-"}</td></tr>`).join("")}</table></div>` : '<div class="empty">지금 기다리는 LOT이 없습니다 ✓</div>'}
+      <div class="note">${plan} · 순번은 모델별 · 2시간 넘게 기다리면 노란색</div>`);
+    bindLots();
+  }
+
   function openProcess(p) {
     const q = S.queue.filter((x) => !p || x.process === p).sort((a, b) => PROCESSES.indexOf(a.process) - PROCESSES.indexOf(b.process) || (a.work_status === "대기") - (b.work_status === "대기")
       || (a.due_date || "9").localeCompare(b.due_date || "9") || (a.queue_no || 0) - (b.queue_no || 0));
@@ -590,7 +811,7 @@
     const d = S.doneToday.filter((x) => !p || x.process === p);
     drawer("Process", p || "라인 안 LOT 전체", `${kv([["진행", q.filter((x) => x.work_status === "진행").length], ["대기", q.filter((x) => x.work_status === "대기").length], ["오늘 처리", `${d.length} LOT`]])}
       ${eqs.length ? `<div class="note">설비 ${eqs.filter((e) => !standby(e)).length}대 · ${eqs.map((e) => `${e.equipment_id.slice(-1)}호기 ${e.spare ? `예비 (${(spareOf(e.equipment_id) || {}).state || "예비 대기"})` : mshort(e.models) + (e.models ? " 전용" : "")}`).join(" / ")} · 표준 ${eqs[0].std_min || "-"}분 · 줄이 서면 납기 급한 LOT부터</div>` : ""}
-      ${q.length ? `<table class="t"><tr><th>LOT</th><th>모델</th><th>공정</th><th>상태</th><th>설비</th><th>납기</th><th>셀</th><th>경과</th></tr>${q.map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${x.lot_id}</td><td>${x.model_id}</td><td>${x.process}</td><td style="color:${x.qhold || x.work_status === "HOLD" ? "var(--warn)" : x.work_status === "진행" ? "var(--ok)" : "var(--mut)"}">${x.qhold ? "품질 HOLD " + x.qhold_claims : x.work_status}</td><td>${x.equipment_id || (x.queue_no ? `${x.queue_no}번째` : "-")}</td><td class="nw">${dueTxt(x.due_date)}</td><td>${fmt(x.good_cells)}</td><td>${x.elapsed_min != null ? x.elapsed_min + "분" : "-"}</td></tr>`).join("")}</table>` : '<div class="note">지금 이 공정에 LOT 이 없습니다</div>'}
+      ${q.length ? `<table class="t"><tr><th>LOT</th><th>모델</th><th>공정</th><th>상태</th><th>설비</th><th>납기</th><th>셀</th><th>경과</th></tr>${q.map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${x.lot_id}</td><td>${x.model_id}</td><td>${x.process}</td><td style="color:${x.qhold || x.work_status === "HOLD" ? "var(--warn)" : x.work_status === "진행" ? "var(--ok)" : "var(--mut)"}">${x.qhold ? "품질 HOLD " + x.qhold_claims : x.work_status}</td><td>${x.equipment_id || (x.queue_no ? `${x.queue_no}번째` : "-")}</td><td class="nw">${dueTxt(x.due_date)}</td><td>${fmt(x.good_cells)}</td><td>${x.elapsed_min != null ? dur(x.elapsed_min) : x.ready_at ? dur(Math.max(0, mins(x.ready_at))) + " 대기" : "-"}</td></tr>`).join("")}</table>` : '<div class="note">지금 이 공정에 LOT 이 없습니다</div>'}
       ${d.length ? `<div><h3>오늘 끝난 작업</h3><table class="t"><tr><th>종료</th><th>LOT</th><th>설비</th><th>In</th><th>Loss</th><th>Out</th></tr>${d.sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at)).map((x) => `<tr class="clk" data-lot="${x.lot_id}"><td>${hm(x.ended_at)}</td><td>${x.lot_id}</td><td>${x.equipment_id || "-"}</td><td>${fmt(x.in_qty)}</td><td>${fmt(x.loss_qty)}</td><td>${fmt(x.out_qty)}</td></tr>`).join("")}</table></div>` : ""}`);
     bindLots();
   }
@@ -616,16 +837,18 @@
     el.textContent = ok ? `● LIVE · ${S.at.toLocaleTimeString("ko-KR", { hour12: false, timeZone: "Asia/Seoul" })} 갱신${Object.keys(S.fail).length ? ` · ${Object.keys(S.fail).length}개 실패` : ""}` : "● 연결 실패";
     el.title = msg || (ok ? Object.entries(S.fail).map(([k, v]) => `${SRC_NAME[k] || k}: ${v}`).join("\n") : "");
   }
-  let busy = false;
   async function tick() {
     if (busy || (document.hidden && S)) return;             // 앞 조회가 안 끝났거나 탭이 가려져 있으면 건너뛴다 (DB에 조회가 쌓이지 않게)
     busy = true;
     try { await load(); render(); badge(true); }
     catch (e) { console.warn("[Display MES]", e); badge(false, String(e.message || e)); }
-    finally { busy = false; }
+    finally { busy = false; if (again) { again = false; tick(); } }
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
   setInterval(() => ($("clock").textContent = new Date().toLocaleTimeString("ko-KR", { hour12: false, timeZone: "Asia/Seoul" })), 1000);
   if (!cfg.supabaseUrl || !cfg.supabaseKey) { $("src").textContent = "config.js 에 Supabase 주소·공개 키가 없습니다"; $("src").className = "chip err"; return; }
-  tick(); setInterval(tick, REFRESH);
+  go(tab, false);
+  if (!EXTRA[tab]) tick();
+  setInterval(tick, REFRESH);
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 200); });
 })();
