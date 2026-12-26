@@ -341,3 +341,6 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 .amr{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;visibility:hidden;font-size:11px;color:var(--mut);background:rgba(12,22,34,.72);border-radius:7px;padding:2px 7px}
 .amr.on{z-index:1100!important;background:var(--acc);color:#10161E;padding:4px 10px;box-shadow:0 4px 14px rgba(0,0,0,.5)}.amr b{display:block;font-size:13.5px;letter-spacing:-.01em}.amr small{font-size:10.5px}.amr.on small{font-weight:600}
 @media (max-width:760px){.amr{font-size:9.5px;padding:1px 5px}.amr b{font-size:11.5px}.amr small{font-size:9px}}
+.sig{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:nowrap;font-size:12px;font-weight:800;color:#10161E;border-radius:999px;padding:4px 11px;box-shadow:0 3px 14px rgba(0,0,0,.5);z-index:1200!important}
+.sig i{font-style:normal;font-size:10px;font-weight:700;opacity:.7;margin-right:5px}.sig.ask{background:#ffd24a}.sig.ok{background:#4ee39a}.sig.busy{background:#4aa8ff}
+.key3d .s1,.key3d .s2,.key3d .s3{width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:-1px}.key3d .s1{background:#ffd24a}.key3d .s2{background:#4ee39a}.key3d .s3{background:#4aa8ff;margin-right:6px}

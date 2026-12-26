@@ -5,7 +5,7 @@
  *   · 상태 램프: 가동(초록) · 주의(노랑 깜빡) · 정지(빨강 깜빡) · 비어 있음(회색)
  *   · 움직이는 것에는 모두 뜻이 있다 (카메라는 가만히 있다)
  *       설비 몸통이 차오름 = 진행률 / 설비 옆 바닥 패드가 켜짐 = 곧 LOT이 나감(90% 이상)
- *       AMR이 싣고 이동 = LOT이 실제로 다음 공정으로 넘어감 (머리 위에 LOT 번호 · 싣고 있는 것) / 바닥 파장 = 정지(빨강) · 주의(노랑) · 생산 지연(주황)
+ *       AMR이 싣고 이동 = LOT이 실제로 다음 공정으로 넘어감 (머리 위에 LOT 번호 · 싣고 있는 것) / 신호 색 = AMR과 설비가 주고받는 말(노랑 요청 → 초록 허가 → 파랑 옮기는 중 → 초록 완료) / 바닥 파장 = 정지(빨강) · 주의(노랑) · 생산 지연(주황)
  *   · '최근 24시간 재생': 지난 24시간 동안 실제로 끝난 작업을 순서대로 다시 보여 준다
  *   · 마우스: 끌어서 회전 · 휠 확대 · 두 번 누르면 처음 위치 · 설비 클릭 = 상세 창
  * dash.js 가 window.Factory3D.update(machines) 로 데이터를 넘긴다.
@@ -27,6 +27,12 @@ let waitCb = null;
 let pickCb = null, hoverId = null;
 const amrs = [], jobs = [];       // AMR · 옮길 일 목록
 const AMR_N = 3;
+// AMR ↔ 설비 신호: 허가를 받아야만 싣거나 내린다 (일반적인 순서를 단순하게)  dir 1 = AMR → 설비, -1 = 설비 → AMR
+const SIG = { ask: 0xffd24a, ok: 0x4ee39a, busy: 0x4aa8ff };
+const TALK = {
+  pick: [["ask", 1, "꺼내도 돼?"], ["ok", -1, "OK!"], ["busy", -1, "싣는 중 · 설비 멈춤"], ["ok", 1, "다 실었어!"]],
+  drop: [["ask", 1, "넣어도 돼?"], ["ok", -1, "OK!"], ["busy", 1, "내리는 중 · 설비 멈춤"], ["ok", 1, "다 내렸어!"]],
+};
 let last = null, replaying = null, home = null;
 const CALM = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -186,7 +192,8 @@ function animate() {
     const d = m.data; if (!d) return;
     const bad = d.lampCls === "bad", warn = d.lampCls === "warn", ring = bad ? COL.bad : warn ? COL.warn : d.late ? 0xf0954a : 0;
     m.lamp.material.emissiveIntensity = (d.lampCls === "idle" ? 0.35 : 1.4) * (bad && !CALM ? (Math.sin(t * 6) > 0 ? 1 : 0.25) : 1);
-    m.lampLight.intensity = d.lampCls === "idle" ? 0 : 6;
+    const lc = m.sig || (COL[d.lampCls] ?? COL.ok); m.lamp.material.color.setHex(lc); m.lamp.material.emissive.setHex(lc); m.lampLight.color.setHex(lc);
+    m.lampLight.intensity = m.sig ? 14 : d.lampCls === "idle" ? 0 : 6;
     if (m.glow) m.glow.material.color.setHex(d.lot ? 0xff7a1f : 0x331a10);
     m.cur += (m.goal - m.cur) * Math.min(1, dt * 2.5);                                // 숫자가 바뀌면 부드럽게 차오른다
     const on = !!d.lot && m.cur > 0.004 && !replaying;          // 재생 중에는 지금 상태를 감춘다
@@ -214,6 +221,7 @@ function animate() {
   };
   Object.entries(machines).forEach(([id, m]) => put(labs[id], m.x, m.h + (m.dead ? 0.35 : 1.1), m.z, true));
   amrs.forEach((a) => put(a.tag, a.g.position.x, a.load.visible ? 2.4 : 1.7, a.g.position.z, true, a.load.visible ? a.tag.offsetWidth / 2 + 4 : 0));
+  amrs.forEach((a) => { const k = a.talk; put(a.bub, k ? a.g.position.x : 0, 0.2, k ? a.g.position.z + 1.9 : 0, !!k && k.full, k ? 70 : 0); });
   PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, tall ? 0.8 : 0.1, tall ? 0 : DZ * 1.62, !waitLabs[p].hidden));
 }
 // ---------------------------------------------------------------- AMR: LOT을 싣고 통로로 다닌다
@@ -251,7 +259,10 @@ function makeAmr(i) {
   load.position.x = -0.2; g.scale.setScalar(1.2);
   g.position.copy(dock(i)); g.rotation.y = tall ? 0 : -Math.PI / 2; scene.add(g);
   const tag = document.createElement("div"); tag.className = "amr"; lay.appendChild(tag);
-  amrs.push({ i, g, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
+  const bub = document.createElement("div"); bub.className = "sig"; lay.appendChild(bub);
+  const dots = Array.from({ length: 5 }, () => { const o = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), new THREE.MeshBasicMaterial({ color: SIG.ask })); o.visible = false; scene.add(o); return o; });
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(1.25, 32), new THREE.MeshBasicMaterial({ color: SIG.ask, transparent: true, opacity: 0, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03; g.add(glow);
+  amrs.push({ i, g, lit, bub, dots, glow, talk: null, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
 }
 // 무엇을 싣고 있나: 원장 → 지그(좌석에 앉은 셀) → 필름포장 뒤에는 셀(QR)
 function cargo(lot, from, qty) {
@@ -270,7 +281,7 @@ function say(a) {
   if (a.tag.dataset.h !== h) { a.tag.dataset.h = h; a.tag.innerHTML = h; a.tag.className = "amr" + (a.state === "carry" ? " on" : ""); }
 }
 function stepAmrs(t, dt) {
-  const speed = replaying ? 26 : 5.5, held = new Set(amrs.filter((a) => a.job).map((a) => a.job.lot));
+  const fast = replaying ? 26 : 5.5, held = new Set(amrs.filter((a) => a.job).map((a) => a.job.lot));
   for (let n = 0; n < jobs.length; n++) {                               // 일 배정: 같은 LOT은 앞 이동이 끝난 뒤, 가까운 빈 AMR부터
     const j = jobs[n]; if (held.has(j.lot)) continue; held.add(j.lot);
     const free = amrs.filter((a) => !a.job).sort((x, y) => Math.abs(x.g.position.x - j.a.x) - Math.abs(y.g.position.x - j.a.x))[0]; if (!free) break;
@@ -278,8 +289,9 @@ function stepAmrs(t, dt) {
   }
   amrs.forEach((a) => {
     a.eyes.forEach((e) => (e.scale.y = !CALM && (t * 0.9 + a.i * 1.3) % 4 < 0.12 ? 0.15 : 1));       // 눈 깜빡
+    if (a.talk) { stepTalk(a, t); return; }
     if (!a.path) return;
-    let left = speed * (a.state === "home" ? 0.7 : 1) * dt;
+    const speed = a.job && a.job.show ? 9 : fast; let left = speed * (a.state === "home" ? 0.7 : 1) * dt;
     while (left > 0 && a.path.length) {
       const q = a.path[0], d = q.distanceTo(a.g.position);
       if (d > 0.02) { const want = Math.atan2(-(q.z - a.g.position.z), q.x - a.g.position.x); let df = want - a.g.rotation.y; df = Math.atan2(Math.sin(df), Math.cos(df)); a.g.rotation.y += df * Math.min(1, dt * (replaying ? 30 : 9)); }
@@ -287,18 +299,41 @@ function stepAmrs(t, dt) {
     }
     if (a.path.length) return;
     a.at = a.goal; a.path = null;
-    if (a.state === "fetch") {                                          // 실었다
-      const c = a.job.c; a.load.visible = true; a.carton.visible = !c.n; a.jigs.forEach((j, k) => { j.visible = k < c.n; });
-      go3(a, "carry", a.job.b);
-    } else if (a.state === "carry") {                                   // 내려놓았다
-      a.load.visible = false; if (a.job.to && machines[a.job.to]) machines[a.job.to].flash = 1; if (a.job.done) a.job.done(); a.job = null;
+    if (a.state === "fetch") startTalk(a, "pick", a.job.a.eq, () => go3(a, "carry", a.job.b));
+    else if (a.state === "carry") startTalk(a, "drop", a.job.to, () => {
+      if (a.job.to && machines[a.job.to]) machines[a.job.to].flash = 1; if (a.job.done) a.job.done(); a.job = null;
       go3(a, "home", { x: dock(a.i).x, z: dock(a.i).z, k: null });
-    } else { a.state = "idle"; a.g.rotation.y = tall ? 0 : -Math.PI / 2; say(a); }
+    });
+    else { a.state = "idle"; a.g.rotation.y = tall ? 0 : -Math.PI / 2; say(a); }
   });
 }
+// 싣고 내리기: 설비가 있으면 신호를 주고받고, 대기 자리면 바로
+function showLoad(a, u) {                                               // u: 0 = 빈 AMR, 1 = 다 실음 (한 장씩 쌓인다)
+  const c = a.job.c; a.load.visible = u > 0; a.carton.visible = !c.n && u > 0; a.carton.scale.y = Math.max(0.05, u);
+  a.jigs.forEach((j, k) => { j.visible = k < Math.round(c.n * u); });
+}
+function startTalk(a, kind, eq, next) {
+  const m = eq && machines[eq];
+  if (!m) { showLoad(a, kind === "pick" ? 1 : 0); next(); return; }
+  const full = !replaying || a.job.show;                                // 재생에서는 첫 LOT만 대화를 다 보여 준다
+  a.talk = { kind, m, next, full, i: 0, t0: null, dur: full ? [1.1, 0.9, 1.6, 0.8] : [0.12, 0.12, 0.25, 0.08] };
+}
+function stepTalk(a, t) {
+  const k = a.talk; if (k.t0 === null) k.t0 = t;
+  let u = (t - k.t0) / k.dur[k.i];
+  if (u >= 1) { k.i++; k.t0 = t; u = 0; if (k.i > 3) { const next = k.next; endTalk(a); next(); return; } }
+  const [c, dir, txt] = TALK[k.kind][k.i], hex = SIG[c], m = k.m;
+  a.lit.color.setHex(hex); m.sig = hex; a.glow.material.color.setHex(hex); a.glow.material.opacity = 0.4;
+  const A = new THREE.Vector3(a.g.position.x, 1.0, a.g.position.z), B = new THREE.Vector3(m.x, m.h + 0.5, m.z);
+  a.dots.forEach((o, n) => { const v = (u * 1.6 - n * 0.13), w = dir > 0 ? v : 1 - v; o.visible = v > 0 && v < 1; if (!o.visible) return; o.material.color.setHex(hex); o.position.lerpVectors(A, B, w); o.position.y += Math.sin(Math.PI * w) * 0.9; });
+  if (k.i === 2) showLoad(a, k.kind === "pick" ? u : 1 - u); else if (k.i === 3) showLoad(a, k.kind === "pick" ? 1 : 0);
+  const h = `<i>${dir > 0 && c !== "busy" ? `AMR ${a.i + 1}` : c === "busy" ? "🔒" : "설비"}</i>${txt}`;
+  if (a.bub.dataset.h !== h) { a.bub.dataset.h = h; a.bub.innerHTML = h; a.bub.className = "sig " + c; }
+}
+function endTalk(a) { if (!a.talk) return; a.talk.m.sig = 0; a.talk = null; a.dots.forEach((o) => (o.visible = false)); a.lit.color.setHex(0x7ff0ff); a.glow.material.opacity = 0; }
 function go3(a, state, goal) { a.state = state; a.path = route(a.path ? { x: a.g.position.x, z: a.g.position.z, k: near(a.g.position) } : a.at, goal); a.path[0].copy(a.g.position); a.goal = goal; say(a); }
 const near = (p) => (Math.abs(p.z - corr()) < 0.05 || p.z > corr() ? null : Math.max(0, Math.min(PROC.length, Math.round(p.x / DX + PROC.length / 2))));
-function clearAmrs() { jobs.length = 0; amrs.forEach((a) => { a.job = null; a.load.visible = false; a.path = null; a.state = "idle"; a.g.position.copy(dock(a.i)); a.g.rotation.y = tall ? 0 : -Math.PI / 2; a.at = { x: dock(a.i).x, z: dock(a.i).z, k: null }; say(a); }); }
+function clearAmrs() { jobs.length = 0; amrs.forEach((a) => { endTalk(a); a.job = null; a.load.visible = false; a.path = null; a.state = "idle"; a.g.position.copy(dock(a.i)); a.g.rotation.y = tall ? 0 : -Math.PI / 2; a.at = { x: dock(a.i).x, z: dock(a.i).z, k: null }; say(a); }); }
 function detect(locs) {                                  // 지난 갱신과 비교해 자리가 바뀐 LOT만 움직인다
   if (last && !replaying) {
     let n = 0;
@@ -310,8 +345,9 @@ function detect(locs) {                                  // 지난 갱신과 비
 // 오늘 흐름 재생: events = [{at(0~1), lot, from, to, clock}]
 function stepReplay(t) {
   const R = replaying; if (!R) return; const dt = Math.min(0.1, t - (R.t ?? t)); R.t = t;
-  if (jobs.length < 2) R.u = Math.min(1, R.u + dt / R.dur);            // AMR이 밀리면 시계를 잠깐 멈추고 기다린다
-  while (R.i < R.ev.length && R.ev[R.i].at <= R.u) { const e = R.ev[R.i++]; move(e.lot, e.from, e.to, e.qty); if (e.to.out) jobs[jobs.length - 1].done = () => R.ship++; }
+  if (R.wait && !jobs.some((j) => j.show) && !amrs.some((a) => a.job && a.job.show)) R.wait = false;
+  if (jobs.length < 2 && !R.wait) R.u = Math.min(1, R.u + dt / R.dur);            // AMR이 밀리면 시계를 잠깐 멈추고 기다린다
+  while (R.i < R.ev.length && R.ev[R.i].at <= R.u) { const e = R.ev[R.i++]; move(e.lot, e.from, e.to, e.qty); if (e.to.out) jobs[jobs.length - 1].done = () => R.ship++; if (!R.shown && e.from.eq && e.to.eq) { R.shown = true; jobs[jobs.length - 1].show = R.wait = true; } }
   R.tick(R.u, R.ship);
   if (R.u >= 1 && !jobs.length && amrs.every((a) => !a.job)) endReplay();
 }
