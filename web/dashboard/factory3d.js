@@ -26,7 +26,7 @@ const labs = {}, waitLabs = {};   // 머리 위 글자 (HTML 로 띄워서 또�
 let waitCb = null;
 let pickCb = null, hoverId = null;
 const amrs = [], jobs = [];       // AMR · 옮길 일 목록
-const AMR_N = 3;
+const AMR_N = 2, AMR_CAP = 5;     // 2대 · 한 번에 지그 5개(1 LOT): tools/amr_load.py 로 비교해 정했다
 // AMR ↔ 설비 신호: 허가를 받아야만 싣거나 내린다 (일반적인 순서를 단순하게)  dir 1 = AMR → 설비, -1 = 설비 → AMR
 const SIG = { ask: 0xffd24a, ok: 0x4ee39a, busy: 0x4aa8ff };
 const TALK = {
@@ -279,7 +279,7 @@ function cargo(lot, from, qty) {
   const cells = (d) => `셀 ${Number(qty || d).toLocaleString("ko-KR")}개`, rw = lot.startsWith("R-");
   if (from.in) return { txt: "원장 50장", n: 3, raw: true };
   if (["포장검사", "포장·출하"].includes(from.proc) || (from.proc === "필름포장" && from.eq)) return { txt: `포장된 ${cells(rw ? 100 : 500)}`, n: 0 };
-  return rw ? { txt: `지그 1개 · ${cells(100)}`, n: 1 } : { txt: `지그 5개 · ${cells(500)}`, n: 5 };
+  return rw ? { txt: `지그 1/${AMR_CAP}개 · ${cells(100)}`, n: 1 } : { txt: `지그 5/${AMR_CAP}개 · ${cells(500)}`, n: 5 };
 }
 function move(lot, from, to, qty) {
   const c = cargo(lot, from, qty), nm = (l) => (l.in ? "입고" : l.out ? "출하 완료" : l.proc + (l.eq ? "" : " 대기"));
@@ -287,11 +287,11 @@ function move(lot, from, to, qty) {
   jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq });
 }
 function say(a) {
-  const j = a.job, h = a.state === "carry" ? `<b>${j.lot}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.lot} 가지러` : a.state === "home" ? " · 복귀" : " · 대기"}</small>`;
+  const j = a.job, h = a.state === "carry" ? `<b>${j.lot}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.lot} 가지러` : a.state === "home" ? " · 복귀" : ` · 대기 (지그 0/${AMR_CAP})`}</small>`;
   if (a.tag.dataset.h !== h) { a.tag.dataset.h = h; a.tag.innerHTML = h; a.tag.className = "amr" + (a.state === "carry" ? " on" : ""); }
 }
 function stepAmrs(t, dt) {
-  const fast = replaying ? 26 : 5.5, held = new Set(amrs.filter((a) => a.job).map((a) => a.job.lot));
+  const fast = replaying ? 34 : 5.5, held = new Set(amrs.filter((a) => a.job).map((a) => a.job.lot));
   for (let n = 0; n < jobs.length; n++) {                               // 일 배정: 같은 LOT은 앞 이동이 끝난 뒤, 가까운 빈 AMR부터
     const j = jobs[n]; if (held.has(j.lot)) continue; held.add(j.lot);
     const free = amrs.filter((a) => !a.job).sort((x, y) => Math.abs(x.g.position.x - j.a.x) - Math.abs(y.g.position.x - j.a.x))[0]; if (!free) break;
