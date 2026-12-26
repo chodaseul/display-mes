@@ -17,12 +17,8 @@ from urgency import model_info, urgency, urgency_label
 
 st.set_page_config(page_title="Display MES", page_icon="🏭", layout="wide")
 
-LOT_PROCESSES = ["가공", "열처리", "외관검사", "세정", "필름포장", "포장검사", "포장·출하"]   # 세정 = REWORK LOT 전용
+LOT_PROCESSES = ["가공", "열처리", "외관검사", "세정", "필름포장", "포장검사", "포장·출하"]   # 세정 = REWORK LOT + 대기시간 넘긴 LOT 재세정
 JIG_PROCESSES = ["지그 세척", "지그 검사"]
-DEFECTS_BY_PROCESS = {   # 공정별로 입력받는 불량 (BRK = 파손 → 지그 좌석 당김까지 자동)
-    "가공": ["BRK"], "열처리": ["BRK"], "외관검사": ["SCR", "CHP", "DOT", "BRK"], "세정": [],
-    "필름포장": [], "포장검사": ["STN", "DOT", "FBB", "FLF", "FWR", "FLM", "SCR", "CHP"], "포장·출하": [],
-}
 AFTER_END = {"가공": "가상 셀 500개 생성 + 사용 가능 지그 5개 자동 배정",
              "열처리": "열처리 태그 종료 시각 기록",
              "외관검사": "외관 불량은 이물 포함 전부 폐기",
@@ -49,6 +45,10 @@ h1, h2, h3 {letter-spacing:-.01em}
 /* 숫자 카드 */
 [data-testid="stMetric"] {background:linear-gradient(180deg,#14212F,#111B27); border:1px solid #22344A; border-left:3px solid #F0954A; border-radius:12px; padding:14px 16px 12px}
 [data-testid="stMetricLabel"] p {font-size:.78rem; color:#8FA1B3; font-weight:500}
+[data-testid="stMetric"] {container-type:inline-size; min-height:92px}
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] > div, [data-testid="stMetricValue"] p {overflow:visible !important; text-overflow:clip !important; white-space:normal !important; overflow-wrap:anywhere; line-height:1.15}
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] > div, [data-testid="stMetricLabel"] p {overflow:visible !important; text-overflow:clip !important; white-space:normal !important}
+@container (max-width:150px) {[data-testid="stMetricValue"], [data-testid="stMetricValue"] > div, [data-testid="stMetricValue"] p {font-size:1.12rem !important}}
 [data-testid="stMetricValue"] {font-size:1.65rem; font-weight:700; font-variant-numeric:tabular-nums; color:#F2F5F8}
 
 /* 박스 · 폼 · 표 */
@@ -206,7 +206,7 @@ def page_overview():
 
     section("생산 실적 현황")
     s = query("""select count(distinct h.lot_id) lots, count(*) input,
-                        count(*) filter (where c.status = '출하') shipped,
+                        count(*) filter (where c.status in ('출하', '반품')) shipped,
                         count(*) filter (where c.status in ('불량','폐기')) defects,
                         count(*) filter (where c.status = '파손') breaks,
                         count(*) filter (where c.status in ('B급 대기', '리워크')) bgrade
@@ -218,12 +218,18 @@ def page_overview():
     metric_row([("투입 셀", f"{int(s.input):,}"), ("출하 셀", f"{int(s.shipped):,}"), ("재공 (진행 중)", f"{wip:,}"),
                 ("B급 분리 (재작업 중)", f"{bg:,}"), ("폐기 + 파손", f"{loss:,}"),
                 ("Loss Rate", f"{(loss / s.input * 100) if s.input else 0:.2f}%")])
+    y = query("""select sum(cell_ok) co, sum(cell_in) ci, sum(pack_ok) po, sum(pack_in) pi from v_yield_split where day between %s and %s""", (d_from, d_to)).iloc[0]
+    pct = lambda a, b: "-" if pd.isna(b) or not b else f"{100 * float(a) / float(b):.2f}%"
+    er = query("select entries, hand, hand_pct from v_entry_ratio where process = '전체'")
+    has = not er.empty and er.entries[0] > 0
+    metric_row([("셀 수율", pct(y.co, y.ci)), ("포장 수율", pct(y.po, y.pi)), ("손 입력 비율 (최근 7일)", f"{er.hand_pct[0]:.1f}%" if has else "-")])
+    st.caption("셀 수율 = 외관검사 합격 ÷ 가공 투입 · 포장 수율 = 포장검사 첫 합격 ÷ 필름포장 투입 (B급은 합격이 아님) · 공정이 끝난 날 기준")
     st.caption("투입 = 출하 + 재공 + B급 분리 + 폐기·파손 · B급은 REWORK LOT으로 재작업해 출하되면 원래 LOT의 출하로 들어갑니다")
     st.divider()
 
     def cards(group_col, colors, title):
         df = query(f"""select {group_col} as k, count(*) input,
-                              count(*) filter (where c.status = '출하') out_cells,
+                              count(*) filter (where c.status in ('출하', '반품')) out_cells,
                               count(*) filter (where c.status = '정상') wip,
                               count(*) filter (where c.status in ('불량','폐기','파손')) loss,
                               count(distinct h.lot_id) lots
@@ -268,6 +274,84 @@ def page_overview():
 # =========================================================
 # 0-2. 수주 · 출하 (간이 ERP)
 # =========================================================
+def shipment_section():
+    section("출하 확정 · 취소 · 반품", "포장·출하 작업이 끝나면 출하가 확정됩니다 · 확정된 출하는 고치거나 지울 수 없고, 취소와 반품은 따로 기록합니다")
+    sh = query("select * from v_shipment order by confirmed_at desc, ship_id desc limit 60")
+    t1, t2, t3 = st.tabs(["확정된 출하", "출하 취소 (안 나감) [생산관리]", "반품 입고 (돌아옴) [품질]"])
+    with t1:
+        show_df(sh.rename(columns={"ship_id": "출하번호", "confirmed_at": "확정시각", "lot_id": "LOT", "order_no": "수주", "model_id": "모델", "qty": "셀", "worker_name": "작업자", "state": "상태",
+                                   "cancel_reason": "취소 사유", "cancel_by": "취소 승인"})[["출하번호", "확정시각", "LOT", "수주", "모델", "셀", "작업자", "상태", "취소 사유", "취소 승인"]], "확정된 출하가 없습니다.")
+    with t2:
+        ok = sh[sh.state == "확정"].set_index("ship_id")
+        if ok.empty:
+            st.info("취소할 수 있는 출하가 없습니다.")
+        else:
+            with st.form("ship_cancel"):
+                pick = st.selectbox("출하", list(ok.index), format_func=lambda i: f"#{i} | {ok.loc[i, 'lot_id']} | {int(ok.loc[i, 'qty']):,}셀 | {pd.to_datetime(ok.loc[i, 'confirmed_at']).tz_convert('Asia/Seoul'):%m-%d %H:%M}")
+                c1, c2 = st.columns([1, 2])
+                ws = workers_of("생산관리")
+                w = c1.selectbox("승인자 (생산관리)", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x])
+                why = c2.text_input("취소 사유 (필수)", placeholder="예: 상차 전에 출하 보류")
+                if st.form_submit_button("출하 취소", type="primary"):
+                    if not w or not why.strip():
+                        st.error("🔒 승인자와 사유를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_ship_cancel(%s, %s, %s)", (int(pick), w, why), "{result}")
+    with t3:
+        with st.form("ship_return"):
+            qrs = st.text_area("돌아온 셀 QR (한 줄에 하나, 스캐너로 계속 찍어도 됩니다)", height=110)
+            c1, c2 = st.columns([1, 2])
+            qs = workers_of("품질")
+            w = c1.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x])
+            why = c2.text_input("반품 사유 (필수)", placeholder="예: 고객 입고검사 스크래치")
+            if st.form_submit_button("반품 입고", type="primary"):
+                if not w or not why.strip() or not qrs.strip():
+                    st.error("🔒 QR, 승인자, 사유를 모두 입력해야 합니다")
+                else:
+                    run("select fn_ship_return(%s, %s, %s)", (qrs.split(), w, why), "{result}")
+        show_df(query("""select r.at as 입고시각, r.qr_code as "QR", c.lot_id as "원래 LOT", r.ship_id as 출하번호, r.reason as 사유, w.name as 승인자
+                         from ship_return r join cell c using (cell_id) join worker w on w.worker_id = r.approved_by order by r.id desc limit 40"""), "반품 입고 기록이 없습니다.")
+
+
+# =========================================================
+# 재고 · 간이 ERP 대조
+# =========================================================
+def page_stock():
+    page_title("Stock & ERP", "재고 · ERP 대조", "작업이 끝날 때마다 재고가 자동으로 움직이고 간이 ERP로 전송됩니다 · 매일 00:10에 실물(MES)과 ERP를 맞춰 봅니다")
+    s = query("select * from v_stock order by ord, model_id")
+    section("지금 재고", "MES = 셀을 직접 센 수 · ERP = 전송받은 기록의 합 · 원장은 장, 나머지는 셀")
+    show_df(s.rename(columns={"item": "재고", "model_id": "모델", "mes_qty": "MES", "erp_qty": "ERP", "diff": "차이"})[["재고", "모델", "MES", "ERP", "차이"]])
+    st.caption("원장 입고 +원장 → 가공 시작 −원장 → 외관검사 합격 +반제품 → 필름포장 시작 −반제품 → 포장검사 합격 +완제품 → 출하 확정 −완제품 · B급은 반제품이 아니라 재작업 재공")
+    last = query("select max(checked_at) t, count(*) filter (where diff <> 0)::int bad from erp_recon where day = (select max(day) from erp_recon)").iloc[0]
+    if pd.isna(last.t):
+        st.info("아직 대조한 적이 없습니다.")
+    else:
+        msg = f"마지막 대조 {pd.to_datetime(last.t).tz_convert('Asia/Seoul'):%m-%d %H:%M} · " + ("모두 일치" if not last.bad else f"차이 {int(last.bad)}건")
+        (st.error if last.bad else st.success)(msg)
+    if st.button("지금 대조"):
+        run("select fn_erp_recon()", (), "{result}")
+    st.divider()
+    section("전송 실패", "같은 건을 다시 보내도 ERP에는 한 번만 들어갑니다")
+    f = query("select id, created_at, kind, item, model_id, lot_id, qty, tries, error from erp_tx where status <> '완료' order by id")
+    if f.empty:
+        st.success("실패한 전송이 없습니다.")
+    else:
+        show_df(f.rename(columns={"id": "번호", "created_at": "발생", "kind": "내용", "item": "재고", "model_id": "모델", "lot_id": "LOT", "qty": "수량", "tries": "시도", "error": "이유"}))
+        fi = f.set_index("id")
+        with st.form("resend"):
+            i = st.selectbox("다시 보낼 건", list(fi.index), format_func=lambda x: f"#{x} | {fi.loc[x, 'kind']} | {fi.loc[x, 'lot_id']} | {int(fi.loc[x, 'qty']):+,}")
+            if st.form_submit_button("재전송", type="primary"):
+                run("select fn_erp_resend(%s)", (int(i),), "{result}")
+    with st.expander("전송 기록 · 실패 시연"):
+        show_df(query("""select created_at as 시각, kind as 내용, item as 재고, model_id as 모델, lot_id as "LOT", qty as 수량, status as 상태 from erp_tx order by id desc limit 60"""), "전송 기록이 없습니다.")
+        if st.button("다음 전송 1건 실패시키기 (시연)"):
+            run("select fn_erp_fail_demo(1)", (), "{result}")
+    st.divider()
+    section("반제품 LOT", "외관검사를 합격하고 필름포장을 기다리는 셀 · 원래 LOT과 지그 번호를 같이 저장합니다")
+    show_df(query("""select semi_id as "반제품 LOT", lot_id as "원래 LOT", carrier_id as 지그, qty as "입고 셀", in_at as 입고, out_at as "출고 (필름포장)" from semi_lot
+                     where out_at is null or out_at > now() - interval '1 day' order by out_at nulls first, semi_id desc limit 60"""), "반제품 기록이 없습니다.")
+
+
 def makeup_section():
     mk = query("select * from v_makeup where status in ('계획 대기', '계획됨') order by status, due_date, id")
     section("보충 투입", "LOT을 폐기하면 그 수주가 비므로, 같은 수주 번호로 다음 계획에 한 LOT을 더 넣습니다 [생산관리]")
@@ -307,8 +391,9 @@ def page_order():
         metric_row([("진행 중 수주", f"{int(o.status.isin(['접수', '생산 중']).sum())} 건"),
                     ("납기 지연", f"{int((o.status == '지연').sum())} 건"),
                     ("출하 완료", f"{int((o.status == '출하 완료').sum())} 건"),
+                    ("지연 완료", f"{int((o.status == '지연 완료').sum())} 건"),
                     ("누적 출하 셀", f"{int(o.shipped.sum()):,}")])
-    section("수주 등록")
+    section("수주 등록", "수주 · 납기는 간이 ERP에서만 바뀝니다 · 현장 화면과 관제 화면에서는 고칠 수 없습니다")
     models = query("select m.model_id, c.name as customer from model m join customer c using (customer_id) order by 1")
     mi = models.set_index("model_id")
     with st.form("order"):
@@ -321,7 +406,9 @@ def page_order():
     st.divider()
     makeup_section()
     st.divider()
-    section("수주 진행 현황", "출하 셀 ÷ 수주 수량 = 진행률 · 납기가 지났는데 덜 나가면 지연")
+    shipment_section()
+    st.divider()
+    section("수주 진행 현황", "출하 셀 ÷ 수주 수량 = 진행률 · 납기가 지났는데 덜 나가면 지연, 납기를 넘겨 다 나가면 지연 완료")
     if o.empty:
         st.info("수주가 없습니다.")
         return
@@ -351,8 +438,9 @@ def page_receive():
             order_no = st.selectbox("▼ 수주 선택 (모델은 수주를 따라갑니다)", orders.order_no,
                                     format_func=lambda o: f"{o} | {oi.loc[o, 'model_id']} · {oi.loc[o, 'customer_id']} | "
                                                           f"남은 {int(oi.loc[o, 'remaining']):,}셀 | 납기 {oi.loc[o, 'due_date']} | {oi.loc[o, 'status']}")
+            over = st.checkbox("수주 수량을 넘겨도 입고합니다 (경고가 떴을 때만)")
             if st.form_submit_button("입고", type="primary"):
-                run("select fn_receive_for_order(%s)", (order_no,), "{result} 입고 완료 · 가공 대기")
+                run("select fn_receive_for_order(%s, %s)", (order_no, over), "{result} 입고 완료 · 가공 대기" + (" · 수주 수량 초과 입고" if over else ""))
     mk = query("select id, order_no, model_id, scrap_lot_id, plan_date from v_makeup where status = '계획됨' order by plan_date, id")
     if not mk.empty:
         st.divider()
@@ -372,32 +460,22 @@ def page_receive():
 # =========================================================
 # 2. 공정 작업 (작업 시작 → HOLD/재개 → 작업 종료)
 # =========================================================
-@st.dialog("작업 종료 확인")
-def confirm_end():
-    p = st.session_state.get("pending_end")
-    if not p:
-        st.warning("확인할 작업 종료 정보가 없습니다.")
-        return
-    st.warning(f"아래 내용으로 {p['proc']} 작업을 종료하시겠습니까?")
-    metric_row([("In", f"{p['in']:,} 셀"), ("Loss", f"{p['loss']:,} 셀"), ("Out", f"{p['in'] - p['loss']:,} 셀")])
-    st.markdown("#### 불량 상세")
-    if p["defects"]:
-        for code, n in p["defects"].items():
-            st.write(f"- {p['names'].get(code, code)}: {n:,} 셀")
-    else:
-        st.caption("등록된 불량이 없습니다.")
-    st.markdown("#### 기타 정보")
-    st.write(f"LOT: {p['lot']}")
-    if p["proc"] in AFTER_END:
-        st.write(f"자동 처리: {AFTER_END[p['proc']]}")
-    st.write(f"비고: {p['note'] or '없음'}")
-    b1, b2 = st.columns(2)
-    if b1.button("취소", width="stretch"):
-        st.session_state.pop("pending_end", None)
-        st.rerun()
-    if b2.button("작업 종료", type="primary", width="stretch"):
-        st.session_state.pop("pending_end", None)
-        run("select fn_work_end(%s, %s::jsonb, %s)", (p["lot"], json.dumps(p["defects"]), p["note"] or None), "{result}")
+def scan_box():
+    """바코드를 찍으면 시작 / 종료를 DB가 판단한다. 스캐너는 글자 + Enter 를 보내므로 입력칸 하나면 된다."""
+    ws = workers()
+    with st.container(border=True):
+        section("LOT 바코드 스캔", "찍으면 대기 중인 LOT은 시작, 작업 중인 LOT은 종료됩니다 · 설비는 비어 있는 곳으로 자동 선택 · 불량은 검사기가 셀별로 보냅니다")
+        c1, c2 = st.columns([1, 3])
+        wk = c1.selectbox("작업자", list(ws), format_func=lambda w: ws[w], key="scan_worker")
+        with c2.form("scan", clear_on_submit=True, border=False):
+            a, b = st.columns([4, 1], vertical_alignment="bottom")
+            code = a.text_input("LOT 바코드", placeholder="여기에 커서를 두고 스캔 (LOT 번호 + Enter)", key="scan_code")
+            ok = b.form_submit_button("확인", type="primary", width="stretch")
+        if ok and code.strip():
+            run("select fn_scan(%s, %s)", (code, wk), "{result}")
+        r = query("select process, entries, hand, hand_pct from v_entry_ratio where process = '전체'")
+        if not r.empty and r.entries[0]:
+            st.caption(f"최근 7일 손 입력 비율 **{r.hand_pct[0]:.1f}%** · 입력 {int(r.entries[0]):,}건 중 {int(r.hand[0]):,}건")
 
 
 def lot_process(proc):
@@ -406,18 +484,29 @@ def lot_process(proc):
     metric_row([("대기 LOT", int((q.work_status == "대기").sum())), ("진행 중", int((q.work_status == "진행").sum())),
                 ("HOLD", int((q.work_status == "HOLD").sum())), ("오늘 완료", done_today)])
 
-    # ---------- 작업 시작
-    section("작업 시작")
+    # ---------- 대기 LOT
+    section("대기 LOT", "위에서부터 납기 급한 순서 · 바코드를 찍으면 시작")
     held = q[q.qhold]
     if not held.empty:
         st.error("🔒 품질 HOLD · 작업 시작 · 재개 · 출하가 막혀 있습니다: "
                  + ", ".join(f"{h.lot_id} (클레임 {h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [클레임 · 백쉽]에서 [품질]")
     wait = q[(q.work_status == "대기") & ~q.qhold]
+    if proc == "필름포장" and (q.film_wait.notna()).any():
+        lim = int(q.film_limit.iloc[0])
+        over = q[q.film_wait > lim]
+        st.caption(f"외관검사가 끝나고 {lim}분 안에 필름포장을 시작해야 합니다 · "
+                   + " / ".join(f"{r.lot_id} {int(r.film_wait)}분째" for r in q[q.film_wait.notna()].itertuples()))
+        if not over.empty:
+            st.warning(f"⏱️ 대기시간 초과 · 필름포장이 막혔습니다: {', '.join(over.lot_id)} · 재세정하면 재검사 없이 바로 필름포장할 수 있습니다 (B급 재작업 횟수에는 들어가지 않습니다)")
+            with st.form("reclean"):
+                pick = st.selectbox("재세정할 LOT", list(over.lot_id))
+                if st.form_submit_button("재세정 보내기", type="primary"):
+                    run("select fn_reclean_send(%s)", (pick,), "{result}")
     eqs = query("""select e.equipment_id, e.name, e.status, e.models, e.kind, coalesce(p.lot_id, '') busy
                    from v_equipment e left join process_history p on p.equipment_id = e.equipment_id and p.ended_at is null and p.started_at > now() - interval '24 hours'
                    where e.process = %s and e.active order by 1""", (proc,)).drop_duplicates("equipment_id")
     if proc == "세정":
-        st.caption("세정은 REWORK LOT 전용입니다 · [B급 · REWORK LOT]에서 이전 QR을 전부 스캔해 지그에 실어야 시작할 수 있습니다 (인터락)")
+        st.caption("REWORK LOT의 세정과, 필름포장 대기시간을 넘긴 LOT의 재세정을 합니다 · REWORK LOT은 [B급 · REWORK LOT]에서 이전 QR을 전부 스캔해야 시작할 수 있습니다 (인터락)")
     if proc == "가공":
         free = int(query("select count(*) n from carrier where status = '사용 가능'")["n"][0])
         st.caption(f"가공이 끝나면 사용 가능한 지그 5개가 자동으로 배정됩니다 · 현재 사용 가능 지그 {free:,}개")
@@ -428,80 +517,78 @@ def lot_process(proc):
     if wait.empty:
         st.info(f"현재 {proc} 작업을 시작할 수 있는 LOT이 없습니다.")
     else:
-        ws = workers()
-        wi = wait.set_index("lot_id")
-        lot = st.selectbox("▼ LOT 선택", wait.lot_id, key=f"start_lot_{proc}",
-                           format_func=lambda l: f"{l} | {wi.loc[l, 'model_id']} | 납기 {wi.loc[l, 'due_date'] or '-'} | 정상 {int(wi.loc[l, 'good_cells']):,} 셀")
-        with st.form(f"start_{proc}"):
-            good = int(wi.loc[lot, "good_cells"]) or 500
-            metric_row([("모델", wi.loc[lot, "model_id"]), ("투입 셀", f"{good:,} 셀"), ("납기", str(wi.loc[lot, "due_date"] or "-")), ("대기 순번", f"{int(wi.loc[lot, 'queue_no'])}번째")])
-            st.divider()
-            c1, c2 = st.columns(2)
-            ei = eqs.set_index("equipment_id")
-            ok = eqs[eqs.models.isna() | eqs.models.fillna("").str.contains(wi.loc[lot, "model_id"], regex=False)]        # 이 모델이 들어갈 수 있는 설비만
-            ok = ok.sort_values("busy", key=lambda b: b != "", kind="stable")
-            eq = c1.selectbox("설비", ok.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']} ({'작업 중 ' + ei.loc[e, 'busy'] if ei.loc[e, 'busy'] else ei.loc[e, 'status']})")
-            wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
-            if st.form_submit_button("작업 시작", type="primary"):
-                run("select fn_work_start(%s, %s, %s)", (lot, eq, wk), f"{lot} | " + "{result}")
+        show_df(wait[["queue_no", "lot_id", "model_id", "due_date", "good_cells"]].replace({"good_cells": {0: 500}}).rename(columns={
+            "queue_no": "순번", "lot_id": "LOT 바코드", "model_id": "모델", "due_date": "납기", "good_cells": "셀"}))
 
-    # ---------- 작업 종료
     st.divider()
-    section("작업 종료")
-    st.caption("현재 작업 중이거나 HOLD 상태인 LOT 목록")
+    section("작업 중 LOT", "바코드를 다시 찍으면 종료")
     act = q[q.work_status != "대기"]
     if act.empty:
         st.info("현재 진행 중이거나 HOLD 상태인 작업이 없습니다.")
     else:
         show_df(act[["lot_id", "model_id", "work_status", "equipment_id", "worker_name", "started_at", "elapsed_min", "in_qty"]]
-                .rename(columns={"lot_id": "LOT", "model_id": "모델", "work_status": "상태", "equipment_id": "설비",
+                .rename(columns={"lot_id": "LOT 바코드", "model_id": "모델", "work_status": "상태", "equipment_id": "설비",
                                  "worker_name": "작업자", "started_at": "시작시각", "elapsed_min": "경과(분)", "in_qty": "In"}))
+        if proc in AFTER_END:
+            st.caption(f"작업을 종료하면 자동으로: {AFTER_END[proc]}")
         ai = act.set_index("lot_id")
-        lot = st.selectbox("▼ LOT 선택", act.lot_id, key=f"end_lot_{proc}",
-                           format_func=lambda l: f"{l} | {ai.loc[l, 'model_id']} | {int(ai.loc[l, 'in_qty']):,} 셀 | {ai.loc[l, 'work_status']}")
+        c0, c1, c2 = st.columns([2, 3, 1], vertical_alignment="bottom")
+        lot = c0.selectbox("HOLD / 재개할 LOT", act.lot_id, key=f"hold_lot_{proc}", format_func=lambda l: f"{l} | {ai.loc[l, 'work_status']}")
         row = ai.loc[lot]
-        in_qty = int(row.in_qty)
-
         if row.work_status == "HOLD":
-            metric_row([("In", f"{in_qty:,} 셀"), ("Loss", "미확정"), ("Out", "미확정")])
-            st.warning(f"품질 HOLD 중입니다 (클레임 {row.qhold_claims}). [품질] 해제 후 진행할 수 있습니다." if row.qhold
-                       else "현재 HOLD 상태입니다. 작업을 재개한 후 종료할 수 있습니다.")
-            if st.button("작업 재개", type="primary", key=f"resume_{lot}", disabled=bool(row.qhold)):
+            c1.warning(f"품질 HOLD 중입니다 (클레임 {row.qhold_claims}). [품질] 해제 후 진행할 수 있습니다." if row.qhold
+                       else "HOLD 상태입니다. 재개한 뒤 바코드를 찍어 종료합니다.")
+            if c2.button("작업 재개", type="primary", key=f"resume_{lot}", disabled=bool(row.qhold), width="stretch"):
                 run("select fn_work_resume(%s)", (lot,), f"{lot} 작업을 재개했습니다.")
         else:
-            c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
             reason = c1.text_input("HOLD 사유", placeholder="예: 설비 점검, 자재 대기", key=f"hold_reason_{lot}")
             if c2.button("HOLD", key=f"hold_{lot}", width="stretch"):
                 run("select fn_work_hold(%s, %s)", (lot, reason or None), f"{lot} 작업을 HOLD했습니다.")
 
-            names = query("select defect_code, name from defect_code")
-            names = dict(zip(names.defect_code, names.name))
-            codes = DEFECTS_BY_PROCESS.get(proc, [])
-            with st.form(f"end_{proc}_{lot}"):
-                summary = st.empty()
-                st.divider()
-                defects = {}
-                if codes:
-                    section("불량 상세")
-                    if "BRK" in codes:
-                        st.caption("파손은 지그 좌석에서 빼고, 뒤 셀들의 좌석을 한 칸씩 당깁니다.")
-                    for start in range(0, len(codes), 3):
-                        cols = st.columns(3)
-                        for col, code in zip(cols, codes[start:start + 3]):
-                            n = col.number_input(names.get(code, code), 0, in_qty, 0, 1, key=f"d_{lot}_{code}")
-                            if n:
-                                defects[code] = int(n)
-                loss = sum(defects.values())
-                with summary.container():
-                    metric_row([("In", f"{in_qty:,} 셀"), ("Loss", f"{loss:,} 셀"), ("Out", f"{in_qty - loss:,} 셀")])
-                note = st.text_area("비고", placeholder="작업 종료 관련 특이사항을 입력하세요.", key=f"note_{lot}")
-                if proc in AFTER_END:
-                    st.caption(f"작업을 종료하면 자동으로: {AFTER_END[proc]}")
-                submitted = st.form_submit_button("작업 종료 내용 확인", type="primary")
-            if submitted:
-                st.session_state["pending_end"] = {"lot": lot, "proc": proc, "in": in_qty, "loss": loss,
-                                                   "defects": defects, "note": note, "names": names}
-                confirm_end()
+    # ---------- 손 입력: 스캐너 · 검사기가 안 될 때만
+    st.divider()
+    with st.expander("손 입력 (스캐너 · 검사기가 안 될 때만 · 사유 필수)"):
+        ws = workers()
+        kinds = (["작업 시작"] if not wait.empty else []) + (["작업 종료"] if not act.empty else []) \
+            + (["불량"] if not act.empty and proc in ("열처리", "외관검사", "포장검사") else [])
+        if not kinds:
+            st.info("손으로 입력할 LOT이 없습니다.")
+        else:
+            kind = st.segmented_control("입력할 것", kinds, default=kinds[0], key=f"hand_kind_{proc}_{len(kinds)}") or kinds[0]
+            src = wait if kind == "작업 시작" else act
+            with st.form(f"hand_{proc}_{kind}"):
+                c1, c2 = st.columns(2)
+                lot = c1.selectbox("LOT", src.lot_id)
+                wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
+                eq = jig = code = qr = None
+                r = c = 1
+                if kind == "작업 시작":
+                    ei = eqs.set_index("equipment_id")
+                    eq = st.selectbox("설비", eqs.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']}{' · ' + ei.loc[e, 'models'].replace('DP-', '') + ' 전용' if ei.loc[e, 'models'] else ''} ({'작업 중 ' + ei.loc[e, 'busy'] if ei.loc[e, 'busy'] else ei.loc[e, 'status']})")
+                elif kind == "불량":
+                    names = query("select r.defect_code, d.name from defect_rule r join defect_code d using (defect_code) where r.process = %s order by 1", (proc,))
+                    names = dict(zip(names.defect_code, names.name))
+                    if proc == "포장검사":
+                        c1, c2 = st.columns(2)
+                        qr = c1.text_input("셀 QR")
+                        code = c2.selectbox("불량", list(names), format_func=lambda x: names[x])
+                    else:
+                        c1, c2, c3, c4 = st.columns([2, 1, 1, 2])
+                        jig = c1.text_input("지그 번호", placeholder="J-0001")
+                        r = c2.number_input("행", 1, 10, 1)
+                        c = c3.number_input("열", 1, 10, 1)
+                        code = c4.selectbox("불량", list(names), format_func=lambda x: names[x])
+                why = st.text_input("사유 (필수)", placeholder="예: 스캐너 배터리 방전, 검사기 카메라 가림")
+                if st.form_submit_button("손으로 입력", type="primary"):
+                    if not why.strip():
+                        st.error("🔒 손 입력은 사유가 있어야 합니다")
+                    elif kind == "작업 시작":
+                        run("select fn_manual_start(%s, %s, %s, %s)", (lot, eq, wk, why), f"{lot} | " + "{result}")
+                    elif kind == "작업 종료":
+                        run("select fn_manual_end(%s, %s, %s)", (lot, wk, why), "{result}")
+                    else:
+                        item = {"qr": qr, "code": code} if proc == "포장검사" else {"jig": (jig or "").strip().upper(), "row": int(r), "col": int(c), "code": code}
+                        run("select fn_defect_report(%s, %s::jsonb, '손 입력', %s, %s)", (lot, json.dumps([item]), wk, why), "{result}")
 
     # ---------- 실적
     st.divider()
@@ -568,7 +655,8 @@ def jig_inspect():
 
 
 def page_work():
-    page_title("Production", "공정 작업", "작업 시작 → HOLD / 재개 → 작업 종료 · 지그는 공정이 끝날 때 자동으로 바뀝니다")
+    page_title("Production", "공정 작업", "작업자는 찍기만, 숫자는 시스템이 · 지그는 공정이 끝날 때 자동으로 바뀝니다")
+    scan_box()
     wq = query("select process, work_status, count(*)::int n from v_work_queue group by 1, 2")
     jc = dict(query("select status, count(*)::int n from carrier group by 1").values)
     cur = st.session_state.get("proc") or "가공"
@@ -634,15 +722,19 @@ def page_seats():
                     unsafe_allow_html=True)
         st.caption("칸 글자 = 원장 번호-위치 (가상 셀 ID 뒷부분). 주황 점선 = 파손으로 비게 된 좌석")
         st.divider()
-        section("설비 파손 보고")
-        st.caption("설비가 파손 좌표(행·열)만 보내면 그 셀을 파손 처리하고 뒤 셀들의 좌석을 한 칸씩 당깁니다.")
+        section("파손 손 입력")
+        st.caption("열처리 파손은 설비가 좌표(행·열)를 보냅니다. 여기는 설비가 못 보낸 파손만 사유와 함께 넣는 곳입니다 · 뒤 셀들의 좌석은 한 칸씩 당겨집니다.")
         with st.form("brk"):
             c1, c2, c3 = st.columns(3)
             row = c1.number_input("행", 1, 10, 1)
             col = c2.number_input("열", 1, 10, 3)
             eq = c3.selectbox("보고 설비", query("select equipment_id from equipment where active and process in ('가공','열처리','외관검사') order by 1")["equipment_id"])
+            ws = workers()
+            c1, c2 = st.columns([1, 2])
+            wk = c1.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
+            why = c2.text_input("사유 (필수)", placeholder="예: 꺼내다가 깨짐")
             if st.form_submit_button("파손 등록", type="primary"):
-                run("select fn_break(%s, %s, %s, %s)", (jig, int(row), int(col), eq), "파손 처리 완료 · 뒤 셀 {result}개 좌석 당김")
+                run("select fn_manual_break(%s, %s, %s, %s, %s, %s)", (jig, int(row), int(col), eq, wk, why), "파손 처리 완료 · 뒤 셀 {result}개 좌석 당김")
     st.divider()
     section("파손 이력")
     show_df(query("""select occurred_at as 발생시각, carrier_id as 지그, row_no as 행, col_no as 열, cell_id as "가상 셀 ID",
@@ -1034,10 +1126,10 @@ def page_line():
 # 설비 정지 대응: 멈춘 설비 안의 LOT (생산기술 의견 → 품질 승인) + 예비 설비 (생산관리 승인 → 보전 PM → 품질 승인 → 투입 → 예비 대기)
 # =========================================================
 def stopped_lots():
-    section("멈춘 설비 안의 LOT", "[생산기술]이 폐기 / 계속을 판단하고, 폐기는 [품질]이 승인해야 확정됩니다")
+    section("멈춘 설비 안의 LOT", "작업 중에 설비가 멈췄다면, 복구된 뒤에도 [생산기술] 의견(계속 / 폐기)이 있어야 작업을 끝낼 수 있습니다 · 폐기는 [품질] 승인")
     sl = query("select * from v_stop_lot order by stop_at")
     if sl.empty:
-        st.success("멈춘 설비 안에 있는 LOT이 없습니다.")
+        st.success("판단을 기다리는 LOT이 없습니다.")
     for r in sl.itertuples():
         with st.container(border=True):
             stop = f"{(pd.Timestamp.now(tz='UTC') - pd.to_datetime(r.stop_at)).total_seconds() / 60:.0f}분째" if not pd.isna(r.stop_at) else "-"
@@ -1059,7 +1151,7 @@ def stopped_lots():
                             run("select fn_stop_approve(%s, %s, %s, %s)", (r.lot_id, w, ok, note), "{result}")
             else:
                 if r.state == "계속 진행":
-                    st.info(f"계속 진행으로 판단했습니다 · {r.reason} · 설비가 복구되면 이어서 작업합니다. 상황이 바뀌면 다시 판단할 수 있습니다.")
+                    st.info(f"계속 진행으로 판단했습니다 · {r.reason} · 이제 작업을 끝낼 수 있습니다. 상황이 바뀌면 다시 판단할 수 있습니다.")
                 ts = workers_of("생산기술")
                 with st.form(f"stop_op_{r.process_id}"):
                     c1, c2 = st.columns([1, 2])
@@ -1396,7 +1488,7 @@ def page_analysis():
 
     with tabs[1]:
         section("설비 정지 · 복구")
-        ar = query("""select shift, count(*) as alarms, round(avg(ack_minutes))::int as avg_ack_min,
+        ar = query("""select shift, count(*) as alarms, round(percentile_cont(0.5) within group (order by ack_minutes))::int as avg_ack_min,
                              round(100.0 * avg((reached_level >= 2)::int))::int as escalated_pct
                       from v_alarm_response where grade = '상' and acked_at is not null group by 1 order by 1""")
         sl = query("select shift, sum(lost_cells) as lost_cells, round(avg(stop_minutes))::int as avg_stop_min from v_stop_loss group by 1")
@@ -1414,14 +1506,14 @@ def page_analysis():
         if not ar.empty:
             m = ar.merge(sl, on="shift", how="left")
             c1, c2 = st.columns(2)
-            c1.bar_chart(m, x="shift", y="avg_ack_min", y_label="평균 응답 (분)", color="#6F9FD0")
+            c1.bar_chart(m, x="shift", y="avg_ack_min", y_label="응답 중앙값 (분)", color="#6F9FD0")
             c2.bar_chart(m, x="shift", y="lost_cells", y_label="정지 손실 (셀)", color="#F0954A")
             d = m.set_index("shift")
             if {"주간", "야간"} <= set(d.index):
-                st.info(f"**발견** 야간 평균 응답 {d.loc['야간','avg_ack_min']}분 · 주간 {d.loc['주간','avg_ack_min']}분, "
+                st.info(f"**발견** 야간 응답 중앙값 {d.loc['야간','avg_ack_min']}분 · 주간 {d.loc['주간','avg_ack_min']}분, "
                         f"야간 상 알람의 {d.loc['야간','escalated_pct']}%가 2차 호출까지 감 · 야간 정지 손실 {int(d.loc['야간','lost_cells']):,}셀  \n"
                         f"**결정 (생산 관리자)** 야간 1차 무응답 10분 → 2차 자동 호출을 텔레그램으로 강제, 응답 시간을 주간 수준으로")
-            show_df(m.rename(columns={"shift": "근무", "alarms": "상 알람", "avg_ack_min": "평균 응답(분)", "escalated_pct": "2차 이상 호출(%)",
+            show_df(m.rename(columns={"shift": "근무", "alarms": "상 알람", "avg_ack_min": "응답 중앙값(분)", "escalated_pct": "2차 이상 호출(%)",
                                       "lost_cells": "정지 손실(셀)", "avg_stop_min": "평균 정지(분)"}))
 
     with tabs[2]:
@@ -1488,7 +1580,7 @@ def page_alarm():
                 ("확인 대기 (상)", f"{int(((opened.grade == '상') & opened.acked_at.isna()).sum()) if not opened.empty else 0} 건")])
 
     section("고장 접수 · 자동 분류", "현장이 쓴 문장 → 설비 / MES / 네트워크 → 담당 팀 · LSTM 긴급도")
-    st.caption("🚨 **타는 냄새 · 연기 · 불꽃 · 누출**이 있으면 분류 · 긴급도와 상관없이 바로 **상 알람 + 당직 텔레그램 호출**입니다")
+    st.caption("🚨 **사람 다침 · 끼임 · 감전 · 쓰러짐**, **타는 냄새 · 가스 냄새 · 연기 · 불꽃 · 누출**이 있으면 분류 · 긴급도와 상관없이 바로 **상 알람 + 당직 텔레그램 호출**입니다")
     feqs = query("select equipment_id, name from equipment where active order by 1")
     fi = feqs.set_index("equipment_id")
     with st.form("fault"):
@@ -1504,8 +1596,8 @@ def page_alarm():
     fs = query("select final_category as 분류, team as 담당, reports as 건수, accuracy_pct as \"자동 분류 정확도(%)\" from v_fault_stats order by 3 desc")
     fr = query("""select report_id, reported_at, equipment_id, comment, category, corrected_category, team,
                          array_to_string(matched, ', ') kws, urgency, fn_urgency_label(urgency) ulabel,
-                         status, safety, array_to_string(safety_words, ', ') sw, alarm_id
-                  from fault_report where status <> '완료' order by safety desc, urgency desc nulls last, report_id desc limit 30""")
+                         status, safety, human, array_to_string(safety_words, ', ') sw, alarm_id
+                  from fault_report where status <> '완료' order by human desc, safety desc, urgency desc nulls last, report_id desc limit 30""")
     if fr.empty:
         st.info("남은 고장 접수가 없습니다.")
     if not fr.empty:
@@ -1672,7 +1764,8 @@ st.logo(str(_ASSETS / "logo.png"), size="large", icon_image=str(_ASSETS / "icon.
 
 nav = st.navigation({
     "현황": [st.Page(page_overview, title="생산 현황", icon="📈", url_path="overview", default=True),
-             st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order")],
+             st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order"),
+             st.Page(page_stock, title="재고 · ERP 대조", icon="📦", url_path="stock")],
     "현장 작업": [st.Page(page_receive, title="원장 입고", icon="📦", url_path="receive"),
               st.Page(page_work, title="공정 작업", icon="🛠️", url_path="work"),
               st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),

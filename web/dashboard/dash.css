@@ -38,8 +38,9 @@ h3{font-size:12px;margin:0 0 8px;color:var(--mut);font-weight:600}
 @media (max-width:1180px){.trendcard,.qcard,.mttrcard,.callcard{grid-column:1/-1}}
 
 /* ---------- KPI ---------- */
-.kpis{display:grid;grid-template-columns:1.5fr repeat(5,1fr);gap:14px}
-@media (max-width:1180px){.kpis{grid-template-columns:repeat(3,1fr)}}
+.kpis{display:grid;grid-template-columns:1.5fr repeat(6,1fr);gap:14px}
+@media (max-width:1300px){.kpis{grid-template-columns:repeat(4,1fr)}.kpis .hero{grid-column:span 2}}
+@media (max-width:1000px){.kpis{grid-template-columns:repeat(3,1fr)}.kpis .hero{grid-column:1/-1}}
 @media (max-width:640px){.kpis{grid-template-columns:repeat(2,1fr)}.page{padding:14px}}
 .kpi{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px 18px;cursor:pointer;transition:border-color .15s,transform .15s;position:relative;overflow:hidden}
 .kpi:hover{border-color:#3A5677;transform:translateY(-1px)}

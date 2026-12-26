@@ -23,7 +23,7 @@ EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
 # LLM이 볼 수 있는 표 (읽기 전용 뷰만). 설명이 곧 LLM에게 주는 "스키마 설명서"
 VIEWS = {
     "v_order_progress": "수주별 진행: order_no 수주번호, customer_id 고객사, model_id 모델, order_qty 수주수량, due_date 납기, "
-                        "lots LOT수, shipped 출하셀, wip 재공셀, remaining 잔량, progress_pct 진행률, status 상태(접수/생산 중/출하 완료/지연)",
+                        "lots LOT수, shipped 출하셀, wip 재공셀, remaining 잔량, progress_pct 진행률, status 상태(접수/생산 중/출하 완료/지연/지연 완료)",
     "v_defect_by_furnace_seq": "열처리 회차별 외관 불량(최근 30일): furnace 열처리기(HT-01~03), seq 순차, cells 셀수, defects 불량수, defect_pct 불량률%",
     "v_defect_features": "셀 한 개씩: furnace 열처리기, seq 순차, model_id 모델, jig_use 그때 지그 사용횟수, run_date 열처리일, "
                          "status 상태, defect 불량또는파손(1/0), broken 파손(1/0), visual_defect 외관불량(1/0)",
@@ -36,6 +36,9 @@ VIEWS = {
     "v_claim_summary": "클레임: claim_id, received_at 접수시각, qr_code, lot_id, defect_name 불량, cause_type 원인추정, status 상태, "
                        "suspect_cells 의심셀, shipped 출하된 의심셀, in_house 접수 때 사내재공, open_holds 아직 HOLD 중인 건수",
     "v_fault_stats": "고장 접수 통계: final_category 분류(설비/MES/네트워크/미분류), team 담당, reports 건수, accuracy_pct 자동분류 정확도",
+    "v_stock": "재고 대조: item 재고(원장/반제품/재작업 재공/완제품/반품), model_id 모델, mes_qty MES 수량, erp_qty ERP 수량, diff 차이",
+    "v_yield_split": "일별 수율: day 날짜, cell_yield 셀 수율(%), pack_yield 포장 수율(%), cell_in 가공 투입, cell_ok 외관검사 합격, pack_in 필름포장 투입, pack_ok 포장검사 합격",
+    "v_entry_ratio": "최근 7일 입력 방법: process 공정(전체 포함), entries 입력 건수, hand 손 입력 건수, hand_pct 손 입력 비율(%)",
     "v_makeup": "폐기한 LOT 보충 투입: order_no 수주, scrap_lot_id 폐기한 LOT, cells 폐기 셀, status 처리(계획 대기/계획됨/투입 완료/투입 안 함), plan_date 투입일, new_lot_id 채운 LOT, due_date 납기, remaining 수주 잔량",
     "v_stop_lot": "멈춘 설비 안에 있는 LOT: lot_id, model_id, process 공정, equipment_id 설비, stop_at 멈춘 시각, cells 셀 수, state 상태(의견 대기/승인 대기/계속 진행), next_dept 다음 담당 부서",
     "v_spare": "예비 설비 상태: equipment_id 설비, process 공정, state 단계(예비 대기/PM 대기/품질 대기/투입 중), next_dept 다음 담당 부서, reason 투입 사유, main_id 주 설비, main_status 주 설비 상태, prep_min 준비 시간(분)",
