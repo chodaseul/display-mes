@@ -1,24 +1,24 @@
 /*
  * Display MES · 3D 라인 뷰 (three.js)
- *   공정 6개 × 라인 3개 = 설비 18대 + 공정 사이 컨베이어
+ *   공정 6개 · 설비 대수와 모델 전용 여부는 DB 에서 받아 그대로 그린다 (전용 설비끼리만 컨베이어로 이어진다)
  *   · 상태 램프: 가동(초록) · 주의(노랑 깜빡) · 정지(빨강 깜빡) · 비어 있음(회색)
  *   · 작업 중이면 설비 위에 트레이 + 진행 막대, 열처리로는 창이 주황색으로 빛남
- *   · 컨베이어 위 트레이가 흐르고, 다음 공정 대기 LOT 수만큼 트레이가 쌓임
+ *   · 컨베이어 위 트레이가 흐르고, 설비 앞에 대기 LOT 수만큼 트레이가 쌓임
  *   · 마우스: 끌어서 회전 · 휠 확대 · 설비 클릭 = 상세 창
- * dash.js 가 window.Factory3D.update(machines, waits) 로 데이터를 넘긴다.
+ * dash.js 가 window.Factory3D.update(machines) 로 데이터를 넘긴다.
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const PROC = ["가공", "열처리", "외관검사", "필름포장", "포장검사", "포장·출하"];
-const PRE = { "가공": "CUT", "열처리": "HT", "외관검사": "VI", "필름포장": "FP", "포장검사": "PI", "포장·출하": "PK" };
 const DX = 7.2, DZ = 3.4;
 const COL = { ok: 0x5fd39a, warn: 0xf0b44a, bad: 0xf06a5a, idle: 0x3a4e64 };
 const BODY = { "가공": 0x34465c, "열처리": 0x4a3a34, "외관검사": 0x2f4a5c, "필름포장": 0x3a3f5c, "포장검사": 0x2f5050, "포장·출하": 0x44475a };
 
 let renderer, scene, camera, controls, raycaster, mouse, el, tip, clock;
 const machines = {};     // id → { group, lamp, body, glow, tray, bar, barBg, data }
-const belts = [];        // { line, from, to, trays: [], queue: [] }
+const belts = [];        // { from, to, len, trays: [] }
+const TAG = { "DP-A100": "#7CC4F2", "DP-B200": "#D0A2F5" };
 let pickCb = null, hoverId = null, lastInteract = 0;
 
 function label(text, size = 0.9, color = "#cfd9e3", bg = null) {
@@ -34,8 +34,8 @@ function label(text, size = 0.9, color = "#cfd9e3", bg = null) {
   return sp;
 }
 
-function machineMesh(proc, line) {
-  const id = `${PRE[proc]}-0${line}`;
+function machineMesh(m0, z) {
+  const { id, proc, models, tag: text } = m0, line = +id.slice(-1);
   const g = new THREE.Group();
   const heat = proc === "열처리";
   const h = heat ? 2.2 : 1.3, w = heat ? 2.6 : 2.2, d = 2.0;
@@ -68,37 +68,51 @@ function machineMesh(proc, line) {
   barBg.position.set(0, h + 1.15, 0); g.add(barBg);
   const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.12), new THREE.MeshBasicMaterial({ color: 0xf0954a, side: THREE.DoubleSide }));
   bar.position.set(0, h + 1.15, 0.001); bar.scale.x = 0.0001; g.add(bar);
-  const tag = label(`${line}호기`, 0.42, "#9fb0c2");
+  const tag = label(text, 0.5, TAG[models] || "#B9C6D3");
   tag.position.set(0, 0.25, d / 2 + 0.35); g.add(tag);
-  const x = PROC.indexOf(proc) * DX - (PROC.length - 1) * DX / 2, z = (line - 2) * DZ;
+  const x = PROC.indexOf(proc) * DX - (PROC.length - 1) * DX / 2, w2 = w / 2;
   g.position.set(x, 0, z);
   g.traverse((o) => { o.userData.eq = id; });
   scene.add(g);
-  machines[id] = { group: g, lamp, lampLight, body, glow, tray, bar, barBg, h, data: null, proc, line };
+  const queue = [];                                   // 설비 앞에 쌓이는 대기 LOT
+  for (let k = 0; k < 5; k++) {
+    const q = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.13, 0.55), new THREE.MeshStandardMaterial({ color: 0xc3ced9, roughness: 0.6 }));
+    q.position.set(x - w2 - 0.42, 0.78 + k * 0.17, z); q.visible = false; scene.add(q); queue.push(q);
+  }
+  machines[id] = { group: g, lamp, lampLight, body, glow, tray, bar, barBg, h, data: null, proc, line, models, x, z, w2, queue };
 }
 
-function belt(line, i) {
-  const x0 = i * DX - (PROC.length - 1) * DX / 2 + 1.35, x1 = (i + 1) * DX - (PROC.length - 1) * DX / 2 - 1.35;
-  const z = (line - 2) * DZ, len = x1 - x0;
+function belt(a, b) {
+  const x0 = a.x + a.w2 + 0.05, x1 = b.x - b.w2 - 0.05, len = Math.hypot(x1 - x0, b.z - a.z);
+  const g = new THREE.Group(); g.position.set(x0, 0, a.z); g.rotation.y = -Math.atan2(b.z - a.z, x1 - x0); scene.add(g);
   const frame = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), new THREE.MeshStandardMaterial({ color: 0x34495f, metalness: 0.15, roughness: 0.5 }));
-  frame.position.set((x0 + x1) / 2, 0.55, z); scene.add(frame);
+  frame.position.set(len / 2, 0.55, 0); g.add(frame);
   const surf = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.76), new THREE.MeshStandardMaterial({ color: 0x0e161f, roughness: 0.9 }));
-  surf.position.set((x0 + x1) / 2, 0.65, z); scene.add(surf);
-  [x0 + 0.2, x1 - 0.2].forEach((lx) => {
+  surf.position.set(len / 2, 0.65, 0); g.add(surf);
+  [0.25, len - 0.25].forEach((lx) => {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.8), new THREE.MeshStandardMaterial({ color: 0x1a2735 }));
-    leg.position.set(lx, 0.25, z); scene.add(leg);
+    leg.position.set(lx, 0.25, 0); g.add(leg);
   });
   const trays = [];
   for (let k = 0; k < 3; k++) {
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.5), new THREE.MeshStandardMaterial({ color: 0xf0954a, emissive: 0x3a1a05, roughness: 0.5 }));
-    t.position.set(x0, 0.72, z); t.visible = false; scene.add(t); trays.push({ m: t, off: k / 3 });
+    t.position.set(0, 0.72, 0); t.visible = false; g.add(t); trays.push({ m: t, off: k / 3 });
   }
-  const queue = [];
-  for (let k = 0; k < 4; k++) {
-    const q = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.11, 0.55), new THREE.MeshStandardMaterial({ color: 0x9aa7b4, roughness: 0.6 }));
-    q.position.set(x1 - 0.45, 0.72 + k * 0.13, z); q.visible = false; scene.add(q); queue.push(q);
-  }
-  belts.push({ line, i, x0, x1, z, trays, queue, run: false, wait: 0 });
+  belts.push({ from: a, to: b, len, trays, run: false });
+}
+
+// 설비 배치: 전용은 A100 이 뒤쪽, B200 이 앞쪽 · 공용은 가운데
+function layout(list) {
+  PROC.forEach((p) => {
+    const own = list.filter((d) => d.proc === p), n = own.length;
+    own.forEach((d, k) => machineMesh(d, n === 1 ? 0 : (k / (n - 1) - 0.5) * 2 * DZ * (n > 3 ? (n - 1) / 2 : 1)));
+  });
+  const share = (a, b) => !a.models || !b.models || a.models.split(", ").some((m) => b.models.split(", ").includes(m));
+  PROC.slice(1).forEach((p, i) => {
+    const A = Object.values(machines).filter((m) => m.proc === PROC[i]), B = Object.values(machines).filter((m) => m.proc === p);
+    const same = A.length === B.length && A.every((a, k) => a.models === B[k].models);
+    A.forEach((a, k) => B.forEach((b, l) => { if (same ? k === l : share(a, b)) belt(a, b); }));
+  });
 }
 
 function build() {
@@ -106,7 +120,7 @@ function build() {
   scene.background = new THREE.Color(0x0a131d);
   scene.fog = new THREE.Fog(0x0a131d, 38, 80);
   camera = new THREE.PerspectiveCamera(38, el.clientWidth / el.clientHeight, 0.1, 200);
-  camera.position.set(-6, 13, 24);
+  camera.position.set(-2.5, 12.5, 23);
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
@@ -132,16 +146,9 @@ function build() {
   });
 
   PROC.forEach((p, i) => {
-    [1, 2, 3].forEach((l) => machineMesh(p, l));
     const lb = label(p, 0.75, "#F2F5F8", "rgba(19,32,47,.85)");
     lb.position.set(i * DX - (PROC.length - 1) * DX / 2, 4.3, -DZ * 1.5 - 0.2); scene.add(lb);
-    if (i < PROC.length - 1) [1, 2, 3].forEach((l) => belt(l, i));
   });
-  [1, 2, 3].forEach((l) => {
-    const lb = label(`${l}라인`, 0.55, "#8C9EB0");
-    lb.position.set(-(PROC.length - 1) * DX / 2 - 3.2, 0.6, (l - 2) * DZ); scene.add(lb);
-  });
-
   raycaster = new THREE.Raycaster(); mouse = new THREE.Vector2(); clock = new THREE.Clock();
   renderer.domElement.addEventListener("pointermove", onMove);
   renderer.domElement.addEventListener("click", onClick);
@@ -190,14 +197,10 @@ function animate() {
     if (m.tray.visible) m.tray.position.y = m.h + 0.16 + Math.sin(t * 3 + m.line) * 0.02;
     m.bar.quaternion.copy(camera.quaternion); m.barBg.quaternion.copy(camera.quaternion);
   });
-  belts.forEach((b) => {
-    const len = b.x1 - b.x0;
-    b.trays.forEach((tr) => {
-      tr.m.visible = b.run;
-      if (b.run) { const u = (t * 0.12 + tr.off) % 1; tr.m.position.x = b.x0 + 0.3 + u * (len - 1.2); }
-    });
-    b.queue.forEach((q, k) => (q.visible = k < Math.min(4, b.wait)));
-  });
+  belts.forEach((b) => b.trays.forEach((tr) => {
+    tr.m.visible = b.run;
+    if (b.run) tr.m.position.x = 0.35 + ((t * 0.5 / b.len + tr.off) % 1) * (b.len - 0.7);
+  }));
   controls.update();
   renderer.render(scene, camera);
 }
@@ -212,25 +215,23 @@ window.Factory3D = {
     tip = document.createElement("div"); tip.className = "tip3d"; el.appendChild(tip);
     try { build(); } catch (e) { el.innerHTML = '<div class="empty">이 브라우저에서는 3D(WebGL)를 쓸 수 없습니다 · 2D 보기를 쓰세요</div>'; console.warn(e); }
   },
-  // machines: [{id, name, status, lampCls, lot, seq, pct, left}], waits: {공정: [line1대기, line2대기, line3대기]}, running: {공정: [bool×3]}
-  update(list, waits, running) {
+  // list: [{id, proc, models, tag, name, status, lampCls, lot, seq, pct, left, wait, run}] · 첫 호출 때 설비를 배치한다
+  update(list) {
     if (!renderer) return;
+    if (!Object.keys(machines).length) layout(list);
     list.forEach((d) => {
       const m = machines[d.id]; if (!m) return;
       m.data = d;
       const c = COL[d.lampCls] ?? COL.ok;
       m.lamp.material.color.setHex(c); m.lamp.material.emissive.setHex(c); m.lampLight.color.setHex(c);
       m.body.material.emissive.setHex(d.status === "정지" ? 0x3a0f0c : d.status === "주의" ? 0x2a1f08 : 0x000000);
+      m.queue.forEach((q, k) => (q.visible = k < d.wait));
       m.tray.visible = !!d.lot;
       m.bar.visible = m.barBg.visible = !!d.lot;
       const p = Math.max(0.0001, Math.min(1, (d.pct || 0) / 100));
       m.bar.scale.x = p; m.bar.position.x = -0.9 + 0.9 * p;
     });
-    belts.forEach((b) => {
-      const next = PROC[b.i + 1];
-      b.wait = (waits[next] || [])[b.line - 1] || 0;
-      b.run = !!((running[PROC[b.i]] || [])[b.line - 1] || (running[next] || [])[b.line - 1] || b.wait);
-    });
+    belts.forEach((b) => { b.run = !!((b.from.data || {}).run || (b.to.data || {}).wait); });
   },
 };
 window.dispatchEvent(new Event("factory3d-ready"));

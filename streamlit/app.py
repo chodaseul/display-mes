@@ -358,7 +358,7 @@ def confirm_end():
 
 
 def lot_process(proc):
-    q = query("select * from v_work_queue where process = %s order by created_at", (proc,))
+    q = query("select * from v_work_queue where process = %s order by due_date nulls last, ready_at nulls first, lot_id", (proc,))
     done_today = int(query("select count(*) n from v_work_done where process = %s and ended_at::date = current_date", (proc,))["n"][0])
     metric_row([("대기 LOT", int((q.work_status == "대기").sum())), ("진행 중", int((q.work_status == "진행").sum())),
                 ("HOLD", int((q.work_status == "HOLD").sum())), ("오늘 완료", done_today)])
@@ -370,30 +370,34 @@ def lot_process(proc):
         st.error("🔒 품질 HOLD · 작업 시작 · 재개 · 출하가 막혀 있습니다: "
                  + ", ".join(f"{h.lot_id} (클레임 {h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [클레임 · 백쉽]에서 [품질]")
     wait = q[(q.work_status == "대기") & ~q.qhold]
-    eqs = query("select equipment_id, name, status from equipment where process = %s order by 1", (proc,))
+    eqs = query("""select e.equipment_id, e.name, e.status, e.models, e.kind, coalesce(p.lot_id, '') busy
+                   from v_equipment e left join process_history p on p.equipment_id = e.equipment_id and p.ended_at is null and p.started_at > now() - interval '24 hours'
+                   where e.process = %s and e.active order by 1""", (proc,)).drop_duplicates("equipment_id")
     if proc == "세정":
         st.caption("세정은 REWORK LOT 전용입니다 · [B급 · REWORK LOT]에서 이전 QR을 전부 스캔해 지그에 실어야 시작할 수 있습니다 (인터락)")
     if proc == "가공":
         free = int(query("select count(*) n from carrier where status = '사용 가능'")["n"][0])
         st.caption(f"가공이 끝나면 사용 가능한 지그 5개가 자동으로 배정됩니다 · 현재 사용 가능 지그 {free:,}개")
     if proc == "열처리":
-        al = query("select model_id, string_agg(equipment_id, ', ' order by equipment_id) eq from model_equipment group by 1 order by 1")
-        st.caption("인터락 · 모델별 허용 호기: " + " / ".join(f"{r.model_id} → {r.eq}" for r in al.itertuples())
-                   + " · 세척·검사를 마친 지그만 투입할 수 있습니다")
+        st.caption("인터락 · 세척 · 검사를 마친 지그만 투입할 수 있습니다 · 청소 주기가 지난 호기는 막힙니다")
+    st.caption("설비 · " + " / ".join(f"{r.name} {'(' + r.models.replace('DP-', '') + ' 전용)' if r.models else '(공용)'}" for r in eqs.itertuples())
+               + " · 줄이 서면 납기 급한 LOT부터")
     if wait.empty:
         st.info(f"현재 {proc} 작업을 시작할 수 있는 LOT이 없습니다.")
     else:
         ws = workers()
         wi = wait.set_index("lot_id")
         lot = st.selectbox("▼ LOT 선택", wait.lot_id, key=f"start_lot_{proc}",
-                           format_func=lambda l: f"{l} | {wi.loc[l, 'model_id']} | 정상 {int(wi.loc[l, 'good_cells']):,} 셀")
+                           format_func=lambda l: f"{l} | {wi.loc[l, 'model_id']} | 납기 {wi.loc[l, 'due_date'] or '-'} | 정상 {int(wi.loc[l, 'good_cells']):,} 셀")
         with st.form(f"start_{proc}"):
             good = int(wi.loc[lot, "good_cells"]) or 500
-            metric_row([("모델", wi.loc[lot, "model_id"]), ("투입 셀", f"{good:,} 셀"), ("대기 LOT", f"{len(wait)}개")])
+            metric_row([("모델", wi.loc[lot, "model_id"]), ("투입 셀", f"{good:,} 셀"), ("납기", str(wi.loc[lot, "due_date"] or "-")), ("대기 순번", f"{int(wi.loc[lot, 'queue_no'])}번째")])
             st.divider()
             c1, c2 = st.columns(2)
             ei = eqs.set_index("equipment_id")
-            eq = c1.selectbox("설비", eqs.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']} ({ei.loc[e, 'status']})")
+            ok = eqs[eqs.models.isna() | eqs.models.fillna("").str.contains(wi.loc[lot, "model_id"], regex=False)]        # 이 모델이 들어갈 수 있는 설비만
+            ok = ok.sort_values("busy", key=lambda b: b != "", kind="stable")
+            eq = c1.selectbox("설비", ok.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']} ({'작업 중 ' + ei.loc[e, 'busy'] if ei.loc[e, 'busy'] else ei.loc[e, 'status']})")
             wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
             if st.form_submit_button("작업 시작", type="primary"):
                 run("select fn_work_start(%s, %s, %s)", (lot, eq, wk), f"{lot} | " + "{result}")
@@ -593,7 +597,7 @@ def page_seats():
             c1, c2, c3 = st.columns(3)
             row = c1.number_input("행", 1, 10, 1)
             col = c2.number_input("열", 1, 10, 3)
-            eq = c3.selectbox("보고 설비", query("select equipment_id from equipment where process in ('가공','열처리','외관검사') order by 1")["equipment_id"])
+            eq = c3.selectbox("보고 설비", query("select equipment_id from equipment where active and process in ('가공','열처리','외관검사') order by 1")["equipment_id"])
             if st.form_submit_button("파손 등록", type="primary"):
                 run("select fn_break(%s, %s, %s, %s)", (jig, int(row), int(col), eq), "파손 처리 완료 · 뒤 셀 {result}개 좌석 당김")
     st.divider()
@@ -899,55 +903,52 @@ def page_claim():
 # =========================================================
 # 설비 대수: 소요시간을 정하면 LOT 을 흘려 보고 가장 적은 대수를 찾는다
 # =========================================================
-@st.cache_data(ttl=3600, show_spinner="30일치 공장을 돌려 보는 중...")
-def _line_opt(times: tuple, lots: int, target: int):
+@st.cache_data(ttl=3600, show_spinner="30일치 공장을 여러 구성으로 돌려 보는 중...")
+def _line_opt(times: tuple, jcs: tuple, lots: int, target: int):
     import line_sim as L
-    t = dict(zip(L.PROCS, times))
-    best, r, _ = L.optimize(t, lots, target)
-    three = {p: 3 for p in L.PROCS}
-    low = L.minimum(t, lots)
-    cmp3 = L.avg(t, three, lots) if all(low[p] <= 3 for p in L.PROCS) else None
-    step = []
-    for p in L.PROCS:
-        up = L.avg(t, {**best, p: best[p] + 1}, lots)
-        dn = L.avg(t, {**best, p: best[p] - 1}, lots) if best[p] - 1 >= low[p] else None
-        step.append((p, best[p], r["util"][p], r["wait"][p], r["wait_max"][p], r["lead"] - up["lead"], None if dn is None else dn["wait"][p]))
-    return best, r, three, cmp3, step
+    t, jc = dict(zip(L.PROCS, times)), dict(zip(L.PROCS, jcs))
+    ded, rd = L.optimize(t, jc, lots, target, dedicated=True)
+    com = {p: L.total(ded[p]) for p in L.PROCS}                    # 같은 대수를 전부 공용으로 쓰면
+    few, rf = L.optimize(t, jc, lots, target, dedicated=False)
+    out = [("모델 전용", ded, rd), ("같은 대수 · 전부 공용", com, L.avg(t, jc, com, lots))]
+    if few != com:
+        out.append(("전부 공용 · 가장 적은 대수", few, rf))
+    if all(L.load(t, p, lots) / 3 <= 0.95 for p in L.PROCS):
+        three = {p: 3 for p in L.PROCS}
+        out.append(("공정마다 3대 · 공용", three, L.avg(t, jc, three, lots)))
+    return out
 
 
 def page_line():
     import line_sim as L
-    page_title("Line balance", "설비 대수", "공정마다 걸리는 시간을 정하면 → 30일치 LOT을 흘려 보고 → 줄이 안 길어지는 가장 적은 대수를 찾습니다")
-    section("조건", "LOT 1개(500셀)를 처리하는 시간 · 분")
+    page_title("Line balance", "설비 대수", "소요시간과 잡체인지를 정하면 → 30일치 LOT을 흘려 보고 → 줄이 안 길어지는 가장 적은 대수를 찾습니다")
+    std = query("select process, std_min, jc_min from process_std").set_index("process")
+    section("조건", "처음 값은 지금 가상 공장의 기준입니다 (가정값)")
     cols = st.columns(6)
-    times = tuple(c.number_input(p, 10, 1440, L.DEFAULT_MIN[p], 10, help=f"셀 1개에 {L.DEFAULT_MIN[p] * 60 / 500:.0f}초꼴") for c, p in zip(cols, L.PROCS))
+    times = tuple(c.number_input(f"{p} (분)", 10, 1440, int(std.std_min.get(p, L.DEFAULT_MIN[p])), 10, help="LOT 1개(500셀)를 처리하는 시간") for c, p in zip(cols, L.PROCS))
+    cols = st.columns(6)
+    jcs = tuple(c.number_input("잡체인지 (분)", 0, 240, int(std.jc_min.get(p, L.DEFAULT_JC[p])), 10, key=f"jc_{p}", help=f"{p} · 모델이 바뀔 때 기구를 바꾸는 시간") for c, p in zip(cols, L.PROCS))
     c1, c2 = st.columns(2)
-    lots = c1.slider("하루 LOT", 3, 24, 9, 3, help="순차(8시간)마다 똑같이 나눠 들어옵니다")
-    target = c2.slider("평균 대기 목표 (분 이하)", 10, 240, 60, 10, help="어느 공정에서도 LOT이 평균 이 시간보다 오래 줄 서지 않게")
-    best, r, three, cmp3, step = _line_opt(times, lots, target)
+    lots = c1.slider("하루 LOT", 3, 18, 9, 3, help="순차(8시간)마다 똑같이 나눠 들어옵니다 · A100 2 : B200 1")
+    target = c2.slider("평균 대기 목표 (분 이하)", 10, 120, 30, 10, help="어느 공정에서도 LOT이 평균 이 시간보다 오래 줄 서지 않게 · 가동률도 80% 이하로 여유를 둡니다")
+    plans = _line_opt(times, jcs, lots, target)
+    _, best, r = plans[0]
 
     st.divider()
-    section("추천 대수", "모든 공정의 평균 대기가 목표 이하인 가장 적은 대수")
+    section("추천 구성", "모델이 둘이면 기구를 바꾸는 공정은 전용 설비로 나눕니다")
     for c, p in zip(st.columns(6), L.PROCS):
-        c.metric(p, f"{best[p]}대", help=f"가동률 {100 * r['util'][p]:.0f}%")
-    n, over = sum(best.values()), max(r["wait"].values()) > target
-    neck = max(L.PROCS, key=lambda p: r["util"][p])
-    line = max(L.PROCS, key=lambda p: r["wait"][p])
-    if over:
+        k = best[p]
+        c.metric(p, f"{L.total(k)}대")
+        c.caption(f"A100 {k[0]} · B200 {k[1]}" if isinstance(k, tuple) else "공용")
+    n = sum(L.total(best[p]) for p in L.PROCS)
+    neck, line = max(L.PROCS, key=lambda p: r["util"][p]), max(L.PROCS, key=lambda p: r["wait"][p])
+    com = plans[1][2]
+    if max(r["wait"].values()) > target:
         st.warning("공정당 15대까지 늘려도 목표 대기를 맞추지 못했습니다. 소요시간을 줄이거나 목표를 늘려 보세요.")
-    msg = f"**결과** 모두 {n}대 · 입고부터 출하까지 평균 {r['lead'] / 60:.1f}시간"
-    if cmp3:
-        msg += f" (공정마다 3대씩 18대면 {cmp3['lead'] / 60:.1f}시간)"
-    msg += f"  \n**병목** 가장 바쁜 곳은 {neck} (가동률 {100 * r['util'][neck]:.0f}%) · 줄이 가장 긴 곳은 {line} (평균 {r['wait'][line]:.0f}분)"
-    top = max(step, key=lambda x: x[5])
-    if top[5] >= 10:
-        msg += f"  \n**1대 더 산다면** {top[0]} · LOT 1개가 {top[5]:.0f}분 빨라집니다"
-    else:
-        msg += "  \n**1대 더 산다면** 어디에 사도 LOT 1개가 10분도 안 빨라집니다 · 지금이 적당합니다"
-    st.info(msg)
-    df = pd.DataFrame([{"공정": p, "추천 대수": k, "가동률(%)": round(100 * u), "평균 대기(분)": round(w), "최장 대기(분)": round(x),
-                        "1대 더 사면 빨라지는 시간(분)": max(0, round(g)), "1대 줄이면 평균 대기(분)": "-" if k == 1 else "물량을 못 따라감" if d is None else f"{d:.0f}"}
-                       for p, k, u, w, x, g, d in step])
+    st.info(f"**결과** 모두 {n}대 · 입고부터 출하까지 평균 {r['lead'] / 60:.1f}시간 · 납기 지연 {r['late']:.0f}%  \n"
+            f"**왜 전용인가** 같은 {n}대를 공용으로 쓰면 잡체인지가 하루 {sum(com['jc'].values()):.0f}번, 전용이면 0번 (출하까지 {com['lead'] / 60:.1f} → {r['lead'] / 60:.1f}시간)  \n"
+            f"**가장 바쁜 곳** {neck} (가동률 {100 * r['util'][neck]:.0f}%) · **줄이 가장 긴 곳** {line} (평균 {r['wait'][line]:.0f}분)")
+    df = pd.DataFrame([{"공정": p, "대수": L.total(best[p]), "가동률(%)": round(100 * r["util"][p]), "평균 대기(분)": round(r["wait"][p]), "최장 대기(분)": round(r["wait_max"][p])} for p in L.PROCS])
     c1, c2 = st.columns(2)
     with c1:
         st.caption("공정 앞 평균 대기 (분)")
@@ -956,12 +957,34 @@ def page_line():
         st.caption("가동률 (%)")
         st.bar_chart(df, x="공정", y="가동률(%)", sort=False, color="#6F9FD0", height=240)
     show_df(df)
+
+    st.divider()
+    section("다른 구성과 비교", "대수를 늘리는 것과 나눠 쓰는 것 중 뭐가 나은가")
+    txt = lambda k: f"{k[0]}+{k[1]}" if isinstance(k, tuple) else str(k)
+    show_df(pd.DataFrame([{"구성": name, "설비": f"{sum(L.total(c[p]) for p in L.PROCS)}대", **{p: txt(c[p]) for p in L.PROCS}, "하루 잡체인지": round(sum(x["jc"].values())),
+                           "가장 긴 평균 대기(분)": round(max(x["wait"].values())), "입고→출하(시간)": f"{x['lead'] / 60:.1f}"} for name, c, x in plans]))
+    st.caption("2+1 = A100 전용 2대 + B200 전용 1대")
+
+    section("실제로 그렇게 흐르나", "이 구성(12대)으로 돌고 있는 가상 공장의 최근 7일 실적")
+    act = query("""with p as (select process, equipment_id, lot_id, started_at, ended_at,
+                                    extract(epoch from started_at - lag(ended_at) over (partition by lot_id order by started_at)) / 60 as wait
+                             from process_history where started_at > now() - interval '9 days')
+                   select p.process, count(distinct p.equipment_id)::int eq, count(*)::int lots, round(avg(extract(epoch from ended_at - started_at) / 60))::int mins,
+                          round(avg(greatest(wait, 0)))::int wait
+                   from p join v_equipment e using (equipment_id)
+                   where p.ended_at > greatest(now() - interval '7 days', (select value::timestamptz from app_config where key = 'line_layout_at'))
+                     and p.started_at > (select value::timestamptz from app_config where key = 'line_layout_at')
+                     and e.active and p.process = any(%s) group by 1""", (list(L.PROCS),)).set_index("process")
+    show_df(pd.DataFrame([{"공정": p, "쓴 설비": f"{int(act["eq"].get(p, 0))}대", "끝낸 LOT": int(act["lots"].get(p, 0)), "실제 시간(분)": int(act["mins"].get(p, 0)), "실제 평균 대기(분)": "-" if p == "가공" or p not in act.index or pd.isna(act["wait"][p]) else str(int(act["wait"][p])),
+                           "계산한 대기(분)": round(r["wait"][p])} for p in L.PROCS]))
+    st.caption("열처리는 정해진 순차 시각에 투입하므로 실제 대기가 계산보다 깁니다 (앞 공정에 1시간 여유를 둠)")
     with st.expander("어떻게 계산했나"):
         st.markdown("""
-- LOT은 순차마다 한꺼번에 들어오고, 먼저 온 LOT부터 비어 있는 설비로 갑니다. 열처리만 모델별 전용 호기입니다 (A100 / B200).
-- 소요시간은 ±15% 흔들리고, 설비는 평균 5일에 한 번 49분 멈춥니다. 앞 5일은 빼고 30일을 재서, 8번 돌린 평균입니다.
-- 최소 대수에서 시작해 줄이 가장 긴 공정에 1대씩 더하고, 마지막에 뺄 수 있는 설비를 뺍니다.
-- 설비값 · 인원 · 공간은 넣지 않았습니다. 소요시간은 가정값이며 실제 현장 값으로 바꿔야 의미가 있습니다.""")
+- LOT은 순차마다 한꺼번에 들어오고, 비어 있는 설비로 갑니다. 줄이 서면 납기 급한 LOT부터, 같으면 먼저 온 LOT부터입니다.
+- 공용 설비는 모델이 바뀔 때마다 잡체인지 시간이 듭니다. 전용 설비는 없습니다.
+- 소요시간은 ±15% 흔들리고, 설비는 평균 5일에 한 번 49분 멈춥니다. 앞 5일은 빼고 30일을 재서, 6번 돌린 평균입니다.
+- 최소 대수에서 시작해 대기 목표나 가동률 80%를 못 맞춘 공정에 1대씩 더합니다.
+- 설비값 · 인원 · 공간은 넣지 않았습니다. 소요시간과 잡체인지는 가정값이며 현장 값으로 바꿔야 의미가 있습니다.""")
 
 
 # =========================================================
@@ -1316,7 +1339,7 @@ def page_alarm():
 
     section("고장 접수 · 자동 분류", "현장이 쓴 문장 → 설비 / MES / 네트워크 → 담당 팀 · LSTM 긴급도")
     st.caption("🚨 **타는 냄새 · 연기 · 불꽃 · 누출**이 있으면 분류 · 긴급도와 상관없이 바로 **상 알람 + 당직 텔레그램 호출**입니다")
-    feqs = query("select equipment_id, name from equipment order by 1")
+    feqs = query("select equipment_id, name from equipment where active order by 1")
     fi = feqs.set_index("equipment_id")
     with st.form("fault"):
         c1, c2 = st.columns([1, 2])
@@ -1380,7 +1403,7 @@ def page_alarm():
 
     st.divider()
     section("알람 테스트", "설비를 정지시키고 상 알람을 일으킵니다 → 1차 당직에게 텔레그램 발송")
-    eqs = query("select equipment_id, name, status from equipment where process in ('가공','열처리','외관검사','필름포장','포장검사') order by 1")
+    eqs = query("select equipment_id, name, status from equipment where active and process in ('가공','열처리','외관검사','필름포장','포장검사') order by 1")
     ei = eqs.set_index("equipment_id")
     with st.form("alarm_test"):
         c1, c2 = st.columns([1, 2])
@@ -1515,7 +1538,7 @@ nav = st.navigation({
     "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],
 })
 with st.sidebar:
-    _eq = query("select count(*) filter (where status = '가동')::int run, count(*)::int total from equipment").iloc[0]
+    _eq = query("select count(*) filter (where status = '가동')::int run, count(*)::int total from equipment where active and process not in ('원장 입고','세정')").iloc[0]
     _al = int(query("select count(*) n from alarm where status <> '해제'")["n"][0])
     _wip = int(query("select count(*) n from v_work_queue where work_status <> '대기'")["n"][0])
     st.markdown(f"""<div class="sbstat"><div><b>{_eq.run}/{_eq.total}</b><span>가동 설비</span></div>
