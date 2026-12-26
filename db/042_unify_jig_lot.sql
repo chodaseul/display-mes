@@ -104,6 +104,14 @@ begin
       if v_sum <> x.qty and p.ended_at is not null then raise exception '% % 전송 합계 % ≠ %', p_lot, x.kind, v_sum, x.qty; end if;
     end loop;
     delete from erp_ledger where tx_key ~ ('^[SE]:' || p.id || '(:|$)') and lot_id = p_lot; delete from erp_tx where tx_key ~ ('^[SE]:' || p.id || '(:|$)') and lot_id = p_lot;
+    if p.ended_at is null and p.process in ('가공', '필름포장') and not exists (select 1 from erp_tx where tx_key ~ ('^S:(' || array_to_string(array(select z from unnest(v_new) z where z is not null), '|') || ')$')) then
+      for j in 2..5 loop                                                                     -- ERP 전송을 붙이기 전에 투입된 LOT: 다시 대기로 돌아온 지그를 재고로 알린다
+        q := case p.process when '가공' then 10 else v_in[j] end;
+        continue when q = 0;
+        insert into erp_tx(tx_key, kind, item, model_id, lot_id, qty, status, sent_at) values ('U:' || p_lot || '-' || j, '지그 LOT 전환', case p.process when '가공' then '원장' else '반제품' end, l.model_id, p_lot || '-' || j, q, '완료', now());
+        insert into erp_ledger(tx_key, kind, item, model_id, lot_id, qty) select tx_key, kind, item, model_id, lot_id, qty from erp_tx where tx_key = 'U:' || p_lot || '-' || j;
+      end loop;
+    end if;
     if p.process = '필름포장' and p.ended_at is null then update semi_lot set out_at = null where lot_id in (p_lot || '-2', p_lot || '-3', p_lot || '-4', p_lot || '-5'); end if;      -- 아직 포장기에 안 들어간 지그는 다시 반제품 재고
     delete from insp_run where process_id = p.id; delete from process_history where id = p.id;
   end loop;

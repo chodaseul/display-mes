@@ -449,7 +449,7 @@ def page_order():
 def page_receive():
     page_title("Receiving", "원장 입고", "원장 박스 1개 = 원장 50장 = 지그 5개 = LOT 5개")
     section("원장 입고")
-    st.caption("박스를 입고하면 지그 1개(원장 10장, 셀 100개)마다 LOT이 하나씩 만들어집니다. 셀 ID는 가공이 끝나 지그에 앉을 때 생기고, 박스 · 지그 · 행 · 열로 되어 있습니다 (예: L-261227-02-3-07-04 = 3번 지그 7행 4열)")
+    st.caption("고객이 붙인 박스 번호를 찍으면 우리 박스 번호와 짝이 지어져, 나중에 어느 번호로도 찾을 수 있습니다. 박스를 입고하면 지그 1개(원장 10장, 셀 100개)마다 LOT이 하나씩 만들어집니다. 셀 ID는 가공이 끝나 지그에 앉을 때 생기고, 박스 · 지그 · 행 · 열로 되어 있습니다 (예: L-261227-02-3-07-04 = 3번 지그 7행 4열)")
     orders = query("""select order_no, model_id, customer_id, remaining, due_date, status from v_order_progress
                       where status in ('접수','생산 중','지연') order by due_date, order_no""")
     if orders.empty:
@@ -460,9 +460,10 @@ def page_receive():
             order_no = st.selectbox("▼ 수주 선택 (모델은 수주를 따라갑니다)", orders.order_no,
                                     format_func=lambda o: f"{o} | {oi.loc[o, 'model_id']} · {oi.loc[o, 'customer_id']} | "
                                                           f"남은 {int(oi.loc[o, 'remaining']):,}셀 | 납기 {oi.loc[o, 'due_date']} | {oi.loc[o, 'status']}")
+            box_no = st.text_input("고객 박스 번호", placeholder="원장 박스에 붙어 있는 바코드를 찍으세요", max_chars=40)
             over = st.checkbox("수주 수량을 넘겨도 입고합니다 (경고가 떴을 때만)")
             if st.form_submit_button("입고", type="primary"):
-                run("select fn_receive_for_order(%s, %s)", (order_no, over), "{result} 입고 완료 · 가공 대기" + (" · 수주 수량 초과 입고" if over else ""))
+                run("select fn_receive_for_order(%s, %s, %s)", (order_no, over, box_no), f"고객 번호 {html.escape(box_no.strip().upper())} → " + "우리 박스 {result} 입고 완료 · 가공 대기" + (" · 수주 수량 초과 입고" if over else ""))
     mk = query("select id, order_no, model_id, scrap_lot_id, plan_date from v_makeup where status = '계획됨' order by plan_date, id")
     if not mk.empty:
         st.divider()
@@ -470,12 +471,13 @@ def page_receive():
         mi = mk.set_index("id")
         with st.form("makeup_receive"):
             pick = st.selectbox("▼ 보충 건", mk.id, format_func=lambda i: f"{mi.loc[i, 'plan_date']:%m-%d} 투입 | {mi.loc[i, 'order_no']} · {mi.loc[i, 'model_id']} | {mi.loc[i, 'scrap_lot_id']} 폐기분")
+            mk_no = st.text_input("고객 박스 번호", placeholder="원장 박스에 붙어 있는 바코드를 찍으세요", max_chars=40, key="mk_box_no")
             if st.form_submit_button("보충 LOT 입고", type="primary"):
-                run("select fn_makeup_receive(%s)", (int(pick),), "{result} 입고 완료 · 가공 대기")
+                run("select fn_makeup_receive(%s, %s)", (int(pick), mk_no), "{result} 입고 완료 · 가공 대기")
     st.divider()
     section("가공 대기")
-    show_df(query("""select box_id as "원장 박스", count(*)::int as "LOT(지그)", sum(sheet_count)::int as "원장(장)", min(model_id) as 모델, min(created_at) as 입고시각
-                     from v_work_queue where process = '가공' and work_status = '대기' group by 1 order by 5"""),
+    show_df(query("""select b.cust_box_no as "고객 박스 번호", q.box_id as "우리 박스 번호", count(*)::int as "LOT(지그)", sum(q.sheet_count)::int as "원장(장)", min(q.model_id) as 모델, min(q.created_at) as 입고시각
+                     from v_work_queue q join raw_box b using (box_id) where q.process = '가공' and q.work_status = '대기' group by 1, 2 order by 6"""),
             "가공 대기 중인 박스가 없습니다.")
 
 
@@ -1129,14 +1131,14 @@ def page_hourly():
 
 def box_history(box, n):
     """원장 박스 하나: 공정이 세로로, 지그 5개를 모아서"""
-    b = query("""select b.model_id, b.sheet_count, o.due_date, (select count(*) from cell c join lot l using (lot_id) where l.box_id = b.box_id and c.status in ('출하', '반품'))::int as shipped
+    b = query("""select b.cust_box_no, b.model_id, b.sheet_count, o.due_date, (select count(*) from cell c join lot l using (lot_id) where l.box_id = b.box_id and c.status in ('출하', '반품'))::int as shipped
                  from raw_box b left join sales_order o using (order_no) where b.box_id = %s""", (box,)).iloc[0]
     h = query("""select p.process as 공정, count(*) filter (where p.ended_at is not null)::int as done, count(*)::int as cnt, min(p.started_at) as a,
                         case when count(*) = count(p.ended_at) then max(p.ended_at) end as b, sum(p.out_qty)::int as 생산량, string_agg(distinct w.name, ', ') as 작업자,
                         string_agg(distinct e.name, ', ') as 설비명, sum(p.in_qty)::int as 투입, sum(p.loss_qty)::int as 불량, sum(p.bgrade_qty)::int as "B급"
                  from process_history p join lot l using (lot_id) left join worker w using (worker_id) left join equipment e using (equipment_id)
                  where l.box_id = %s group by 1 order by 4""", (box,))
-    metric_row([("제품명", b.model_id), ("원장", f"{int(b.sheet_count)}장 · 지그 {n}개"), ("납기", str(b.due_date or "-")), ("출하", f"{int(b.shipped):,} 셀")])
+    metric_row([("고객 박스 번호", b.cust_box_no), ("제품명", b.model_id), ("원장", f"{int(b.sheet_count)}장 · 지그 {n}개"), ("납기", str(b.due_date or "-")), ("출하", f"{int(b.shipped):,} 셀")])
     route = [p for p in WIP_COLS if p != "세정"]
     rows = pd.concat([h, pd.DataFrame({"공정": [p for p in route if p not in set(h["공정"])]})], ignore_index=True)
     rows = rows.sort_values("공정", key=lambda c: c.map(WIP_COLS.index)).reset_index(drop=True)
@@ -1160,11 +1162,12 @@ def box_history(box, n):
 def page_lot_history():
     page_title("LOT History", "LOT 이력 조회", "박스나 LOT을 치면 공정이 세로로, 시작 · 종료 · 생산량 · 작업자 · 설비가 가로로")
     c1, c2 = st.columns([2, 3])
-    kw = c1.text_input("LOT", placeholder="원장 박스 또는 LOT 번호 (일부만 쳐도 됩니다, 예: 1227-02)", key="lh_kw").strip().upper()
+    kw = c1.text_input("LOT", placeholder="고객 박스 번호 · 우리 박스 번호 · LOT 번호 (일부만 쳐도 됩니다)", key="lh_kw").strip().upper()
     hit = query("""select coalesce(l.box_id, l.lot_id) as id, min(l.model_id) as model_id, bool_or(l.jig_no is not null) as box, count(*)::int as n,
                           string_agg(distinct l.status, ' · ') as status
                    from lot l left join lateral (select max(started_at) as t from process_history p where p.lot_id = l.lot_id) m on true
-                   where l.lot_id like %s group by 1 order by (coalesce(l.box_id, l.lot_id) = %s) desc, max(m.t) desc nulls last, 1 desc limit 30""", (f"%{kw}%", kw))
+                     left join raw_box rb on rb.box_id = l.box_id
+                   where l.lot_id like %s or rb.cust_box_no like %s group by 1 order by (coalesce(l.box_id, l.lot_id) = %s) desc, max(m.t) desc nulls last, 1 desc limit 30""", (f"%{kw}%", f"%{kw}%", kw))
     if hit.empty:
         st.warning(f"'{kw}'에 맞는 LOT이 없습니다.")
         return
@@ -1316,7 +1319,7 @@ def page_history():
 CELL_TRACE = """
   with k as (select x.v, x.o::int as o from unnest(%s::text[]) with ordinality x(v, o)),
   f as (select k.o, k.v, coalesce((select q.cell_id from qr_history q where q.qr_code = k.v), (select c.cell_id from cell c where c.cell_id = k.v)) as cell_id from k)
-  select f.o, f.v as "입력값", l.box_id as "원장 박스", c.sheet_no::int as "원장(번째 장)", l.model_id as 모델, c.lot_id as "LOT", c.cell_id as "셀 ID",
+  select f.o, f.v as "입력값", b.cust_box_no as "고객 박스 번호", l.box_id as "원장 박스", c.sheet_no::int as "원장(번째 장)", l.model_id as 모델, c.lot_id as "LOT", c.cell_id as "셀 ID",
          s.carrier_id as 지그, s.row_no::int as 행, s.col_no::int as 열, h.equipment_id as 열처리기, h.run_date as 열처리일, h.seq::int as 순차, x.slot_no::int as "로 자리", h.heat_run_id as "열처리 회차",
          (select min(q.issued_at at time zone 'Asia/Seoul')::date from qr_history q where q.cell_id = c.cell_id) as 필름포장일,
          (select string_agg(rc.rlot_id, ' → ' order by rc.assigned_at) from rework_lot_cell rc where rc.cell_id = c.cell_id) as "REWORK LOT",
@@ -1327,7 +1330,7 @@ CELL_TRACE = """
   left join lateral (select * from slot_history z where z.cell_id = c.cell_id order by z.valid_from, z.id limit 1) s on true
   left join lateral (select (v.confirmed_at at time zone 'Asia/Seoul')::date as d, v.order_no from v_shipment v where v.lot_id = c.current_lot_id and v.state <> '취소됨' order by v.confirmed_at desc limit 1) sh on true
   order by f.o"""
-SEND_COLS = ["입력값", "원장 박스", "원장(번째 장)", "모델", "LOT", "셀 ID", "지그", "행", "열", "열처리기", "열처리일", "순차", "로 자리", "필름포장일", "REWORK LOT", "출하일", "수주"]      # 고객에게 보내는 칸 (작업자 · 사내 상태는 뺀다)
+SEND_COLS = ["입력값", "고객 박스 번호", "원장 박스", "원장(번째 장)", "모델", "LOT", "셀 ID", "지그", "행", "열", "열처리기", "열처리일", "순차", "로 자리", "필름포장일", "REWORK LOT", "출하일", "수주"]      # 고객에게 보내는 칸 (작업자 · 사내 상태는 뺀다)
 
 
 def cells_by_process(ok):
@@ -1384,12 +1387,12 @@ def process_grid(ok, hist, procs):
         for p in procs:
             a, b, q, n = hist[x["셀 ID"]].get(p, ("", "", "", ""))
             tds.append(f'<td class="g">{a[5:]}</td><td>{b[5:] if b[:2] == "20" else b}</td><td>{e(q)}</td><td class="n" title="{e(n)}">{e(n)}</td>')
-        body.append(f'<tr><th>{e(x["입력값"])}</th><td><b>{e(x["원장 박스"])}</b></td><td>{e(x["LOT"])}</td><td>{int(x["행"])}행 {int(x["열"])}열</td>{"".join(tds)}</tr>')
+        body.append(f'<tr><th>{e(x["입력값"])}</th><td><b>{e(x["고객 박스 번호"])}</b></td><td>{e(x["원장 박스"])}</td><td>{e(x["LOT"])}</td><td>{int(x["행"])}행 {int(x["열"])}열</td>{"".join(tds)}</tr>')
     st.markdown("""<style>.pg{overflow:auto;max-height:620px;border:1px solid #22303d;border-radius:10px} .pg table{border-collapse:separate;border-spacing:0;font-size:12px;white-space:nowrap;margin:0}
         .pg th,.pg td{padding:5px 9px;border:0;border-bottom:1px solid #1b2834;font-variant-numeric:tabular-nums;background:#0f1a25} .pg thead th{position:sticky;top:0;background:#16232f;color:#9fb1c2;font-weight:600;z-index:2;height:28px;text-align:left}
         .pg thead tr:nth-child(2) th{top:28px;font-weight:500} .pg thead th[colspan]{color:#F0954A;text-align:center} .pg .g{border-left:1px solid #2c3d4d}
         .pg tbody th,.pg thead th.k{position:sticky;left:0;z-index:1;background:#16232f;font-weight:600;text-align:left} .pg thead th.k{z-index:3} .pg .n{max-width:210px;overflow:hidden;text-overflow:ellipsis;color:#F0C24A}</style>"""
-                + f'<div class="pg"><table><thead><tr><th rowspan="2" class="k">셀 (입력값)</th><th rowspan="2">원장 박스 번호</th><th rowspan="2">LOT</th><th rowspan="2">지그 자리</th>{head}</tr><tr>{sub}</tr></thead><tbody>{"".join(body)}</tbody></table></div>',
+                + f'<div class="pg"><table><thead><tr><th rowspan="2" class="k">셀 (입력값)</th><th rowspan="2">고객 박스 번호</th><th rowspan="2">우리 박스 번호</th><th rowspan="2">LOT</th><th rowspan="2">지그 자리</th>{head}</tr><tr>{sub}</tr></thead><tbody>{"".join(body)}</tbody></table></div>',
                 unsafe_allow_html=True)
 
 
@@ -1397,7 +1400,7 @@ def process_sheet(wb, ok, hist, procs, notes):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
     ws, sub = wb.create_sheet("공정 이력"), SUB if notes else SUB[:3]
-    base = ["셀 (입력값)", "원장 박스 번호", "LOT", "지그 자리"]
+    base = ["셀 (입력값)", "고객 박스 번호", "우리 박스 번호", "LOT", "지그 자리"]
     ws.append(base + [p if i == 0 else None for p in procs for i in range(len(sub))])
     ws.append([None] * len(base) + sub * len(procs))
     for i in range(len(base)):
@@ -1407,13 +1410,13 @@ def process_sheet(wb, ok, hist, procs, notes):
         ws.merge_cells(start_row=1, end_row=1, start_column=a, end_column=a + len(sub) - 1)
     safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v               # 엑셀이 글자를 수식으로 읽지 않게
     for x in ok.to_dict("records"):
-        ws.append([safe(v) for v in [x["입력값"], x["원장 박스"], x["LOT"], f'{int(x["행"])}행 {int(x["열"])}열'] + [v for p in procs for v in hist[x["셀 ID"]].get(p, ("",) * 4)[:len(sub)]]])
+        ws.append([safe(v) for v in [x["입력값"], x["고객 박스 번호"], x["원장 박스"], x["LOT"], f'{int(x["행"])}행 {int(x["열"])}열'] + [v for p in procs for v in hist[x["셀 ID"]].get(p, ("",) * 4)[:len(sub)]]])
     for row in ws.iter_rows(min_row=1, max_row=2):
         for cell in row:
             cell.font, cell.fill, cell.alignment = Font(bold=True), PatternFill("solid", fgColor="E8EEF4"), Alignment(horizontal="center", vertical="center")
     for i in range(1, ws.max_column + 1):
         kind = sub[(i - len(base) - 1) % len(sub)] if i > len(base) else ""
-        ws.column_dimensions[get_column_letter(i)].width = 17 if kind.startswith("작업") else 16 if kind == "설비명" else 26 if kind else [20, 16, 17, 12][i - 1]
+        ws.column_dimensions[get_column_letter(i)].width = 17 if kind.startswith("작업") else 16 if kind == "설비명" else 26 if kind else [20, 16, 16, 17, 12][i - 1]
     ws.freeze_panes = "B3"
 
 
@@ -1449,7 +1452,7 @@ def trace_many():
     for x in ok[SEND_COLS].astype(object).where(ok[SEND_COLS].notna(), None).values.tolist():
         ws.append(["'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else int(v) if isinstance(v, float) else v for v in x])
     ws.freeze_panes = "B2"
-    for k, w in enumerate([20, 16, 12, 11, 17, 22, 10, 6, 6, 10, 12, 7, 8, 12, 18, 12, 13]):
+    for k, w in enumerate([20, 16, 16, 12, 11, 17, 22, 10, 6, 6, 10, 12, 7, 8, 12, 18, 12, 13]):
         ws.column_dimensions[chr(65 + k)].width = w
     if len(no):
         ws = wb.create_sheet("찾지 못한 값")
@@ -1459,10 +1462,10 @@ def trace_many():
     c1.download_button("엑셀로 받기", out.getvalue(), f"trace_{today_kst():%y%m%d}_{ok['셀 ID'].nunique()}cells.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", width="stretch")
     c3.caption("작업자 이름과 사내 셀 상태는 엑셀에 넣지 않습니다 · 특이사항에는 불량명과 HOLD 사유가 들어 있으니, 고객에게 보낼 때는 켜세요")
     one = ok.drop_duplicates("셀 ID")                     # 이전 QR과 새 QR을 같이 넣어도 셀은 한 번만 센다
-    box = one.groupby("원장 박스").agg(모델=("모델", "first"), 입고일=("입고일", "first"), 조회한_셀=("셀 ID", "size"), 지그=("지그", "nunique"), 열처리_회차=("열처리 회차", "nunique")).reset_index()
+    box = one.groupby("원장 박스").agg(고객_박스_번호=("고객 박스 번호", "first"), 모델=("모델", "first"), 입고일=("입고일", "first"), 조회한_셀=("셀 ID", "size"), 지그=("지그", "nunique"), 열처리_회차=("열처리 회차", "nunique")).reset_index()
     tot = query("select l.box_id, count(*)::int as n, count(*) filter (where c.status in ('출하', '반품'))::int as s from cell c join lot l using (lot_id) where l.box_id = any(%s) group by 1", (box["원장 박스"].tolist(),)).set_index("box_id")
     box["박스 전체 셀"], box["출하한 셀"] = box["원장 박스"].map(tot.n), box["원장 박스"].map(tot.s)
-    box = box.rename(columns={"조회한_셀": "조회한 셀", "열처리_회차": "열처리 회차"}).sort_values(["조회한 셀", "원장 박스"], ascending=[False, True])
+    box = box[["고객_박스_번호"] + [c for c in box.columns if c != "고객_박스_번호"]].rename(columns={"고객_박스_번호": "고객 박스 번호", "원장 박스": "우리 박스 번호", "조회한_셀": "조회한 셀", "열처리_회차": "열처리 회차"}).sort_values(["조회한 셀", "우리 박스 번호"], ascending=[False, True])
     section("원장 박스별", "조회한 셀이 많은 박스부터")
     show_df(box)
     if len(one) > 1:
@@ -1494,7 +1497,8 @@ def page_trace():
             r = t.iloc[0]
             seat = query("select carrier_id, row_no, col_no from slot_history where cell_id = %s order by valid_from, id limit 1", (r.cell_id,))
             at = seat.iloc[0] if len(seat) else None
-            metric_row([("원장 박스 번호", r.box_id), ("원장", f"{int(r.sheet_no)}번째 장 · {int(r.pos)}번째 셀"), ("가상 셀 ID", r.cell_id)])
+            metric_row([("고객 박스 번호", r.cust_box_no), ("우리 박스 번호", r.box_id)])
+            metric_row([("원장", f"{int(r.sheet_no)}번째 장 · {int(r.pos)}번째 셀"), ("가상 셀 ID", r.cell_id)])
             metric_row([
                         ("지그 · 자리", f"{at.carrier_id} · {int(at.row_no)}행 {int(at.col_no)}열" if at is not None else "-"),
                         ("열처리", (f"{r.furnace} · {int(r.seq)}순차" + (f" · 로 {int(r.furnace_slot)}번 자리" if pd.notna(r.furnace_slot) else "")) if r.furnace else "-")])
