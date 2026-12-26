@@ -921,7 +921,7 @@ def page_wip():
 
 
 def page_plan():
-    page_title("Production Plan", "생산계획", "날짜 · 제품별 투입 LOT 수 · [생산관리]가 정하면 시간당 목표가 자동으로 나옵니다")
+    page_title("Production Plan", "생산계획", "매주 금요일 14시에 다음 주 계획 발행 · 오늘과 내일은 확정 구간 · 시간당 목표는 자동 계산")
     d = query("select * from v_plan_day where plan_date >= current_date - 7 order by plan_date, model_id")
     if d.empty:
         st.info("아직 세운 계획이 없습니다.")
@@ -932,16 +932,26 @@ def page_plan():
         lots, cells, ship = int((t.lots + t.makeup_lots).sum()), int(t.plan_cells.sum()), int(t.shipped.sum())
         metric_row([("오늘 생산일", f"{prod:%m-%d} 08시~"), ("계획", f"{lots} LOT"), ("출하 목표", f"{cells:,} 셀"), ("투입한 LOT", f"{int(t.in_lots.sum())} / {int(t.lots.sum())}"),
                     ("출하 실적", f"{ship:,}"), ("달성률", f"{100 * ship / cells:.1f}%" if cells else "-")])
-    section("날짜별 계획", "단위 LOT · 세로 제품명 · 가로 날짜")
-    g = d.assign(k=d.lots + d.makeup_lots, 날짜=[f"{x:%m-%d}" + (" 오늘" if x == prod else "") for x in d.plan_date])
+    lt = query("""select v.lot_id, v.model_id, v.process, v.end_at, v.late_min from v_plan_late v where v.late and v.lot_id is not null order by v.late_min desc""")
+    if not lt.empty:
+        st.warning("⏱️ 생산 지연 · " + " / ".join(f"{x.lot_id} {x.process} {int(x.late_min)}분 늦음" for x in lt.itertuples()))
+    section("날짜별 계획", "단위 LOT · 세로 제품명 · 가로 날짜 · 🔒 = 확정 구간")
+    g = d.assign(k=d.lots + d.makeup_lots, 날짜=[f"{x:%m-%d}" + (" 오늘" if x == prod else "") + (" 🔒" if z else "") for x, z in zip(d.plan_date, d.frozen)])
     pv = g.pivot_table(index="model_id", columns="날짜", values="k", aggfunc="sum", sort=False).fillna(0).astype(int)
     pv.index.name = "제품명"
     st.dataframe(dim_zero(with_total(pv)), width="stretch")
-    section("계획 변경", "[생산관리]만 · 오늘부터 3일 뒤까지 · 이미 투입한 수보다 적게는 안 됩니다")
+    st.markdown("""| 구간 | 언제 | 누가 바꾸나 |
+|---|---|---|
+| 🔒 확정 | 오늘 · 내일 (원장과 지그를 이미 준비함) | [생산관리] 요청 + **[제조] 반장 승인** |
+| 조정 | 모레부터 발행된 마지막 날까지 | [생산관리] · 사유 필수 |
+| 발행 전 | 그 이후 | 매주 금요일 14시에 다음 주(월~일) 계획 발행 |""")
+    section("계획 변경", "고객 요청으로 바뀌어도 누가 · 언제 · 왜 바꿨는지 남습니다")
     f = d[d.plan_date >= prod]
     fi = f.set_index(["plan_date", "model_id"])
+    days = sorted(f.plan_date.unique())
     c1, c2 = st.columns(2)
-    day = c1.selectbox("날짜", sorted(f.plan_date.unique()), index=min(1, f.plan_date.nunique() - 1), format_func=lambda x: f"{x:%m-%d}" + (" (오늘)" if x == prod else ""), key="pl_day")
+    lock = lambda x: bool(f[f.plan_date == x].frozen.iloc[0])
+    day = c1.selectbox("날짜", days, index=min(2, len(days) - 1), format_func=lambda x: f"{x:%m-%d}" + (" (오늘)" if x == prod else "") + (" 🔒 확정 구간" if lock(x) else ""), key="pl_day")
     model = c2.selectbox("제품", sorted(f.model_id.unique()), key="pl_model")
     now_ = fi.loc[(day, model)]
     with st.form("plan"):
@@ -949,9 +959,14 @@ def page_plan():
         lots = c1.number_input(f"투입 LOT (지금 {int(now_.lots)} · 하루 최대 {int(now_.max_lots)})", 0, int(now_.max_lots), int(now_.lots), key=f"pl_{day}_{model}")
         pm = workers_of("생산관리")
         wk = c2.selectbox("담당자 (생산관리)", list(pm), format_func=lambda w: pm[w])
+        ap = None
+        if lock(day):
+            bj = query("select worker_id, name from worker where active and dept = '제조' and role = '반장' order by 1")
+            bj = dict(zip(bj.worker_id, bj.name))
+            ap = st.selectbox("확정 구간 승인 ([제조] 반장)", [None] + list(bj), format_func=lambda w: bj.get(w, "승인자 선택"))
         why = st.text_input("변경 사유 (필수)", placeholder="예: 고객 납품 일정 변경")
         if st.form_submit_button("계획 변경", type="primary"):
-            run("select fn_plan_set(%s, %s, %s, %s, %s)", (day, model, int(lots), wk, why), "{result} · 시간당 목표를 다시 계산했습니다")
+            run("select fn_plan_set(%s, %s, %s, %s, %s, %s)", (day, model, int(lots), wk, why, ap), "{result} · 시간당 목표를 다시 계산했습니다")
     section("LOT별 예정 시각", f"{day:%m-%d} · 공정마다 끝나야 하는 시각")
     sl = query("""select no, model_id, kind, process, end_at from prod_plan_slot where plan_date = %s order by no, end_at""", (day,))
     if sl.empty:
@@ -962,9 +977,11 @@ def page_plan():
         tb.columns.name = None
         show_df(tb.rename(columns={"no": "순번", "model_id": "제품명", "kind": "구분"}))
     st.caption("투입 시각 + 공정 표준시간 + 설비 대수로 계산합니다 · 열처리 전용 호기가 하루 3순차라 A100은 6 LOT, B200은 3 LOT이 최대입니다 · 폐기 LOT 보충은 자동으로 더해집니다")
-    section("계획 변경 기록")
-    show_df(query("""select l.at as 시각, l.plan_date as 날짜, l.model_id as 제품명, l.old_lots as 이전, l.new_lots as 변경, w.name as 담당자, l.reason as 사유
-                     from prod_plan_log l left join worker w on w.worker_id = l.set_by order by l.id desc limit 30"""), "아직 바꾼 계획이 없습니다.")
+    ch = query("""select count(*)::int n, count(*) filter (where frozen)::int f from prod_plan_log where at >= date_trunc('week', now())""").iloc[0]
+    section("계획 변경 기록", f"이번 주 변경 {int(ch.n)}번 · 그중 확정 구간 {int(ch.f)}번")
+    show_df(query("""select to_char(l.at, 'MM-DD HH24:MI') as 시각, l.plan_date as 날짜, l.model_id as 제품명, l.old_lots as 이전, l.new_lots as 변경,
+                            case when l.frozen then '확정' else '조정' end as 구간, w.name as 담당자, a.name as 승인, l.reason as 사유
+                     from prod_plan_log l left join worker w on w.worker_id = l.set_by left join worker a on a.worker_id = l.approved_by order by l.id desc limit 30"""), "아직 바꾼 계획이 없습니다.")
 
 
 def page_hourly():
