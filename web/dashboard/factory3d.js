@@ -30,8 +30,8 @@ const AMR_N = 3;
 // AMR ↔ 설비 신호: 허가를 받아야만 싣거나 내린다 (일반적인 순서를 단순하게)  dir 1 = AMR → 설비, -1 = 설비 → AMR
 const SIG = { ask: 0xffd24a, ok: 0x4ee39a, busy: 0x4aa8ff };
 const TALK = {
-  pick: [["ask", 1, "꺼내도 돼?"], ["ok", -1, "OK!"], ["busy", -1, "싣는 중 · 설비 멈춤"], ["ok", 1, "다 실었어!"]],
-  drop: [["ask", 1, "넣어도 돼?"], ["ok", -1, "OK!"], ["busy", 1, "내리는 중 · 설비 멈춤"], ["ok", 1, "다 내렸어!"]],
+  pick: [["ask", 1, "꺼내도 돼?"], ["ok", -1, "OK!"], ["busy", -1, "지그째 싣는 중 · 설비 멈춤"], ["ok", 1, "다 실었어!"]],
+  drop: [["ask", 1, "넣어도 돼?"], ["ok", -1, "OK!"], ["busy", 1, "지그째 내리는 중 · 설비 멈춤"], ["ok", 1, "다 내렸어!"]],
 };
 let last = null, replaying = null, home = null;
 const CALM = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -220,7 +220,7 @@ function animate() {
     if (ok) { node.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; node.style.zIndex = 1000 - Math.round(v.z * 1000) + 1; }
   };
   Object.entries(machines).forEach(([id, m]) => put(labs[id], m.x, m.h + (m.dead ? 0.35 : 1.1), m.z, true));
-  amrs.forEach((a) => put(a.tag, a.g.position.x, a.load.visible ? 2.4 : 1.7, a.g.position.z, true, a.load.visible ? a.tag.offsetWidth / 2 + 4 : 0));
+  amrs.forEach((a) => put(a.tag, a.g.position.x, a.state === "carry" ? 2.5 : 1.7, a.g.position.z, true, a.state === "carry" ? a.tag.offsetWidth / 2 + 4 : 0));
   amrs.forEach((a) => { const k = a.talk; put(a.bub, k ? a.g.position.x : 0, 0.2, k ? a.g.position.z + 1.9 : 0, !!k && k.full, k ? 70 : 0); });
   PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, tall ? 0.8 : 0.1, tall ? 0 : DZ * 1.62, !waitLabs[p].hidden));
 }
@@ -242,6 +242,15 @@ function route(p, q) {                                                 // 설비
   out.push(V(q.x, q.z));
   return out.filter((v, i) => !i || v.distanceTo(out[i - 1]) > 0.01);
 }
+// 지그 윗면: 셀 10 × 10 이 앉아 있는 모습 (셀은 설비가 이미 태웠고, AMR은 지그째 옮긴다)
+let jigTex = null;
+function jigTop() {
+  if (jigTex) return jigTex;
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  g.fillStyle = "#2b3d52"; g.fillRect(0, 0, 256, 256); g.fillStyle = "#a9dcff";
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) g.fillRect(12 + x * 23.6, 12 + y * 23.6, 17, 17);
+  jigTex = new THREE.CanvasTexture(c); jigTex.colorSpace = THREE.SRGBColorSpace; jigTex.anisotropy = 8; return jigTex;
+}
 function makeAmr(i) {
   const g = new THREE.Group(), std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, ...o });
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.36, 1.1), std(0x9fb0c0)); base.position.y = 0.34; g.add(base);
@@ -254,22 +263,23 @@ function makeAmr(i) {
   const eyes = [-0.25, 0.25].map((z) => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), lit); e.position.set(0.06, 0.1, z); head.add(e); return e; });
   const smile = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.028, 6, 16, Math.PI), lit); smile.rotation.set(0, Math.PI / 2, Math.PI); smile.position.set(0.06, -0.06, 0); head.add(smile);
   const load = new THREE.Group(); load.visible = false; g.add(load);
-  const jigs = Array.from({ length: 5 }, (_, k) => { const j = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.09, 0.85), std(0x6fb4f0, { emissive: 0x12395c })); j.position.y = 0.62 + k * 0.15; load.add(j); return j; });
+  const side = std(0x5f7d9b), topm = new THREE.MeshBasicMaterial({ map: jigTop() }), sheet = std(0xbfe3f7);        // 원장은 자르기 전이라 셀 무늬가 없다
+  const jigs = Array.from({ length: 5 }, (_, k) => { const j = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.1, 0.98), [side, side, topm, side, side, side]); j.position.y = 0.62 + k * 0.17; load.add(j); return j; });
   const carton = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.62, 0.8), std(0xd9a566)); carton.position.y = 0.86; load.add(carton);
-  load.position.x = -0.2; g.scale.setScalar(1.2);
+   g.scale.setScalar(1.2);
   g.position.copy(dock(i)); g.rotation.y = tall ? 0 : -Math.PI / 2; scene.add(g);
   const tag = document.createElement("div"); tag.className = "amr"; lay.appendChild(tag);
   const bub = document.createElement("div"); bub.className = "sig"; lay.appendChild(bub);
   const dots = Array.from({ length: 5 }, () => { const o = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), new THREE.MeshBasicMaterial({ color: SIG.ask })); o.visible = false; scene.add(o); return o; });
   const glow = new THREE.Mesh(new THREE.CircleGeometry(1.25, 32), new THREE.MeshBasicMaterial({ color: SIG.ask, transparent: true, opacity: 0, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03; g.add(glow);
-  amrs.push({ i, g, lit, bub, dots, glow, talk: null, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
+  amrs.push({ i, g, topm, sheet, lit, bub, dots, glow, talk: null, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
 }
 // 무엇을 싣고 있나: 원장 → 지그(좌석에 앉은 셀) → 필름포장 뒤에는 셀(QR)
 function cargo(lot, from, qty) {
-  if (from.in) return { txt: "원장 50장", n: 3 };
-  if (["필름포장", "포장검사", "포장·출하"].includes(from.proc) && from.eq) return { txt: qty ? `셀 ${Number(qty).toLocaleString("ko-KR")}개` : "포장된 셀", n: 0 };
-  if (["포장검사", "포장·출하"].includes(from.proc)) return { txt: qty ? `셀 ${Number(qty).toLocaleString("ko-KR")}개` : "포장된 셀", n: 0 };
-  return lot.startsWith("R-") ? { txt: "지그 1개", n: 1 } : { txt: "지그 5개", n: 5 };
+  const cells = (d) => `셀 ${Number(qty || d).toLocaleString("ko-KR")}개`, rw = lot.startsWith("R-");
+  if (from.in) return { txt: "원장 50장", n: 3, raw: true };
+  if (["포장검사", "포장·출하"].includes(from.proc) || (from.proc === "필름포장" && from.eq)) return { txt: `포장된 ${cells(rw ? 100 : 500)}`, n: 0 };
+  return rw ? { txt: `지그 1개 · ${cells(100)}`, n: 1 } : { txt: `지그 5개 · ${cells(500)}`, n: 5 };
 }
 function move(lot, from, to, qty) {
   const c = cargo(lot, from, qty), nm = (l) => (l.in ? "입고" : l.out ? "출하 완료" : l.proc + (l.eq ? "" : " 대기"));
@@ -277,7 +287,7 @@ function move(lot, from, to, qty) {
   jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq });
 }
 function say(a) {
-  const j = a.job, h = a.state === "carry" ? `<b>${j.lot}</b><small>${j.c.txt} · ${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.lot} 가지러` : a.state === "home" ? " · 복귀" : " · 대기"}</small>`;
+  const j = a.job, h = a.state === "carry" ? `<b>${j.lot}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.lot} 가지러` : a.state === "home" ? " · 복귀" : " · 대기"}</small>`;
   if (a.tag.dataset.h !== h) { a.tag.dataset.h = h; a.tag.innerHTML = h; a.tag.className = "amr" + (a.state === "carry" ? " on" : ""); }
 }
 function stepAmrs(t, dt) {
@@ -308,9 +318,12 @@ function stepAmrs(t, dt) {
   });
 }
 // 싣고 내리기: 설비가 있으면 신호를 주고받고, 대기 자리면 바로
-function showLoad(a, u) {                                               // u: 0 = 빈 AMR, 1 = 다 실음 (한 장씩 쌓인다)
-  const c = a.job.c; a.load.visible = u > 0; a.carton.visible = !c.n && u > 0; a.carton.scale.y = Math.max(0.05, u);
-  a.jigs.forEach((j, k) => { j.visible = k < Math.round(c.n * u); });
+const LX = -0.2;
+function showLoad(a, u, m) {                                            // 지그 묶음이 통째로 설비 ↔ AMR 사이를 미끄러진다 (u: 0 = 설비 안, 1 = AMR 위)
+  const c = a.job.c; a.load.visible = u > 0; a.carton.visible = !c.n; a.jigs.forEach((j, k) => { j.visible = k < c.n; j.material[2] = c.raw ? a.sheet : a.topm; });
+  a.load.position.set(LX, 0, 0); if (!m || u >= 1) return;
+  const v = new THREE.Vector3(m.x - a.g.position.x, 0, m.z - a.g.position.z).multiplyScalar((1 - u) / 1.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), -a.g.rotation.y);
+  a.load.position.add(v);
 }
 function startTalk(a, kind, eq, next) {
   const m = eq && machines[eq];
@@ -326,8 +339,9 @@ function stepTalk(a, t) {
   a.lit.color.setHex(hex); m.sig = hex; a.glow.material.color.setHex(hex); a.glow.material.opacity = 0.4;
   const A = new THREE.Vector3(a.g.position.x, 1.0, a.g.position.z), B = new THREE.Vector3(m.x, m.h + 0.5, m.z);
   a.dots.forEach((o, n) => { const v = (u * 1.6 - n * 0.13), w = dir > 0 ? v : 1 - v; o.visible = v > 0 && v < 1; if (!o.visible) return; o.material.color.setHex(hex); o.position.lerpVectors(A, B, w); o.position.y += Math.sin(Math.PI * w) * 0.9; });
-  if (k.i === 2) showLoad(a, k.kind === "pick" ? u : 1 - u); else if (k.i === 3) showLoad(a, k.kind === "pick" ? 1 : 0);
-  const h = `<i>${dir > 0 && c !== "busy" ? `AMR ${a.i + 1}` : c === "busy" ? "🔒" : "설비"}</i>${txt}`;
+  if (k.i === 2) { const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; showLoad(a, Math.max(0.001, k.kind === "pick" ? e : 1 - e), m); } else if (k.i === 3) showLoad(a, k.kind === "pick" ? 1 : 0);
+  const say_ = a.job.c.n ? txt : txt.replace("지그째 ", "");
+  const h = `<i>${dir > 0 && c !== "busy" ? `AMR ${a.i + 1}` : c === "busy" ? "🔒" : "설비"}</i>${say_}`;
   if (a.bub.dataset.h !== h) { a.bub.dataset.h = h; a.bub.innerHTML = h; a.bub.className = "sig " + c; }
 }
 function endTalk(a) { if (!a.talk) return; a.talk.m.sig = 0; a.talk = null; a.dots.forEach((o) => (o.visible = false)); a.lit.color.setHex(0x7ff0ff); a.glow.material.opacity = 0; }
