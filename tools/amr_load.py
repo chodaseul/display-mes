@@ -43,7 +43,7 @@ def sim(mode,N):
         for q in take: lead+= [end-t for t in q[4]]
         amr[i]=(end,r[1]+1)
     lead.sort(); return trips/D, busy/(N*(T1-T0))*100, stand/D/60, st.mean(lead), lead[int(.95*len(lead))]
-NAME={'wait5':'LOT 5개 · AMR이 서서 기다림','call5':'LOT 5개 · 다 나온 뒤 호출',1:'LOT 1개 · 1개씩',2:'LOT 1개 · 최대 2개',5:'LOT 1개 · 최대 5개'}
+NAME={'wait5':'LOT째 · AMR이 서서 기다림','call5':'LOT째 · 다 나온 뒤 호출',1:'지그별 · 1개씩',2:'지그별 · 최대 2개',5:'지그별 · 최대 5개'}
 def show():
     for N in (2,3,4):
         for m in ('wait5','call5',1,2,5):
