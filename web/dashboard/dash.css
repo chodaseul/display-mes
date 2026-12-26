@@ -325,3 +325,16 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 #planSeg{flex-wrap:wrap}
 @media (max-width:640px){.pland{grid-template-columns:repeat(2,1fr)}.plan-t .prog{display:none}}
 .pst.wait{color:var(--mut);background:rgba(140,160,180,.12)}
+
+/* 3D: 재생 · 범례 */
+.play3d{position:absolute;right:12px;top:12px;z-index:4;background:rgba(12,22,34,.92);color:var(--ink);border:1px solid var(--acc);border-radius:999px;padding:6px 13px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.play3d.on{background:var(--acc);color:#10161E}
+.clock3d{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:4;background:rgba(12,22,34,.92);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.clock3d[hidden]{display:none}
+.key3d{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11.5px;color:var(--mut);margin:8px 2px 0}.view-2d .key3d{display:none}
+.key3d i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+.key3d .f{background:linear-gradient(0deg,#4aa8ff 55%,#22344a 55%)}.key3d .m{background:#f0954a}.key3d .r{border:2px solid var(--bad);border-radius:50%;width:9px;height:9px}
+@media (max-width:760px){.clock3d{bottom:40px;font-size:12px}}
+.rp .l3{opacity:.35}.rp .l3 em,.rp .l3 strong,.rp .l3 small,.rp .w3{display:none}
+.rp .hint3d{display:none}
+@media (max-width:760px){.play3d{top:auto;bottom:8px;right:8px;padding:5px 10px;font-size:11px}}

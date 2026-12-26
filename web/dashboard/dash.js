@@ -459,7 +459,7 @@
         list.push({ id, proc: L.p, models: e.models || null, spare: !!e.spare, dead: dead(e), off: standby(e), head, wait: waits[id] || 0, run: !!w && w.work_status === "진행",
           name: `${e.name} · ${dead(e) ? "미사용" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`, status: st,
           lampCls: standby(e) ? "idle" : e.status !== "가동" ? LAMP[e.status] : w ? (w.work_status === "HOLD" ? "warn" : "ok") : "idle",
-          lot: w ? w.lot_id : null, seq: h ? h.seq : null, pct, left: w ? (st === "HOLD" ? "HOLD 중" : `${dur(el)} 경과 · ${dur(left)} 남음`) : "" });
+          late: !!w && S.late.some((x) => x.lot_id === w.lot_id), lot: w ? w.lot_id : null, seq: h ? h.seq : null, pct, left: w ? (st === "HOLD" ? "HOLD 중" : `${dur(el)} 경과 · ${dur(left)} 남음`) : "" });
       });
     });
     const mid = {};
@@ -468,7 +468,25 @@
       q.forEach((x) => (by[x.model_id] = (by[x.model_id] || 0) + 1));
       mid[L.p] = { n: q.length, html: `<span>대기 <b>${q.length}</b></span>${Object.keys(by).sort().map((m) => `<em class="md ${mcls(m)}">${mshort(m)} ${by[m]}</em>`).join("")}` };
     });
-    window.Factory3D.update(list, mid);
+    const locs = {};                                    // LOT마다 지금 자리: 작업 중이면 설비, 아니면 그 공정 앞
+    S.queue.forEach((q) => { const run = q.work_status !== "대기" && q.equipment_id; locs[q.lot_id] = { proc: q.process, eq: run ? q.equipment_id : null, z: q.model_id === "DP-B200" ? 2 : -2 }; });
+    window.Factory3D.update(list, mid, locs);
+  }
+  const kstDay = (iso) => { const d = new Date(new Date(iso).getTime() + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+  // 최근 24시간 재생: 실제로 끝난 작업을 순서대로
+  function replay3d() {
+    const F = window.Factory3D, btn = $("play3d"), chip = $("clock3d"); if (!F || !S) return;
+    if (btn.classList.contains("on")) { F.stop(); return; }
+    const T0 = Date.now() - 864e5, D = S.done.filter((d) => PROCESSES.includes(d.process) && new Date(d.ended_at) >= T0).slice().sort((a, b) => new Date(a.ended_at) - new Date(b.ended_at));
+    const ev = D.map((d) => {
+      const nx = D.find((x) => x.lot_id === d.lot_id && new Date(x.ended_at) > new Date(d.ended_at)), q = S.queue.find((x) => x.lot_id === d.lot_id);
+      const to = nx ? { eq: nx.equipment_id, proc: nx.process } : d.process === "포장·출하" ? { out: true } : q && PROCESSES.includes(q.process) ? { eq: q.work_status !== "대기" ? q.equipment_id : null, proc: q.process } : null;
+      return to && { at: (new Date(d.ended_at) - T0) / 864e5, lot: d.lot_id, from: { eq: d.equipment_id, proc: d.process }, to };
+    }).filter(Boolean);
+    if (!ev.length) { chip.hidden = false; chip.textContent = "최근 24시간 동안 끝난 작업이 없습니다"; setTimeout(() => (chip.hidden = true), 2500); return; }
+    const ok = F.replay(ev, (u, ship) => { const at = new Date(T0 + u * 864e5).toISOString(); chip.textContent = `${kstDay(at)} ${hm(at)} · 이동 ${ev.filter((e) => e.at <= u).length}번 · 출하 ${ship} LOT`; },
+      () => { btn.classList.remove("on"); btn.textContent = "▶ 최근 24시간 재생"; chip.hidden = true; });
+    if (ok) { btn.classList.add("on"); btn.textContent = "■ 멈추기"; chip.hidden = false; }
   }
   function setView(v) {
     document.body.classList.toggle("view-3d", v === "3d"); document.body.classList.toggle("view-2d", v === "2d");
@@ -480,6 +498,7 @@
   let view = "3d"; try { view = localStorage.getItem("dmes-view") || "3d"; } catch (e) { /* 기본 3D */ }
   document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => go(b.dataset.go)));
   document.querySelectorAll("#viewSeg button").forEach((b) => (b.onclick = () => setView(b.dataset.v)));
+  $("play3d").onclick = replay3d;
   window.addEventListener("factory3d-ready", () => setView(document.body.classList.contains("view-2d") ? "2d" : "3d"));
   setView(view);
 
