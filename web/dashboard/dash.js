@@ -95,7 +95,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", planh: "시간당 목표", pland: "날짜별 계획",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
@@ -126,6 +126,7 @@
       late: "v_plan_late?select=lot_id,model_id,process,late_min&late=is.true&lot_id=not.is.null&order=late_min.desc",
       planh: "v_plan_hourly?select=h,process,model_id,target,actual&day=eq." + prodDay(0) + "&order=h",
       pland: "v_plan_day?select=plan_date,model_id,lots,makeup_lots,frozen&plan_date=gte." + prodDay(0) + "&order=plan_date,model_id",
+      delay: "v_delay?select=alarm_id,lot_id,process,late_min,step,next_dept,passed_by,acted_by,action&status=neq." + enc("해제"),
       entry: "v_entry_ratio?select=process,entries,hand,hand_pct",
       clean: "v_clean_status?select=equipment_id,name,cycle_days,age_days,state,last_cleaned,delay_by,delay_until,delay_reason&order=equipment_id",
     };
@@ -549,7 +550,7 @@
     const ex = [];
     const lost = failed("alarms", "eq", "queue", "faults", "bwait", "jigs", "holds", "furnace", "clean");
     if (lost.length) ex.push({ g: "중", tag: "불러오기 실패", t: lost.map((k) => SRC_NAME[k]).join(" · "), d: "이 항목은 지금 목록에 빠져 있습니다 · 다음 갱신 때 다시 시도", go: () => {}, rank: -1 });
-    S.alarms.filter((a) => a.source_module === "생산계획").forEach((a) => ex.push({ g: a.grade, tag: "생산 지연", t: a.message.replace("생산 지연 · ", ""), d: `${t(a.occurred_at)}부터 · 따라잡으면 자동 해제 · 누르면 LOT 이력`, go: () => openLot(a.lot_id), rank: 2 }));
+    S.alarms.filter((a) => a.source_module === "생산계획").forEach((a) => ex.push({ g: a.grade, tag: "생산 지연", t: a.message.replace("생산 지연 · ", ""), d: ((x) => x && x.next_dept ? `${x.next_dept === "[생산관리]" ? `다음 [생산관리] · ${x.process || "공정"} 파트장에게 전달` : `${x.passed_by} 전달 → 다음 [제조] 반장 현장 조절`}` : x && x.action ? `${x.acted_by} 조절: ${x.action} · 따라잡는 중` : `${t(a.occurred_at)}부터 · 따라잡으면 자동 해제`)(S.delay.find((x) => x.alarm_id === a.alarm_id)), go: () => openLot(a.lot_id), rank: 2 }));
     S.alarms.filter((a) => a.source_module !== "생산계획").forEach((a) => ex.push({ g: a.grade, tag: a.grade + " 알람", t: a.message,
       d: `${a.equipment_id || a.carrier_id || a.source_module} · ${t(a.occurred_at)} · ${a.acked_at ? "확인됨 · 조치 중" : a.call_level ? a.call_level + "차 호출 · 응답 대기 " + mins(a.occurred_at) + "분" : mins(a.occurred_at) + "분째"}`,
       go: () => openAlarm(a.alarm_id), rank: a.message.startsWith("[인명]") ? -2 : a.grade === "상" ? 0 : a.grade === "중" ? 2 : 5 }));
@@ -835,7 +836,7 @@
     $("planSeg").querySelectorAll("button").forEach((b) => (b.onclick = () => { planP = b.dataset.p; renderPlan(); }));
     const T = (k) => sum(rows, (r) => r[k]), all = { model_id: "합계", plan_lots: T("plan_lots"), plan_cells: T("plan_cells"), target_now: T("target_now"), actual: T("actual") };
     const lateOf = (r) => S.late.filter((x) => x.process === planP && (r === all || x.model_id === r.model_id)).length;
-    const st = (r) => { const n = lateOf(r); return n ? ["warn", `지연 ${n} LOT`] : !r.target_now && !r.actual ? ["wait", "예정"] : ["ok", "정상"]; };
+    const st = (r) => { const n = lateOf(r); return n ? ["warn", `지연 ${n} LOT`] : !r.target_now && !r.actual ? ["wait", "예정"] : r.actual < r.target_now * 0.97 ? ["wait", "진행 중"] : ["ok", "정상"]; };
     $("planT").innerHTML = `<table class="t plan-t"><tr><th>제품</th><th>계획</th><th>지금 목표</th><th>실적</th><th>하루 달성</th><th>상태</th></tr>${rows.concat([all]).map((r) => { const [c, l] = st(r), p = r.plan_cells ? (r.actual / r.plan_cells) * 100 : 0;
       return `<tr class="${r === all ? "sum" : ""}"><td>${r === all ? "합계" : mshort(r.model_id)}</td><td>${r.plan_lots} LOT<small>${fmt(r.plan_cells)}</small></td><td>${fmt(r.target_now)}</td><td><b>${fmt(r.actual)}</b></td><td><div class="prog ${p >= 95 ? "ok" : ""}"><i style="width:${Math.min(100, p)}%"></i></div>${p.toFixed(0)}%</td><td><span class="pst ${c}">${l}</span></td></tr>`; }).join("")}</table>`;
     const H = Array.from({ length: 24 }, (_, h) => { const x = S.planh.filter((r) => r.process === planP && r.h === h); return { h, t: sum(x, (r) => r.target), a: sum(x, (r) => r.actual) }; });

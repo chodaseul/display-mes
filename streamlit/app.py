@@ -932,9 +932,30 @@ def page_plan():
         lots, cells, ship = int((t.lots + t.makeup_lots).sum()), int(t.plan_cells.sum()), int(t.shipped.sum())
         metric_row([("오늘 생산일", f"{prod:%m-%d} 08시~"), ("계획", f"{lots} LOT"), ("출하 목표", f"{cells:,} 셀"), ("투입한 LOT", f"{int(t.in_lots.sum())} / {int(t.lots.sum())}"),
                     ("출하 실적", f"{ship:,}"), ("달성률", f"{100 * ship / cells:.1f}%" if cells else "-")])
-    lt = query("""select v.lot_id, v.model_id, v.process, v.end_at, v.late_min from v_plan_late v where v.late and v.lot_id is not null order by v.late_min desc""")
-    if not lt.empty:
-        st.warning("⏱️ 생산 지연 · " + " / ".join(f"{x.lot_id} {x.process} {int(x.late_min)}분 늦음" for x in lt.itertuples()))
+    dl = query("select * from v_delay where status <> '해제' order by late_min desc nulls last")
+    if not dl.empty:
+        section("생산 지연", "[생산관리] 공정 파트장에게 전달 → [제조] 반장 현장 조절 → 따라잡으면 자동 해제")
+        show_df(dl.assign(next_dept=dl.next_dept.fillna("-"), at=pd.to_datetime(dl.occurred_at, utc=True).dt.tz_convert("Asia/Seoul").dt.strftime("%H:%M"))
+                [["lot_id", "process", "late_min", "step", "next_dept", "passed_by", "acted_by", "action", "at"]]
+                .rename(columns={"lot_id": "LOT", "process": "지금 공정", "late_min": "늦은 시간(분)", "step": "단계", "next_dept": "다음 담당", "passed_by": "전달", "acted_by": "조절", "action": "조절 내용", "at": "발생"}))
+        todo = dl[dl.next_dept.notna()]
+        if not todo.empty:
+            ti = todo.set_index("alarm_id")
+            aid = st.selectbox("처리할 지연", todo.alarm_id, format_func=lambda x: f"{ti.loc[x, 'lot_id']} | {ti.loc[x, 'step']} | 다음 {ti.loc[x, 'next_dept']}", key="delay_pick")
+            with st.form("delay"):
+                if ti.loc[aid, "step"] == "전달 대기":
+                    pm = workers_of("생산관리")
+                    who = st.selectbox("담당자 (생산관리)", list(pm), format_func=lambda w: pm[w])
+                    if st.form_submit_button(f"{ti.loc[aid, 'process'] or '공정'} 파트장에게 전달", type="primary"):
+                        run("select fn_delay_pass(%s, %s)", (int(aid), who), "{result}")
+                else:
+                    bj = query("select worker_id, name from worker where active and dept = '제조' and role = '반장' order by 1")
+                    bj = dict(zip(bj.worker_id, bj.name))
+                    c1, c2 = st.columns([1, 2])
+                    who = c1.selectbox("반장 (제조)", list(bj), format_func=lambda w: bj[w])
+                    act = c2.text_input("조절 내용 (필수)", placeholder="예: 다음 순번보다 먼저 투입, 작업자 1명 지원")
+                    if st.form_submit_button("현장 조절 기록", type="primary"):
+                        run("select fn_delay_act(%s, %s, %s)", (int(aid), who, act), "{result}")
     section("날짜별 계획", "단위 LOT · 세로 제품명 · 가로 날짜 · 🔒 = 확정 구간")
     g = d.assign(k=d.lots + d.makeup_lots, 날짜=[f"{x:%m-%d}" + (" 오늘" if x == prod else "") + (" 🔒" if z else "") for x, z in zip(d.plan_date, d.frozen)])
     pv = g.pivot_table(index="model_id", columns="날짜", values="k", aggfunc="sum", sort=False).fillna(0).astype(int)
@@ -977,6 +998,9 @@ def page_plan():
         tb.columns.name = None
         show_df(tb.rename(columns={"no": "순번", "model_id": "제품명", "kind": "구분"}))
     st.caption("투입 시각 + 공정 표준시간 + 설비 대수로 계산합니다 · 열처리 전용 호기가 하루 3순차라 A100은 6 LOT, B200은 3 LOT이 최대입니다 · 폐기 LOT 보충은 자동으로 더해집니다")
+    with st.expander("지난 생산 지연"):
+        show_df(query("""select to_char(occurred_at, 'MM-DD HH24:MI') as 발생, lot_id as "LOT", round(extract(epoch from cleared_at - occurred_at) / 60)::int as "해제까지(분)", message as 내용,
+                                passed_by as 전달, acted_by as 조절, action as "조절 내용" from v_delay where status = '해제' order by occurred_at desc limit 30"""), "지난 생산 지연이 없습니다.")
     ch = query("""select count(*)::int n, count(*) filter (where frozen)::int f from prod_plan_log where at >= date_trunc('week', now())""").iloc[0]
     section("계획 변경 기록", f"이번 주 변경 {int(ch.n)}번 · 그중 확정 구간 {int(ch.f)}번")
     show_df(query("""select to_char(l.at, 'MM-DD HH24:MI') as 시각, l.plan_date as 날짜, l.model_id as 제품명, l.old_lots as 이전, l.new_lots as 변경,
