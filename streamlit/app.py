@@ -988,10 +988,57 @@ def page_line():
 
 
 # =========================================================
-# 예비 설비 (생산관리 승인 → 보전 PM → 품질 승인 → 투입 → 예비 대기)
+# 설비 정지 대응: 멈춘 설비 안의 LOT (생산기술 의견 → 품질 승인) + 예비 설비 (생산관리 승인 → 보전 PM → 품질 승인 → 투입 → 예비 대기)
 # =========================================================
+def stopped_lots():
+    section("멈춘 설비 안의 LOT", "[생산기술]이 폐기 / 계속을 판단하고, 폐기는 [품질]이 승인해야 확정됩니다")
+    sl = query("select * from v_stop_lot order by stop_at")
+    if sl.empty:
+        st.success("멈춘 설비 안에 있는 LOT이 없습니다.")
+    for r in sl.itertuples():
+        with st.container(border=True):
+            stop = f"{(pd.Timestamp.now(tz='UTC') - pd.to_datetime(r.stop_at)).total_seconds() / 60:.0f}분째" if not pd.isna(r.stop_at) else "-"
+            st.markdown(f"**{r.lot_id}** · {r.equipment_name}")
+            metric_row([("모델", r.model_id), ("공정", r.process), ("안에 있는 셀", f"{int(r.cells):,} 셀"), ("멈춘 지", stop), ("상태", r.state)])
+            if r.state == "승인 대기":
+                st.warning(f"**[생산기술] 폐기 의견** · {r.reason}")
+                qs = workers_of("품질")
+                with st.form(f"stop_ap_{r.process_id}"):
+                    c1, c2 = st.columns([1, 2])
+                    w = c1.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x])
+                    note = c2.text_input("확인 내용 (필수)", placeholder="예: 표본 20셀 확인 · 의견대로 폐기")
+                    ok = st.radio("판정", ["폐기 승인", "반려 (이어서 작업)"], horizontal=True) == "폐기 승인"
+                    st.caption(f"폐기를 승인하면 {int(r.cells):,}셀이 폐기되고 지그는 세척 대기로 갑니다. 되돌릴 수 없습니다.")
+                    if st.form_submit_button("판정 저장", type="primary"):
+                        if not w or not note.strip():
+                            st.error("🔒 승인자와 확인 내용을 모두 입력해야 합니다")
+                        else:
+                            run("select fn_stop_approve(%s, %s, %s, %s)", (r.lot_id, w, ok, note), "{result}")
+            else:
+                if r.state == "계속 진행":
+                    st.info(f"계속 진행으로 판단했습니다 · {r.reason} · 설비가 복구되면 이어서 작업합니다. 상황이 바뀌면 다시 판단할 수 있습니다.")
+                ts = workers_of("생산기술")
+                with st.form(f"stop_op_{r.process_id}"):
+                    c1, c2 = st.columns([1, 2])
+                    w = c1.selectbox("의견 (생산기술)", list(ts), index=None, placeholder="선택하세요", format_func=lambda x: ts[x])
+                    why = c2.text_input("근거 (필수)", placeholder="예: 이송 중 멈춰 셀 손상 우려 · 정상과 구분 어려움")
+                    op = st.radio("판단", ["폐기", "계속"], horizontal=True, captions=["[품질] 승인으로 넘어갑니다", "복구 후 이어서 작업합니다"])
+                    if st.form_submit_button("의견 올리기", type="primary"):
+                        if not w or not why.strip():
+                            st.error("🔒 의견을 낸 사람과 근거를 모두 입력해야 합니다")
+                        else:
+                            run("select fn_stop_opinion(%s, %s, %s, %s)", (r.lot_id, w, op, why), "{result}")
+    with st.expander("처리 이력"):
+        show_df(query("""select s.opinion_at as 의견시각, s.lot_id as "LOT", s.equipment_id as 설비, s.opinion as 의견, o.name as "의견 낸 사람", s.reason as 근거,
+                                s.status as 결과, a.name as 승인자, s.approve_note as "확인 내용", s.scrapped as "폐기 셀"
+                         from stop_lot s join worker o on o.worker_id = s.opinion_by left join worker a on a.worker_id = s.approved_by order by s.id desc limit 40"""), "아직 처리한 LOT이 없습니다.")
+
+
 def page_spare():
-    page_title("Standby machine", "예비 설비", "오래 세워 둔 설비는 바로 켜지 않습니다 · [생산관리] 승인 → [보전] PM → [품질] 승인 뒤에만 LOT을 넣을 수 있습니다")
+    page_title("Machine down", "설비 정지 대응", "멈춘 설비 안의 LOT은 [생산기술] 의견 → [품질] 승인으로 처리하고, 오래 걸리면 예비 설비를 켭니다")
+    stopped_lots()
+    st.divider()
+    section("예비 설비", "오래 세워 둔 설비는 바로 켜지 않습니다 · [생산관리] 승인 → [보전] PM → [품질] 승인 뒤에만 LOT을 넣을 수 있습니다")
     sp = query("select * from v_spare order by equipment_id")
     if sp.empty:
         st.info("예비 설비가 없습니다.")
@@ -1593,7 +1640,7 @@ nav = st.navigation({
                 st.Page(page_analysis, title="분석", icon="📊", url_path="analysis"),
                st.Page(page_line, title="설비 대수", icon="🏭", url_path="line")],
     "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm"),
-               st.Page(page_spare, title="예비 설비", icon="🔁", url_path="spare"),
+               st.Page(page_spare, title="설비 정지 대응", icon="🛑", url_path="spare"),
                st.Page(page_clean, title="청소 주기 · 이물", icon="🧹", url_path="clean"),
                st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig")],
     "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],

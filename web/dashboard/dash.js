@@ -92,7 +92,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물" };
   async function load() {
     const today = kstStart(0), yday = kstStart(-1);
@@ -115,6 +115,7 @@
       claims: "claim?select=claim_id,status,received_at,cause_type&status=neq." + enc("종결"),
       holds: "v_quality_hold?select=hold_id,claim_id,lot_id,lot_status,kind,cells,held_at&released_at=is.null&order=held_at.desc",
       spare: "v_spare?select=equipment_id,name,process,state,next_dept,reason,approved_at,pm_at,qa_at,main_id,main_name,main_status,main_stop_at,prep_min",
+      stopl: "v_stop_lot?select=process_id,lot_id,model_id,process,equipment_id,equipment_name,stop_at,cells,state,next_dept,reason&order=stop_at",
       clean: "v_clean_status?select=equipment_id,name,cycle_days,age_days,state,last_cleaned,delay_by,delay_until,delay_reason&order=equipment_id",
     };
     const at = tab;
@@ -186,7 +187,7 @@
     if (EXTRA[v]) { if (busy) again = true; else tick(); }                // 그 화면 데이터를 바로 부른다
   }
   // 탭 옆 숫자 = 그 화면에서 지금 봐야 할 것
-  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "예비기": "line", "HOLD": "line",
+  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "예비기": "line", "멈춘 LOT": "line", "HOLD": "line",
     "지그 부족": "line", "지그 병목": "line", "노후 지그": "line" };
   const areaOf = (x) => AREA[x.tag] || (/알람|접수/.test(x.tag) ? "alarm" : "home");
   function renderTabs() {
@@ -435,7 +436,7 @@
         const el = w ? Math.max(0, mins(w.started_at)) : 0, left = Math.max(0, L.min - el), pct = w ? Math.min(100, Math.round((el / L.min) * 100)) : 0;
         const st = dead(e) ? "미사용" : standby(e) ? (spareOf(id) || {}).state || "예비 대기" : w && w.work_status === "HOLD" ? "HOLD" : e.status;
         const no = `<b>${id.slice(-1)}호기</b>`, chip = w ? `<em class="md ${mcls(w.model_id)}">${mshort(w.model_id)}</em>` : "";
-        const line2 = w ? `<small>${st === "HOLD" ? "HOLD" : e.status === "정지" ? "정지" : left ? `${dur(left)} 남음` : "곧 종료"}</small>` : "";
+        const line2 = w ? `<small>${st === "HOLD" ? "HOLD" : e.status === "정지" ? `정지 · ${(S.stopl.find((x) => x.lot_id === w.lot_id) || {}).state || "의견 대기"}` : left ? `${dur(left)} 남음` : "곧 종료"}</small>` : "";
         const head = w ? `<span>${no}${chip}<strong>${pct}%</strong></span>${line2}` : `<span>${no}${st === "가동" ? "비어 있음" : st}</span>`;
         list.push({ id, proc: L.p, models: e.models || null, spare: !!e.spare, dead: dead(e), off: standby(e), head, wait: waits[id] || 0, run: !!w && w.work_status === "진행",
           name: `${e.name} · ${dead(e) ? "미사용" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`, status: st,
@@ -539,6 +540,8 @@
       if (r.state !== "예비 대기") ex.push({ g: "중", tag: "예비기", t: `${r.name} · ${r.state}`, d: r.state === "투입 중" ? `${r.main_name} 대신 가동 · ${r.main_status === "정지" ? "주 설비 정지 중" : "주 설비 복구됨 · [생산관리] 예비 대기 전환"}` : `다음은 [${r.next_dept}] · 사유 ${r.reason}`, go, rank: 1 });
       else if (r.main_status === "정지") ex.push({ g: "중", tag: "예비기", t: `${r.name} 투입 검토 [생산관리]`, d: `${r.main_name} 정지 ${r.main_stop_at ? mins(r.main_stop_at) + "분째" : ""} · 준비에 약 ${r.prep_min}분, 그보다 오래 걸릴 고장이면 승인`, go, rank: 1 });
     });
+    S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
+      d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.eq.filter((e) => e.status === "정지").forEach((e) => ex.push({ g: "상", tag: "설비 정지", t: `${e.name} 정지`, d: "정지 손실 발생 중", go: () => openEquip(e.equipment_id), rank: 1 }));
     S.queue.filter((q) => q.work_status === "HOLD" && !q.qhold).forEach((q) => ex.push({ g: "중", tag: "HOLD", t: `${q.lot_id} · ${q.process} HOLD`, d: `${q.equipment_id || ""} · 경과 ${q.elapsed_min}분`, go: () => openLot(q.lot_id), rank: 2 }));
     [...new Set(S.holds.map((h) => h.claim_id))].forEach((id) => {
@@ -769,6 +772,7 @@
     const cur = S.queue.filter((q) => q.equipment_id === id && q.work_status !== "대기");
     const d = S.doneToday.filter((x) => x.equipment_id === id);
     drawer("Equipment", `${e.name} (${id})`, `${kv([["상태", standby(e) ? `<span style="color:var(--mut)">${dead(e) ? "미사용" : (spareOf(id) || {}).state || "예비 대기"}</span>` : `<span style="color:var(--${LAMP[e.status] || "ok"})">${e.status}</span>`], ["공정", `${e.process} · ${dead(e) ? "안 씀" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`], ["오늘 처리", `${d.length} LOT · ${fmt(sum(d, (x) => x.out_qty))}셀`]])}
+      ${S.stopl.filter((r) => r.equipment_id === id).map((r) => `<div><h3>멈춘 설비 안의 LOT · ${r.state}</h3><div class="note">${r.lot_id} · ${fmt(r.cells)}셀 · ${r.next_dept ? `다음은 [${r.next_dept}] ${r.state === "승인 대기" ? "폐기 승인" : "의견 (폐기 / 계속)"}` : "복구되면 이어서 작업"}${r.reason ? `<br>근거 · ${esc(r.reason)}` : ""}</div></div>`).join("")}
       ${e.spare ? spareSteps(id) : dead(e) ? '<div class="note">보유한 설비지만 지금 구성(12대)에서는 쓰지 않습니다 · LOT을 넣으면 DB가 막습니다</div>' : ""}
       ${cur.length ? `<div><h3>작업 중</h3><table class="t"><tr><th>LOT</th><th>상태</th><th>작업자</th><th>경과</th></tr>${cur.map((c) => `<tr class="clk" data-lot="${c.lot_id}"><td>${c.lot_id}</td><td>${c.work_status}</td><td>${c.worker_name || "-"}</td><td>${dur(c.elapsed_min)}</td></tr>`).join("")}</table></div>` : '<div class="note">지금 작업 중인 LOT 없음</div>'}
       <div><h3>알람</h3>${al.length ? `<table class="t"><tr><th>#</th><th>등급</th><th>내용</th><th>상태</th><th>발생</th></tr>${al.map((a) => `<tr class="clk" data-al="${a.alarm_id}"><td>${a.alarm_id}</td><td>${a.grade}</td><td>${esc(a.message)}</td><td>${a.status}</td><td>${t(a.occurred_at)}</td></tr>`).join("")}</table>` : '<div class="note">알람 없음</div>'}</div>
