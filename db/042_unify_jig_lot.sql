@@ -33,6 +33,7 @@ begin
   update claim_cell t set lot_id = p_lot || '-' || m.jno from um m where t.cell_id = m.new_id and t.lot_id = p_lot;
   update rework_lot_cell t set from_lot = p_lot || '-' || m.jno from um m where t.cell_id = m.new_id and t.from_lot = p_lot;
   delete from cell where lot_id = p_lot; delete from sheet where lot_id = p_lot;
+  update heat_run_lot set slot_no = null where lot_id = p_lot;                                -- 041 뒤에 투입된 LOT은 1번 자리로 적혀 있어 먼저 비운다
   insert into heat_run_lot(heat_run_id, lot_id, slot_no, loaded_at) select h.heat_run_id, p_lot || '-' || g, g, h.loaded_at from heat_run_lot h, generate_series(1, 5) g where h.lot_id = p_lot;
   delete from heat_run_lot where lot_id = p_lot;
   update semi_lot set semi_id = '~' || semi_id where lot_id = p_lot;                    -- 번호 순서가 바뀌는 동안 겹치지 않게
