@@ -268,6 +268,38 @@ def page_overview():
 # =========================================================
 # 0-2. 수주 · 출하 (간이 ERP)
 # =========================================================
+def makeup_section():
+    mk = query("select * from v_makeup where status in ('계획 대기', '계획됨') order by status, due_date, id")
+    section("보충 투입", "LOT을 폐기하면 그 수주가 비므로, 같은 수주 번호로 다음 계획에 한 LOT을 더 넣습니다 [생산관리]")
+    if mk.empty:
+        st.success("보충할 수주가 없습니다.")
+    ws = workers_of("생산관리")
+    for r in mk.itertuples():
+        with st.container(border=True):
+            st.markdown(f"**{r.order_no}** · {r.model_id} · 폐기한 LOT {r.scrap_lot_id} · 납기 {r.due_date:%m-%d}")
+            left = (r.due_date - today_kst()).days
+            metric_row([("폐기한 셀", f"{int(r.cells):,} 셀"), ("수주 잔량", f"{int(r.remaining):,} 셀"), ("그중 재공", f"{int(r.wip):,} 셀"),
+                        ("납기까지", "오늘" if left == 0 else f"{left}일" if left > 0 else f"{-left}일 지남"), ("상태", r.status)])
+            if r.status == "계획됨":
+                st.info(f"{r.plan_date:%m-%d} 계획에 넣었습니다 ({r.planned_by}) · 그날 [원장 입고]에서 입고하세요. 날짜를 바꾸려면 다시 저장하면 됩니다.")
+            with st.form(f"makeup_{r.id}"):
+                c1, c2, c3 = st.columns([1, 1, 2])
+                w = c1.selectbox("담당자 (생산관리)", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x])
+                d = c2.date_input("투입일", value=max(today_kst() + timedelta(days=1), r.plan_date or today_kst()), min_value=today_kst())
+                note = c3.text_input("비고 / 안 넣는 사유", placeholder="예: 여유 셀로 채울 수 있음")
+                op = st.radio("처리", ["다음 계획에 넣기", "투입 안 함"], horizontal=True, captions=["투입한 다음 날 안에 출하되는 것이 보통입니다", "사유를 꼭 적어야 합니다"])
+                if st.form_submit_button("저장", type="primary"):
+                    if not w or (op == "투입 안 함" and not note.strip()):
+                        st.error("🔒 담당자를 고르고, 투입하지 않을 때는 사유를 적어야 합니다")
+                    elif op == "투입 안 함":
+                        run("select fn_makeup_skip(%s, %s, %s)", (int(r.id), w, note), "{result}")
+                    else:
+                        run("select fn_makeup_plan(%s, %s, %s, %s)", (int(r.id), w, d, note), "{result}")
+    with st.expander("보충 이력"):
+        show_df(query("""select order_no as 수주, scrap_lot_id as "폐기한 LOT", cells as "폐기 셀", status as 처리, planned_by as 담당, plan_date as 투입일,
+                                new_lot_id as "채운 LOT", new_lot_status as "지금 공정", note as 비고 from v_makeup order by id desc limit 40"""), "보충 이력이 없습니다.")
+
+
 def page_order():
     page_title("Sales Order", "수주 · 출하", "수주 → 원장 입고(LOT) → 출하 셀 수로 진행률 · 납기 판단")
     o = query("select * from v_order_progress order by due_date desc, order_no desc")
@@ -286,6 +318,8 @@ def page_order():
         due = c3.date_input("납기", value=today_kst() + timedelta(days=7), min_value=today_kst())
         if st.form_submit_button("수주 등록", type="primary"):
             run("select fn_order_create(%s, %s, %s)", (model, int(qty), due), "수주 {result} 등록 · 원장 입고에서 LOT을 만드세요")
+    st.divider()
+    makeup_section()
     st.divider()
     section("수주 진행 현황", "출하 셀 ÷ 수주 수량 = 진행률 · 납기가 지났는데 덜 나가면 지연")
     if o.empty:
@@ -319,6 +353,15 @@ def page_receive():
                                                           f"남은 {int(oi.loc[o, 'remaining']):,}셀 | 납기 {oi.loc[o, 'due_date']} | {oi.loc[o, 'status']}")
             if st.form_submit_button("입고", type="primary"):
                 run("select fn_receive_for_order(%s)", (order_no,), "{result} 입고 완료 · 가공 대기")
+    mk = query("select id, order_no, model_id, scrap_lot_id, plan_date from v_makeup where status = '계획됨' order by plan_date, id")
+    if not mk.empty:
+        st.divider()
+        section("보충 투입 입고", "폐기한 LOT을 채우는 건입니다 · 같은 수주 번호로 LOT이 만들어집니다")
+        mi = mk.set_index("id")
+        with st.form("makeup_receive"):
+            pick = st.selectbox("▼ 보충 건", mk.id, format_func=lambda i: f"{mi.loc[i, 'plan_date']:%m-%d} 투입 | {mi.loc[i, 'order_no']} · {mi.loc[i, 'model_id']} | {mi.loc[i, 'scrap_lot_id']} 폐기분")
+            if st.form_submit_button("보충 LOT 입고", type="primary"):
+                run("select fn_makeup_receive(%s)", (int(pick),), "{result} 입고 완료 · 가공 대기")
     st.divider()
     section("가공 대기 LOT")
     show_df(query("""select lot_id as "LOT", model_id as 모델, created_at as 입고시각 from v_work_queue
@@ -1008,7 +1051,7 @@ def stopped_lots():
                     w = c1.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x])
                     note = c2.text_input("확인 내용 (필수)", placeholder="예: 표본 20셀 확인 · 의견대로 폐기")
                     ok = st.radio("판정", ["폐기 승인", "반려 (이어서 작업)"], horizontal=True) == "폐기 승인"
-                    st.caption(f"폐기를 승인하면 {int(r.cells):,}셀이 폐기되고 지그는 세척 대기로 갑니다. 되돌릴 수 없습니다.")
+                    st.caption(f"폐기를 승인하면 {int(r.cells):,}셀이 폐기되고, 지그는 버리지 않고 세척 대기로 갑니다. 같은 수주에 보충 1 LOT이 자동으로 올라갑니다. 되돌릴 수 없습니다.")
                     if st.form_submit_button("판정 저장", type="primary"):
                         if not w or not note.strip():
                             st.error("🔒 승인자와 확인 내용을 모두 입력해야 합니다")

@@ -92,7 +92,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물" };
   async function load() {
     const today = kstStart(0), yday = kstStart(-1);
@@ -108,7 +108,7 @@
       stops: "v_stop_loss?select=shift,stop_minutes,lost_cells,run_at&run_at=not.is.null",
       resp: "v_alarm_response?select=shift,ack_minutes&grade=eq." + enc("상") + "&acked_at=not.is.null",
       calls: "alarm?select=alarm_id,grade,equipment_id,message,status,call_level,occurred_at,acked_at&grade=eq." + enc("상") + "&order=occurred_at.desc&limit=4",
-      furnace: "v_defect_by_furnace_seq?select=furnace,seq,cells,defects,defect_pct,refreshed_at",
+      furnace: "v_defect_by_furnace_seq?select=furnace,seq,cells,defects,defect_pct,refreshed_at&seq=lte.3",
       bwait: "v_bgrade_wait?select=model_id,cells,oldest,ready,to_full,due_at,overdue,age_days&order=model_id",
       rlots: "v_rework_lot?select=lot_id,model_id,status,created_at,cells,scanned,shipped,bgrade_again,scrapped,from_lots,carrier_id,early_by,early_reason&order=created_at.desc&limit=12",
       faults: "fault_report?select=report_id,equipment_id,comment,category,team,urgency,reported_at,status,safety,safety_words,alarm_id,acted_at&status=neq." + enc("완료") + "&order=reported_at.desc&limit=40",
@@ -116,6 +116,7 @@
       holds: "v_quality_hold?select=hold_id,claim_id,lot_id,lot_status,kind,cells,held_at&released_at=is.null&order=held_at.desc",
       spare: "v_spare?select=equipment_id,name,process,state,next_dept,reason,approved_at,pm_at,qa_at,main_id,main_name,main_status,main_stop_at,prep_min",
       stopl: "v_stop_lot?select=process_id,lot_id,model_id,process,equipment_id,equipment_name,stop_at,cells,state,next_dept,reason&order=stop_at",
+      makeup: "v_makeup?select=id,order_no,model_id,scrap_lot_id,cells,status,plan_date,due_date,remaining,wip&status=in.(" + enc("계획 대기") + "," + enc("계획됨") + ")&order=id",
       clean: "v_clean_status?select=equipment_id,name,cycle_days,age_days,state,last_cleaned,delay_by,delay_until,delay_reason&order=equipment_id",
     };
     const at = tab;
@@ -542,6 +543,8 @@
     });
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
+    S.makeup.forEach((m) => ex.push({ g: m.status === "계획 대기" ? "중" : "하", tag: "보충 투입", t: `${m.order_no} · 폐기 ${fmt(m.cells)}셀 보충 · ${m.status === "계획 대기" ? "계획 대기 [생산관리]" : `${md(m.plan_date)} 투입 예정`}`,
+      d: `${m.scrap_lot_id} 폐기분 · 납기 ${dueTxt(m.due_date)}`, go: () => openMakeup(m), rank: m.status === "계획 대기" ? 2 : 4 }));
     S.eq.filter((e) => e.status === "정지").forEach((e) => ex.push({ g: "상", tag: "설비 정지", t: `${e.name} 정지`, d: "정지 손실 발생 중", go: () => openEquip(e.equipment_id), rank: 1 }));
     S.queue.filter((q) => q.work_status === "HOLD" && !q.qhold).forEach((q) => ex.push({ g: "중", tag: "HOLD", t: `${q.lot_id} · ${q.process} HOLD`, d: `${q.equipment_id || ""} · 경과 ${q.elapsed_min}분`, go: () => openLot(q.lot_id), rank: 2 }));
     [...new Set(S.holds.map((h) => h.claim_id))].forEach((id) => {
@@ -797,6 +800,11 @@
   }
 
   // 공정 앞에 서 있는 LOT: 몇 시간째인지 · 다음에 어디로 들어가는지
+  function openMakeup(m) {
+    drawer("Make-up", `${m.order_no} 보충 투입`, `${kv([["폐기한 LOT", m.scrap_lot_id], ["폐기 셀", fmt(m.cells)], ["상태", m.status]])}
+      ${kv([["납기", dueTxt(m.due_date)], ["수주 잔량", fmt(m.remaining)], ["그중 재공", fmt(m.wip)]])}
+      <div class="note">${m.status === "계획 대기" ? "다음은 [생산관리] · 현장 화면 [수주 · 출하]에서 다음 계획에 넣습니다" : `${md(m.plan_date)} 계획에 1 LOT 추가됨 · 그날 [원장 입고]에서 같은 수주 번호로 입고합니다`}</div>`);
+  }
   function openWait(p) {
     const q = S.queue.filter((x) => x.process === p && x.work_status === "대기").map((x) => ({ ...x, w: x.ready_at ? Math.max(0, mins(x.ready_at)) : 0 }))
       .sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9") || b.w - a.w);
