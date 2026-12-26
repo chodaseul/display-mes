@@ -469,7 +469,7 @@
       mid[L.p] = { n: q.length, html: `<span>대기 <b>${q.length}</b></span>${Object.keys(by).sort().map((m) => `<em class="md ${mcls(m)}">${mshort(m)} ${by[m]}</em>`).join("")}` };
     });
     const locs = {};                                    // LOT마다 지금 자리: 작업 중이면 설비, 아니면 그 공정 앞
-    S.queue.forEach((q) => { const run = q.work_status !== "대기" && q.equipment_id; locs[q.lot_id] = { proc: q.process, eq: run ? q.equipment_id : null, z: q.model_id === "DP-B200" ? 2 : -2 }; });
+    S.queue.forEach((q) => { const run = q.work_status !== "대기" && q.equipment_id; locs[q.lot_id] = { proc: q.process, eq: run ? q.equipment_id : null, z: q.model_id === "DP-B200" ? 2 : -2, qty: q.good_cells }; });
     window.Factory3D.update(list, mid, locs);
   }
   const kstDay = (iso) => { const d = new Date(new Date(iso).getTime() + 9 * 3600e3); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
@@ -481,7 +481,7 @@
     const ev = D.map((d) => {
       const nx = D.find((x) => x.lot_id === d.lot_id && new Date(x.ended_at) > new Date(d.ended_at)), q = S.queue.find((x) => x.lot_id === d.lot_id);
       const to = nx ? { eq: nx.equipment_id, proc: nx.process } : d.process === "포장·출하" ? { out: true } : q && PROCESSES.includes(q.process) ? { eq: q.work_status !== "대기" ? q.equipment_id : null, proc: q.process } : null;
-      return to && { at: (new Date(d.ended_at) - T0) / 864e5, lot: d.lot_id, from: { eq: d.equipment_id, proc: d.process }, to };
+      return to && { at: (new Date(d.ended_at) - T0) / 864e5, lot: d.lot_id, qty: d.out_qty, from: { eq: d.equipment_id, proc: d.process }, to };
     }).filter(Boolean);
     if (!ev.length) { chip.hidden = false; chip.textContent = "최근 24시간 동안 끝난 작업이 없습니다"; setTimeout(() => (chip.hidden = true), 2500); return; }
     const ok = F.replay(ev, (u, ship) => { const at = new Date(T0 + u * 864e5).toISOString(); chip.textContent = `${kstDay(at)} ${hm(at)} · 이동 ${ev.filter((e) => e.at <= u).length}번 · 출하 ${ship} LOT`; },

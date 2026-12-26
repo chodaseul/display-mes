@@ -1,11 +1,11 @@
 /*
  * Display MES · 3D 라인 뷰 (three.js)
- *   보유 설비를 전부 그린다 · 안 쓰는 설비는 회색으로 두고 '미사용' 표시 (전용 설비끼리만 컨베이어로 이어진다)
+ *   보유 설비를 전부 그린다 · 안 쓰는 설비는 회색으로 두고 '미사용' 표시 · 공정 사이는 AMR이 LOT을 나른다
  *   · 설비 머리 위: 호기 · 돌고 있는 모델 · 진행률 · 남은 시간 / 공정 사이: 대기 LOT 수 (누르면 목록)
  *   · 상태 램프: 가동(초록) · 주의(노랑 깜빡) · 정지(빨강 깜빡) · 비어 있음(회색)
  *   · 움직이는 것에는 모두 뜻이 있다 (카메라는 가만히 있다)
- *       설비 몸통이 차오름 = 진행률 / 컨베이어가 켜짐 = 곧 LOT이 나감(90% 이상)
- *       상자가 이동 = LOT이 실제로 다음 공정으로 넘어감 / 바닥 파장 = 정지(빨강) · 주의(노랑) · 생산 지연(주황)
+ *       설비 몸통이 차오름 = 진행률 / 설비 옆 바닥 패드가 켜짐 = 곧 LOT이 나감(90% 이상)
+ *       AMR이 싣고 이동 = LOT이 실제로 다음 공정으로 넘어감 (머리 위에 LOT 번호 · 싣고 있는 것) / 바닥 파장 = 정지(빨강) · 주의(노랑) · 생산 지연(주황)
  *   · '최근 24시간 재생': 지난 24시간 동안 실제로 끝난 작업을 순서대로 다시 보여 준다
  *   · 마우스: 끌어서 회전 · 휠 확대 · 두 번 누르면 처음 위치 · 설비 클릭 = 상세 창
  * dash.js 가 window.Factory3D.update(machines) 로 데이터를 넘긴다.
@@ -22,11 +22,11 @@ const BODY = { "가공": 0x34465c, "열처리": 0x4a3a34, "외관검사": 0x2f4a
 let lay;
 let renderer, scene, camera, controls, raycaster, mouse, el, tip, clock;
 const machines = {};     // id → { group, lamp, body, glow, tray, fill, level, rings, data }
-const belts = [];        // { from, to, len, trays: [] }
 const labs = {}, waitLabs = {};   // 머리 위 글자 (HTML 로 띄워서 또렷하고 누를 수 있다)
 let waitCb = null;
 let pickCb = null, hoverId = null;
-const movers = [];                // 이동 중인 LOT 상자
+const amrs = [], jobs = [];       // AMR · 옮길 일 목록
+const AMR_N = 3;
 let last = null, replaying = null, home = null;
 const CALM = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -82,6 +82,8 @@ function machineMesh(m0, z) {
     const o = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.68, 48), new THREE.MeshBasicMaterial({ color: COL.bad, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
     o.rotation.x = -Math.PI / 2; o.position.y = 0.03; o.visible = false; g.add(o); return { o, off };
   });
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xf0954a, transparent: true, opacity: 0, depthWrite: false }));
+  pad.rotation.x = -Math.PI / 2; pad.position.set(w / 2 + 0.95, 0.025, 0); g.add(pad);
   const x = PROC.indexOf(proc) * DX - (PROC.length - 1) * DX / 2, w2 = w / 2;
   g.position.set(x, 0, z);
   g.traverse((o) => { o.userData.eq = id; });
@@ -91,27 +93,7 @@ function machineMesh(m0, z) {
     const q = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.13, 0.55), new THREE.MeshStandardMaterial({ color: 0xc3ced9, roughness: 0.6 }));
     q.position.set(x - w2 - 0.42, 0.78 + k * 0.17, z); q.visible = false; scene.add(q); queue.push(q);
   }
-  machines[id] = { group: g, lamp, lampLight, body, top, glow, tray, fill, level, rings, cur: 0, goal: 0, flash: 0, h, w,  spare: !!m0.spare, dead: !!m0.dead, data: null, proc, line, models, x, z, w2, queue };
-}
-
-function belt(a, b) {
-  const x0 = a.x + a.w2 + 0.05, x1 = b.x - b.w2 - 0.05, len = Math.hypot(x1 - x0, b.z - a.z);
-  const g = new THREE.Group(); g.position.set(x0, 0, a.z); g.rotation.y = -Math.atan2(b.z - a.z, x1 - x0); scene.add(g);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), new THREE.MeshStandardMaterial({ color: 0x34495f, metalness: 0.15, roughness: 0.5 }));
-  frame.position.set(len / 2, 0.55, 0); g.add(frame);
-  g.visible = false;
-  const surf = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.76), new THREE.MeshStandardMaterial({ color: 0x0e161f, roughness: 0.9 }));
-  surf.position.set(len / 2, 0.65, 0); g.add(surf);
-  [0.25, len - 0.25].forEach((lx) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.8), new THREE.MeshStandardMaterial({ color: 0x1a2735 }));
-    leg.position.set(lx, 0.25, 0); g.add(leg);
-  });
-  const trays = [];
-  for (let k = 0; k < 3; k++) {
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.5), new THREE.MeshStandardMaterial({ color: 0xf0954a, emissive: 0x8a4510, roughness: 0.5 }));
-    t.scale.set(0.5, 0.25, 1.1); t.position.set(0, 0.68, 0); t.visible = false; g.add(t); trays.push({ m: t, off: k / 3 });
-  }
-  belts.push({ g, from: a, to: b, len, trays, run: false });
+  machines[id] = { group: g, lamp, lampLight, body, top, glow, tray, fill, level, rings, pad, cur: 0, goal: 0, flash: 0, h, w,  spare: !!m0.spare, dead: !!m0.dead, data: null, proc, line, models, x, z, w2, queue };
 }
 
 // 설비 배치: 호기 번호 순서대로 세 줄 (A100 전용이 뒤쪽, B200 전용이 앞쪽)
@@ -122,13 +104,7 @@ function layout(list) {
   });
   list.forEach((d) => { const el = document.createElement("button"); el.className = "l3"; el.onclick = () => pickCb && pickCb(d.id); lay.appendChild(el); labs[d.id] = el; });
   PROC.forEach((p) => { const el = document.createElement("button"); el.className = "w3"; el.onclick = () => waitCb && waitCb(p); lay.appendChild(el); waitLabs[p] = el; });
-  const share = (a, b) => !a.models || !b.models || a.models.split(", ").some((m) => b.models.split(", ").includes(m));
-  PROC.slice(1).forEach((p, i) => {
-    const A = Object.values(machines).filter((m) => m.proc === PROC[i] && !m.dead), B = Object.values(machines).filter((m) => m.proc === p && !m.dead);
-    const main = (l) => l.filter((m) => !m.spare);
-    const same = main(A).length === A.length && main(B).length === B.length && A.length === B.length && A.every((a, k) => a.models === B[k].models);
-    A.forEach((a, k) => B.forEach((b, l) => { if (same ? k === l : share(a, b)) belt(a, b); }));
-  });
+  for (let i = 0; i < AMR_N; i++) makeAmr(i);
 }
 
 function build() {
@@ -137,14 +113,14 @@ function build() {
   scene.background = new THREE.Color(0x0a131d);
   scene.fog = new THREE.Fog(0x0a131d, 60, 130);
   camera = new THREE.PerspectiveCamera(38, el.clientWidth / el.clientHeight, 0.1, 200);
-  if (tall) camera.position.set(15, 60, 0); else { const d = Math.max(27, Math.min(50, 68 / camera.aspect)); camera.position.set(0, 0.72 * d, 0.7 * d); };       // 정면에서 내려다본다
+  if (tall) camera.position.set(15, 60, 0); else { const d = Math.max(27, Math.min(56, 76 / camera.aspect)); camera.position.set(0, 0.72 * d, 0.7 * d); };       // 정면에서 내려다본다
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   el.appendChild(renderer.domElement);
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(tall ? 0.6 : 0, 0.8, tall ? 0 : -0.7); controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.target.set(tall ? 0.6 : 0, 0.8, tall ? 0 : 0.35); controls.enableDamping = true; controls.dampingFactor = 0.08;
   controls.minDistance = 12; controls.maxDistance = 80; controls.maxPolarAngle = Math.PI * 0.46;
   home = { p: camera.position.clone(), t: controls.target.clone() };
   if (tall) { controls.enabled = false; renderer.domElement.style.touchAction = "pan-y"; el.querySelector(".hint3d").textContent = "설비나 대기 숫자를 누르면 상세"; }      // 폰에서는 화면 스크롤이 먼저
@@ -163,6 +139,9 @@ function build() {
     lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.01, s * (DZ * 1.5 + 0.6)); scene.add(lane);
   });
 
+  const path = (w, h, x, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x24384d, transparent: true, opacity: 0.55 })); o.rotation.x = -Math.PI / 2; o.position.set(x, 0.012, z); scene.add(o); };
+  for (let k = 0; k <= PROC.length; k++) path(0.5, DZ + corr() + 1.2, aisle(k), (corr() - DZ - 1.2) / 2);       // AMR 통로
+  path(PROC.length * DX + 0.5, 0.5, 0, corr());
   PROC.forEach((p, i) => {
     const lb = label(p, tall ? 1.35 : 0.75, "#F2F5F8", "rgba(19,32,47,.85)");
     if (tall) lb.position.set(i * DX - (PROC.length - 1) * DX / 2 - 4.6, 0.4, -DZ), lb.material.depthTest = false, lb.renderOrder = 5; else lb.position.set(i * DX - (PROC.length - 1) * DX / 2, 4.4, -DZ * 1.5 - 2.6); scene.add(lb);
@@ -215,73 +194,128 @@ function animate() {
     if (on) { m.fill.scale.y = m.cur; m.fill.position.y = (m.h * m.cur) / 2; m.level.position.y = m.h * m.cur; }
     m.flash = Math.max(0, m.flash - dt * 0.9); m.fill.material.opacity = 0.34 + 0.5 * m.flash;       // LOT이 막 도착하면 반짝
     if (replaying && m.flash > 0) { m.fill.visible = true; m.fill.scale.y = 1; m.fill.position.y = m.h / 2; m.fill.material.opacity = 0.75 * m.flash; }
+    m.pad.material.opacity = d.run && d.pct >= 90 && !bad && !replaying ? 0.35 + (CALM ? 0.3 : 0.3 * Math.sin(t * 3)) : 0;
     m.rings.forEach((g) => {
       g.o.visible = !!ring && !replaying; if (!g.o.visible) return;
       const u = CALM ? 0.35 : (t / (bad ? 1.6 : 3) + g.off) % 1;
       g.o.material.color.setHex(ring); g.o.scale.setScalar(0.9 + u * 0.75); g.o.material.opacity = (bad ? 0.85 : 0.5) * (1 - u);
     });
   });
-  belts.forEach((b) => b.trays.forEach((tr) => {
-    tr.m.visible = b.run && !replaying;
-    if (b.run) tr.m.position.x = 0.35 + ((t * 0.7 / b.len + tr.off) % 1) * (b.len - 0.7);
-  }));
-  stepMovers(t); stepReplay(t);
+  stepAmrs(t, dt); stepReplay(t);
   controls.update();
   renderer.render(scene, camera);
   if (!Object.keys(waitLabs).length) return;            // 아직 설비를 배치하기 전
   const W = el.clientWidth, H = el.clientHeight, v = new THREE.Vector3();
-  const put = (node, x, y, z, on) => {
+  const put = (node, x, y, z, on, keep = 0) => {
     v.set(x, y, z).project(camera);
-    const px = (v.x * 0.5 + 0.5) * W, py = (-v.y * 0.5 + 0.5) * H, ok = on && v.z < 1 && px > -40 && px < W + 40 && py > 0 && py < H + 20;
+    let px = (v.x * 0.5 + 0.5) * W; const py = (-v.y * 0.5 + 0.5) * H; if (keep) px = Math.max(keep, Math.min(W - keep, px)); const ok = on && v.z < 1 && px > -40 && px < W + 40 && py > 0 && py < H + 20;
     node.style.visibility = ok ? "visible" : "hidden";
     if (ok) { node.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; node.style.zIndex = 1000 - Math.round(v.z * 1000) + 1; }
   };
   Object.entries(machines).forEach(([id, m]) => put(labs[id], m.x, m.h + (m.dead ? 0.35 : 1.1), m.z, true));
+  amrs.forEach((a) => put(a.tag, a.g.position.x, a.load.visible ? 2.4 : 1.7, a.g.position.z, true, a.load.visible ? a.tag.offsetWidth / 2 + 4 : 0));
   PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, tall ? 0.8 : 0.1, tall ? 0 : DZ * 1.62, !waitLabs[p].hidden));
 }
-// ---------------------------------------------------------------- LOT 이동
+// ---------------------------------------------------------------- AMR: LOT을 싣고 통로로 다닌다
 const colX = (p) => PROC.indexOf(p) * DX - (PROC.length - 1) * DX / 2;
-function spot(loc) {                                     // {eq} 설비 위 · {proc} 그 공정 앞 대기 자리 · {out} 출하
-  if (loc.eq && machines[loc.eq]) { const m = machines[loc.eq]; return new THREE.Vector3(m.x, m.h + 0.35, m.z); }
-  if (loc.out) return new THREE.Vector3(colX("포장·출하") + DX * 0.75, 0.8, loc.z || 0);
-  if (loc.in) return new THREE.Vector3(colX("가공") - DX * 0.75, 0.8, loc.z || 0);
-  return new THREE.Vector3(colX(loc.proc) - DX * 0.42, 0.85, loc.z || 0);
+const aisle = (k) => (k - PROC.length / 2) * DX;                       // k번째 공정 왼쪽 통로
+const corr = () => DZ + (tall ? 2.0 : 2.5);                            // 앞쪽 가로 통로
+const dock = (i) => new THREE.Vector3((i - (AMR_N - 1) / 2) * (tall ? 6 : 4.2), 0, tall ? corr() : corr() + 1.5);
+function spot(loc, side) {                                             // side: 1 = 꺼내는 쪽(오른쪽) · -1 = 넣는 쪽(왼쪽)
+  if (loc.eq && machines[loc.eq]) { const m = machines[loc.eq]; return { x: m.x + side * (m.w2 + 0.95), z: m.z, k: PROC.indexOf(m.proc) + (side > 0 ? 1 : 0), eq: loc.eq }; }
+  if (loc.out) return { x: aisle(PROC.length), z: loc.z || 0, k: PROC.length };
+  if (loc.in) return { x: aisle(0), z: loc.z || 0, k: 0 };
+  const k = PROC.indexOf(loc.proc); return { x: colX(loc.proc) - 2.6, z: loc.z || 0, k };
 }
-function move(lot, from, to, dur = 3.2) {
-  const a = spot(from), b = spot({ z: a.z, ...to }), g = new THREE.Group();
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.3, 0.8), new THREE.MeshStandardMaterial({ color: 0xffb36b, emissive: 0xf0954a, emissiveIntensity: 0.9, roughness: 0.4 }));
-  const tag = label(lot.replace(/^L-\d{4}/, ""), 0.62, "#10161E", "#F0954A"); tag.position.y = 0.75; tag.material.depthTest = false; tag.renderOrder = 6;
-  g.add(box, tag); g.position.copy(a); scene.add(g);
-  g.visible = false; movers.push({ lot, g, a, b, t0: null, dur, to: to.eq });
+function route(p, q) {                                                 // 설비를 뚫지 않고 통로로만 간다
+  const V = (x, z) => new THREE.Vector3(x, 0, z), out = [V(p.x, p.z)];
+  if (p.k === q.k) out.push(V(aisle(q.k), p.z), V(aisle(q.k), q.z));
+  else { if (p.k != null) out.push(V(aisle(p.k), p.z), V(aisle(p.k), corr())); else out.push(V(p.x, corr())); if (q.k != null) out.push(V(aisle(q.k), corr()), V(aisle(q.k), q.z)); else out.push(V(q.x, corr())); }
+  out.push(V(q.x, q.z));
+  return out.filter((v, i) => !i || v.distanceTo(out[i - 1]) > 0.01);
 }
-function stepMovers(t) {
-  const busy = new Set(), end = [];
-  for (const m of movers) {
-    if (busy.has(m.lot)) continue; busy.add(m.lot);              // 같은 LOT은 앞 이동이 끝나야 다음 이동을 시작한다
-    if (m.t0 === null) { m.t0 = t; m.g.visible = true; }
-    const u = Math.min(1, (t - m.t0) / m.dur), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-    m.g.position.lerpVectors(m.a, m.b, e); m.g.position.y += Math.sin(Math.PI * e) * 0.5;
-    if (u >= 1) { if (m.to && machines[m.to]) machines[m.to].flash = 1; end.push(m); }
+function makeAmr(i) {
+  const g = new THREE.Group(), std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, ...o });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.36, 1.1), std(0x9fb0c0)); base.position.y = 0.34; g.add(base);
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.12, 1.16), std(0xf0954a)); skirt.position.y = 0.2; g.add(skirt);
+  [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]].forEach(([x, z]) => { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 14), std(0x1a2430)); w.rotation.x = Math.PI / 2; w.position.set(x, 0.15, z); g.add(w); });
+  // 얼굴: 위에서 내려다봐도 보이게 앞쪽을 비스듬히 세운 화면 + 깜빡이는 눈 + 웃는 입
+  const head = new THREE.Group(); head.position.set(0.62, 0.62, 0); head.rotation.z = 0.7; g.add(head);
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.62, 1.04), std(0x0c1722)); head.add(face);
+  const lit = new THREE.MeshBasicMaterial({ color: 0x7ff0ff });
+  const eyes = [-0.25, 0.25].map((z) => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), lit); e.position.set(0.06, 0.1, z); head.add(e); return e; });
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.028, 6, 16, Math.PI), lit); smile.rotation.set(0, Math.PI / 2, Math.PI); smile.position.set(0.06, -0.06, 0); head.add(smile);
+  const load = new THREE.Group(); load.visible = false; g.add(load);
+  const jigs = Array.from({ length: 5 }, (_, k) => { const j = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.09, 0.85), std(0x6fb4f0, { emissive: 0x12395c })); j.position.y = 0.62 + k * 0.15; load.add(j); return j; });
+  const carton = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.62, 0.8), std(0xd9a566)); carton.position.y = 0.86; load.add(carton);
+  load.position.x = -0.2; g.scale.setScalar(1.2);
+  g.position.copy(dock(i)); g.rotation.y = tall ? 0 : -Math.PI / 2; scene.add(g);
+  const tag = document.createElement("div"); tag.className = "amr"; lay.appendChild(tag);
+  amrs.push({ i, g, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
+}
+// 무엇을 싣고 있나: 원장 → 지그(좌석에 앉은 셀) → 필름포장 뒤에는 셀(QR)
+function cargo(lot, from, qty) {
+  if (from.in) return { txt: "원장 50장", n: 3 };
+  if (["필름포장", "포장검사", "포장·출하"].includes(from.proc) && from.eq) return { txt: qty ? `셀 ${Number(qty).toLocaleString("ko-KR")}개` : "포장된 셀", n: 0 };
+  if (["포장검사", "포장·출하"].includes(from.proc)) return { txt: qty ? `셀 ${Number(qty).toLocaleString("ko-KR")}개` : "포장된 셀", n: 0 };
+  return lot.startsWith("R-") ? { txt: "지그 1개", n: 1 } : { txt: "지그 5개", n: 5 };
+}
+function move(lot, from, to, qty) {
+  const c = cargo(lot, from, qty), nm = (l) => (l.in ? "입고" : l.out ? "출하 완료" : l.proc + (l.eq ? "" : " 대기"));
+  const a = spot(from, 1), b = spot({ z: a.z, ...to }, -1);
+  jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq });
+}
+function say(a) {
+  const j = a.job, h = a.state === "carry" ? `<b>${j.lot}</b><small>${j.c.txt} · ${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.lot} 가지러` : a.state === "home" ? " · 복귀" : " · 대기"}</small>`;
+  if (a.tag.dataset.h !== h) { a.tag.dataset.h = h; a.tag.innerHTML = h; a.tag.className = "amr" + (a.state === "carry" ? " on" : ""); }
+}
+function stepAmrs(t, dt) {
+  const speed = replaying ? 26 : 5.5, held = new Set(amrs.filter((a) => a.job).map((a) => a.job.lot));
+  for (let n = 0; n < jobs.length; n++) {                               // 일 배정: 같은 LOT은 앞 이동이 끝난 뒤, 가까운 빈 AMR부터
+    const j = jobs[n]; if (held.has(j.lot)) continue; held.add(j.lot);
+    const free = amrs.filter((a) => !a.job).sort((x, y) => Math.abs(x.g.position.x - j.a.x) - Math.abs(y.g.position.x - j.a.x))[0]; if (!free) break;
+    jobs.splice(n--, 1); free.job = j; go3(free, "fetch", j.a);
   }
-  end.forEach((m) => { drop(m); movers.splice(movers.indexOf(m), 1); });
+  amrs.forEach((a) => {
+    a.eyes.forEach((e) => (e.scale.y = !CALM && (t * 0.9 + a.i * 1.3) % 4 < 0.12 ? 0.15 : 1));       // 눈 깜빡
+    if (!a.path) return;
+    let left = speed * (a.state === "home" ? 0.7 : 1) * dt;
+    while (left > 0 && a.path.length) {
+      const q = a.path[0], d = q.distanceTo(a.g.position);
+      if (d > 0.02) { const want = Math.atan2(-(q.z - a.g.position.z), q.x - a.g.position.x); let df = want - a.g.rotation.y; df = Math.atan2(Math.sin(df), Math.cos(df)); a.g.rotation.y += df * Math.min(1, dt * (replaying ? 30 : 9)); }
+      if (d <= left) { a.g.position.copy(q); left -= d; a.path.shift(); } else { a.g.position.lerp(q, left / d); left = 0; }
+    }
+    if (a.path.length) return;
+    a.at = a.goal; a.path = null;
+    if (a.state === "fetch") {                                          // 실었다
+      const c = a.job.c; a.load.visible = true; a.carton.visible = !c.n; a.jigs.forEach((j, k) => { j.visible = k < c.n; });
+      go3(a, "carry", a.job.b);
+    } else if (a.state === "carry") {                                   // 내려놓았다
+      a.load.visible = false; if (a.job.to && machines[a.job.to]) machines[a.job.to].flash = 1; if (a.job.done) a.job.done(); a.job = null;
+      go3(a, "home", { x: dock(a.i).x, z: dock(a.i).z, k: null });
+    } else { a.state = "idle"; a.g.rotation.y = tall ? 0 : -Math.PI / 2; say(a); }
+  });
 }
-function drop(m) { scene.remove(m.g); m.g.traverse((o) => { if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.geometry && !o.isSprite) o.geometry.dispose(); }); }
+function go3(a, state, goal) { a.state = state; a.path = route(a.path ? { x: a.g.position.x, z: a.g.position.z, k: near(a.g.position) } : a.at, goal); a.path[0].copy(a.g.position); a.goal = goal; say(a); }
+const near = (p) => (Math.abs(p.z - corr()) < 0.05 || p.z > corr() ? null : Math.max(0, Math.min(PROC.length, Math.round(p.x / DX + PROC.length / 2))));
+function clearAmrs() { jobs.length = 0; amrs.forEach((a) => { a.job = null; a.load.visible = false; a.path = null; a.state = "idle"; a.g.position.copy(dock(a.i)); a.g.rotation.y = tall ? 0 : -Math.PI / 2; a.at = { x: dock(a.i).x, z: dock(a.i).z, k: null }; say(a); }); }
 function detect(locs) {                                  // 지난 갱신과 비교해 자리가 바뀐 LOT만 움직인다
   if (last && !replaying) {
     let n = 0;
-    Object.entries(locs).forEach(([lot, l]) => { const o = last[lot]; if ((!o || o.eq !== l.eq || o.proc !== l.proc) && n++ < 8) move(lot, o || { in: true }, l); });
-    Object.entries(last).forEach(([lot, o]) => { if (!locs[lot] && o.proc === "포장·출하" && n++ < 8) move(lot, o, { out: true }); });
+    Object.entries(locs).forEach(([lot, l]) => { const o = last[lot]; if ((!o || o.eq !== l.eq || o.proc !== l.proc) && n++ < 8) move(lot, o || { in: true }, l, l.qty); });
+    Object.entries(last).forEach(([lot, o]) => { if (!locs[lot] && o.proc === "포장·출하" && n++ < 8) move(lot, o, { out: true }, o.qty); });
   }
   last = locs;
 }
 // 오늘 흐름 재생: events = [{at(0~1), lot, from, to, clock}]
 function stepReplay(t) {
-  const R = replaying; if (!R) return; if (R.t0 === null) R.t0 = t;
-  const u = (t - R.t0) / R.dur;
-  while (R.i < R.ev.length && R.ev[R.i].at <= u) { const e = R.ev[R.i++]; move(e.lot, e.from, e.to, 1.5); if (e.to.out) R.ship++; }
-  R.tick(Math.min(1, u), R.ship);
-  if (u >= 1 && !movers.length) { replaying = null; el.classList.remove("rp"); R.done(); }
+  const R = replaying; if (!R) return; const dt = Math.min(0.1, t - (R.t ?? t)); R.t = t;
+  if (jobs.length < 2) R.u = Math.min(1, R.u + dt / R.dur);            // AMR이 밀리면 시계를 잠깐 멈추고 기다린다
+  while (R.i < R.ev.length && R.ev[R.i].at <= R.u) { const e = R.ev[R.i++]; move(e.lot, e.from, e.to, e.qty); if (e.to.out) jobs[jobs.length - 1].done = () => R.ship++; }
+  R.tick(R.u, R.ship);
+  if (R.u >= 1 && !jobs.length && amrs.every((a) => !a.job)) endReplay();
 }
+function endReplay() { const R = replaying; replaying = null; el.classList.remove("rp"); clearAmrs(); R.done(); }
 
 window.Factory3D = {
   mount(container, onPick, onWait) {
@@ -311,10 +345,9 @@ window.Factory3D = {
       m.goal = p;
     });
     PROC.forEach((p) => { const w = waits[p] || {}, L = waitLabs[p]; L.hidden = !w.n; if (w.n && L.dataset.h !== w.html) { L.dataset.h = w.html; L.innerHTML = w.html; } });
-    belts.forEach((b) => { b.g.visible = !((b.from.data || {}).off || (b.to.data || {}).off); b.run = !!(b.from.data || {}).run && (b.from.data || {}).pct >= 90 && (b.from.data || {}).status !== "정지" && (b.to.data || {}).status !== "정지"; });
     if (locs) detect(locs);
   },
-  replay(ev, tick, done) { if (!renderer || replaying || !ev.length) return false; replaying = { ev, i: 0, ship: 0, t0: null, dur: 24, tick, done }; el.classList.add("rp"); return true; },
-  stop() { if (!replaying) return; const R = replaying; replaying = null; el.classList.remove("rp"); while (movers.length) drop(movers.pop()); R.done(); },
+  replay(ev, tick, done) { if (!renderer || replaying || !ev.length) return false; clearAmrs(); replaying = { ev, i: 0, ship: 0, u: 0, dur: 24, tick, done }; el.classList.add("rp"); return true; },
+  stop() { if (replaying) endReplay(); },
 };
 window.dispatchEvent(new Event("factory3d-ready"));
