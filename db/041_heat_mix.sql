@@ -607,4 +607,15 @@ begin
 end $function$;
 
 grant select on heat_run_lot, mix_approval, v_heat_run_load, v_trace, v_heat_run_dot, v_defect_by_furnace_seq, v_jig_status to anon;
+
+-- 외부(anon)는 읽기만: 승인 · 회차 기록을 밖에서 써 넣을 수 없게
+do $$ declare t text; begin
+  foreach t in array array['raw_box', 'heat_run_lot', 'mix_approval'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('revoke insert, update, delete, truncate on %I from anon, authenticated', t);
+    if not exists (select 1 from pg_policies where tablename = t and policyname = 'dashboard_read') then
+      execute format('create policy dashboard_read on %I for select to anon using (true)', t);
+    end if;
+  end loop;
+end $$;
 notify pgrst, 'reload schema';
