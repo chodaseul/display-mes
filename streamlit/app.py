@@ -927,7 +927,9 @@ def page_clean():
     section("왜 이 주기인가", "외관검사 이물률을 '청소 후 며칠째 투입했나'로 나눠 봅니다")
     c1, c2 = st.columns([1, 1])
     who = c1.selectbox("설비", ["전체"] + list(cs.equipment_id))
-    loss = c2.number_input("청소 1회에 잃는 셀 (현장에서 정하는 값)", 0, 500, 15, 5, help="청소하는 동안 못 만든 셀 수. 크게 잡으면 주기가 길어집니다")
+    mins = c2.number_input("청소하느라 생산을 세운 시간 (분)", 0, 480, 30, 10,
+                           help="회차 사이 빈 시간에 청소하면 0에 가깝고, 설비를 세우고 하면 그 시간만큼. 열처리는 8시간에 500셀이라 1시간에 약 63셀을 못 만듭니다")
+    loss = round(mins / 60 * 500 / 8)
     eq = None if who == "전체" else who
     dd = query("""select day_no, sum(runs)::int runs, sum(cells)::int cells, sum(dots)::int dots, round(100.0 * sum(dots) / nullif(sum(cells), 0), 2) pct
                   from v_dot_by_clean_age where %s::text is null or equipment_id = %s group by 1 order by 1""", (eq, eq))
@@ -944,9 +946,10 @@ def page_clean():
     if not best.empty and early.cells.sum() and late.cells.sum():
         b, a, z = best.iloc[0], 100 * early.dots.sum() / early.cells.sum(), 100 * late.dots.sum() / late.cells.sum()
         now = ", ".join(sorted({f"{int(x)}일" for x in (cs.cycle_days if eq is None else cs[cs.equipment_id == eq].cycle_days)}))
-        few = int(late.runs.sum()) < 10
+        few, edge = int(late.runs.sum()) < 10, int(b.cycle_days) == int(rec.cycle_days.max())
         st.info(f"**발견** 이물률이 청소 직후(0~2일째) {a:.2f}%인데 7일째부터는 {z:.2f}% · **{z / a:.1f}배**  \n"
-                f"**제안** 하루 손실이 가장 작은 주기는 **{int(b.cycle_days)}일** (지금 {now})  \n"
+                f"**제안** 한 번에 {int(mins)}분(약 {loss}셀) 세운다면, 하루 손실이 가장 작은 주기는 **{int(b.cycle_days)}일{' 이상' if edge else ''}** (지금 {now})  \n"
+                + (f"**한계** {int(b.cycle_days)}일보다 길게 둔 적이 거의 없어서 그 뒤는 판단할 수 없습니다  \n" if edge else "")
                 + ("**주의** 7일째 이후 자료가 10회차도 안 돼서 아직 확실하지 않습니다" if few else
                    "**주의** 같이 움직인다고 꼭 원인은 아닙니다 · 주기를 바꾼 뒤 이물이 줄었는지 확인하세요"))
     with st.expander("숫자로 보기"):
