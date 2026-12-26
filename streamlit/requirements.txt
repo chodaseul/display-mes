@@ -3,3 +3,4 @@ psycopg[binary]>=3.2
 pandas>=2.2
 python-dotenv>=1.0
 scikit-learn>=1.5
+openpyxl>=3.1

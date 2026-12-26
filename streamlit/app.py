@@ -3,8 +3,12 @@
 실행:  streamlit run streamlit/app.py   (또는 run_streamlit.bat 더블클릭)
 화면 구성은 Daseul Bread MES 와 같은 방식: 왼쪽 페이지 메뉴, 큰 제목 + ◈ 설명 ◈, [섹션] 단위
 """
+import hmac
 import html
+import io
 import json
+import re
+import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -116,7 +120,7 @@ def page_title(eyebrow: str, title: str, sub: str = ""):
     now = pd.Timestamp.now(tz="Asia/Seoul").strftime("%m-%d %H:%M")
     st.markdown(f"""<div class="hero"><div><div class="eyebrow">{eyebrow}</div><h1>{title}</h1>
 <div class="sub">{sub}</div></div><div class="chips"><span class="chip live">● LIVE</span>
-<span class="chip">A-Line</span><span class="chip">{now} KST</span></div></div>""", unsafe_allow_html=True)
+{"" if can_edit() else '<span class="chip" style="color:#F0C24A">👀 둘러보기 · 저장 안 됨</span>'}<span class="chip">A-Line</span><span class="chip">{now} KST</span></div></div>""", unsafe_allow_html=True)
 
 
 def section(title: str, desc: str = ""):
@@ -153,14 +157,31 @@ def _show(kind, msg):
     {"error": st.error, "warning": st.warning, "success": st.success}[kind](msg)
 
 
+def edit_key():
+    try:
+        return str(st.secrets.get("EDIT_KEY") or "")
+    except Exception:
+        return ""
+
+
+def can_edit() -> bool:
+    """저장할 수 있는 사람인가. 배포 사이트는 기본이 둘러보기이고, 편집 키를 넣어야 저장된다. 내 PC에서 켜면 바로 저장."""
+    if edit_key():
+        return bool(st.session_state.get("edit_ok"))
+    return not Path(__file__).resolve().as_posix().startswith("/mount/src")
+
+
 def run(sql, params, ok_msg, rerun=True):
     """DB 함수를 실행. 성공하면 메시지 + 새로고침, 인터락이면 이유를 그대로 보여준다."""
+    save = can_edit()
     try:
-        result = call(sql, params)
+        result = call(sql, params, save=save)
     except DbError as e:
         st.error(f"🔒 {e}")
         return None
-    if isinstance(result, str) and result.startswith("폐기"):
+    if not save:
+        st.session_state["flash"] = ("success", f"👀 써보기 결과 · {ok_msg.format(result=result)} · 둘러보기 모드라 저장하지 않았습니다")
+    elif isinstance(result, str) and result.startswith("폐기"):
         st.session_state["flash"] = ("warning", f"⚠️ {result}")
     else:
         st.session_state["flash"] = ("success", ok_msg.format(result=result))
@@ -1292,8 +1313,177 @@ def page_history():
 # =========================================================
 # 6. LOT 역추적
 # =========================================================
+CELL_TRACE = """
+  with k as (select x.v, x.o::int as o from unnest(%s::text[]) with ordinality x(v, o)),
+  f as (select k.o, k.v, coalesce((select q.cell_id from qr_history q where q.qr_code = k.v), (select c.cell_id from cell c where c.cell_id = k.v)) as cell_id from k)
+  select f.o, f.v as "입력값", l.box_id as "원장 박스", c.sheet_no::int as "원장(번째 장)", l.model_id as 모델, c.lot_id as "LOT", c.cell_id as "셀 ID",
+         s.carrier_id as 지그, s.row_no::int as 행, s.col_no::int as 열, h.equipment_id as 열처리기, h.run_date as 열처리일, h.seq::int as 순차, x.slot_no::int as "로 자리", h.heat_run_id as "열처리 회차",
+         (select min(q.issued_at at time zone 'Asia/Seoul')::date from qr_history q where q.cell_id = c.cell_id) as 필름포장일,
+         (select string_agg(rc.rlot_id, ' → ' order by rc.assigned_at) from rework_lot_cell rc where rc.cell_id = c.cell_id) as "REWORK LOT",
+         case when c.status in ('출하', '반품') then sh.d end as 출하일, case when c.status in ('출하', '반품') then coalesce(sh.order_no, l.order_no) end as 수주,
+         c.status as 상태, (b.received_at at time zone 'Asia/Seoul')::date as 입고일
+  from f left join cell c on c.cell_id = f.cell_id left join lot l on l.lot_id = c.lot_id left join raw_box b on b.box_id = l.box_id
+  left join heat_run h on h.heat_run_id = c.heat_run_id left join heat_run_lot x on x.heat_run_id = c.heat_run_id and x.lot_id = c.lot_id
+  left join lateral (select * from slot_history z where z.cell_id = c.cell_id order by z.valid_from, z.id limit 1) s on true
+  left join lateral (select (v.confirmed_at at time zone 'Asia/Seoul')::date as d, v.order_no from v_shipment v where v.lot_id = c.current_lot_id and v.state <> '취소됨' order by v.confirmed_at desc limit 1) sh on true
+  order by f.o"""
+SEND_COLS = ["입력값", "원장 박스", "원장(번째 장)", "모델", "LOT", "셀 ID", "지그", "행", "열", "열처리기", "열처리일", "순차", "로 자리", "필름포장일", "REWORK LOT", "출하일", "수주"]      # 고객에게 보내는 칸 (작업자 · 사내 상태는 뺀다)
+
+
+def cells_by_process(ok):
+    """셀은 세로, 공정은 가로: 셀마다 공정별 (시작, 종료, 설비명, 특이사항)"""
+    cells = ok["셀 ID"].drop_duplicates().tolist()
+    c = query("select cell_id, lot_id, status, current_process from cell where cell_id = any(%s)", (cells,)).set_index("cell_id")
+    rw = query("select cell_id, rlot_id from rework_lot_cell where cell_id = any(%s) order by assigned_at", (cells,)).groupby("cell_id")["rlot_id"].agg(list).to_dict()
+    bad = {}
+    for x in query("""select i.cell_id, i.process, dc.name, i.inspected_at as at from inspection i join defect_code dc using (defect_code) where i.result = '불량' and i.cell_id = any(%s)
+                      union all select b.cell_id, coalesce(e.process, '열처리'), '파손', b.occurred_at from break_log b left join equipment e using (equipment_id) where b.cell_id = any(%s) order by 4""", (cells, cells)).itertuples():
+        bad.setdefault(x.cell_id, []).append((x.process, x.name))
+    lots = sorted(set(c.lot_id) | {l for v in rw.values() for l in v})
+    ph = {}
+    for x in query("""select p.lot_id, p.process, to_char(p.started_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as a, to_char(p.ended_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') as b, e.name as eq, p.note, p.hold_min
+                      from process_history p left join equipment e using (equipment_id) where p.lot_id = any(%s) order by p.started_at, p.id""", (lots,)).itertuples():
+        ph.setdefault(x.lot_id, []).append(x)
+    out = {}
+    for cid in cells:
+        row, seq, bads = {}, [c.lot_id[cid]] + rw.get(cid, []), bad.get(cid, [])
+        for n, lot in enumerate(seq):
+            last = n == len(seq) - 1
+            stop = None                                       # 이 셀이 LOT에서 빠진 공정 (그 뒤 공정은 이 셀의 이력이 아니다)
+            if not last:
+                stop = "포장검사"
+            elif c.status[cid] in ("파손", "불량", "폐기", "B급 대기") and bads:
+                stop = bads[-1][0]
+            for x in ph.get(lot, []):
+                if stop and WIP_COLS.index(x.process) > WIP_COLS.index(stop) and x.process != "세정":
+                    continue
+                note = [f"재작업 {lot}"] if n else []
+                note += [nm for pr, nm in ([b for b in bads if b[0] == x.process][n:n + 1] if x.process == "포장검사" else [b for b in bads if b[0] == x.process] if not n else [])]
+                if x.hold_min and x.hold_min > 0:
+                    note.append(f"HOLD {int(x.hold_min)}분")
+                if isinstance(x.note, str) and x.note.strip():
+                    note.append(x.note.replace("HOLD: ", "").strip())
+                if x.process == "세정" and not n:
+                    note.append("대기시간 초과 재세정")
+                row[x.process] = (x.a or "", x.b or "작업 중", x.eq or "", " · ".join(note))
+        out[cid] = row
+    used = [p for p in WIP_COLS if p != "세정" or any("세정" in v for v in out.values())]
+    return out, used
+
+
+SUB = ["작업시작", "작업종료", "설비명", "특이사항"]
+
+
+def process_grid(ok, hist, procs):
+    e = lambda v: html.escape(str(v))
+    head = "".join(f'<th colspan="4" class="g">{p}</th>' for p in procs)
+    sub = "".join("".join(f'<th class="{"g" if i == 0 else ""}">{x}</th>' for i, x in enumerate(SUB)) for _ in procs)
+    body = []
+    for x in ok.to_dict("records"):
+        tds = []
+        for p in procs:
+            a, b, q, n = hist[x["셀 ID"]].get(p, ("", "", "", ""))
+            tds.append(f'<td class="g">{a[5:]}</td><td>{b[5:] if b[:2] == "20" else b}</td><td>{e(q)}</td><td class="n" title="{e(n)}">{e(n)}</td>')
+        body.append(f'<tr><th>{e(x["입력값"])}</th><td><b>{e(x["원장 박스"])}</b></td><td>{e(x["LOT"])}</td><td>{int(x["행"])}행 {int(x["열"])}열</td>{"".join(tds)}</tr>')
+    st.markdown("""<style>.pg{overflow:auto;max-height:620px;border:1px solid #22303d;border-radius:10px} .pg table{border-collapse:separate;border-spacing:0;font-size:12px;white-space:nowrap;margin:0}
+        .pg th,.pg td{padding:5px 9px;border:0;border-bottom:1px solid #1b2834;font-variant-numeric:tabular-nums;background:#0f1a25} .pg thead th{position:sticky;top:0;background:#16232f;color:#9fb1c2;font-weight:600;z-index:2;height:28px;text-align:left}
+        .pg thead tr:nth-child(2) th{top:28px;font-weight:500} .pg thead th[colspan]{color:#F0954A;text-align:center} .pg .g{border-left:1px solid #2c3d4d}
+        .pg tbody th,.pg thead th.k{position:sticky;left:0;z-index:1;background:#16232f;font-weight:600;text-align:left} .pg thead th.k{z-index:3} .pg .n{max-width:210px;overflow:hidden;text-overflow:ellipsis;color:#F0C24A}</style>"""
+                + f'<div class="pg"><table><thead><tr><th rowspan="2" class="k">셀 (입력값)</th><th rowspan="2">원장 박스 번호</th><th rowspan="2">LOT</th><th rowspan="2">지그 자리</th>{head}</tr><tr>{sub}</tr></thead><tbody>{"".join(body)}</tbody></table></div>',
+                unsafe_allow_html=True)
+
+
+def process_sheet(wb, ok, hist, procs, notes):
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    ws, sub = wb.create_sheet("공정 이력"), SUB if notes else SUB[:3]
+    base = ["셀 (입력값)", "원장 박스 번호", "LOT", "지그 자리"]
+    ws.append(base + [p if i == 0 else None for p in procs for i in range(len(sub))])
+    ws.append([None] * len(base) + sub * len(procs))
+    for i in range(len(base)):
+        ws.merge_cells(start_row=1, end_row=2, start_column=i + 1, end_column=i + 1)
+    for k in range(len(procs)):
+        a = len(base) + 1 + k * len(sub)
+        ws.merge_cells(start_row=1, end_row=1, start_column=a, end_column=a + len(sub) - 1)
+    safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v               # 엑셀이 글자를 수식으로 읽지 않게
+    for x in ok.to_dict("records"):
+        ws.append([safe(v) for v in [x["입력값"], x["원장 박스"], x["LOT"], f'{int(x["행"])}행 {int(x["열"])}열'] + [v for p in procs for v in hist[x["셀 ID"]].get(p, ("",) * 4)[:len(sub)]]])
+    for row in ws.iter_rows(min_row=1, max_row=2):
+        for cell in row:
+            cell.font, cell.fill, cell.alignment = Font(bold=True), PatternFill("solid", fgColor="E8EEF4"), Alignment(horizontal="center", vertical="center")
+    for i in range(1, ws.max_column + 1):
+        kind = sub[(i - len(base) - 1) % len(sub)] if i > len(base) else ""
+        ws.column_dimensions[get_column_letter(i)].width = 17 if kind.startswith("작업") else 16 if kind == "설비명" else 26 if kind else [20, 16, 17, 12][i - 1]
+    ws.freeze_panes = "B3"
+
+
+def trace_many():
+    """불량 셀 여러 개를 한 번에: 원장 박스 번호부터"""
+    raw = st.text_area("QR 여러 개", height=150, placeholder="엑셀에서 QR 칸을 복사해 그대로 붙여 넣으세요 (줄바꿈 · 쉼표 · 띄어쓰기 모두 됩니다). 대체된 이전 QR, 셀 ID도 됩니다.", key="tr_many")
+    got = [x.upper() for x in re.split(r"[\s,;]+", raw.strip()) if x]
+    keys = list(dict.fromkeys(got))
+    if not keys:
+        st.info("QR을 붙여 넣으면 원장 박스별로 묶어서 보여 줍니다.")
+        return
+    if len(keys) > 1000:
+        st.warning(f"한 번에 1,000개까지 조회합니다 · 입력 {len(keys):,}개 중 앞의 1,000개만 조회했습니다.")
+        keys = keys[:1000]
+    d = query(CELL_TRACE, (keys,))
+    ok, no = d[d["셀 ID"].notna()], d[d["셀 ID"].isna()]
+    metric_row([("입력", f"{len(got):,} 개" + (f" (중복 {len(got) - len(set(got)):,})" if len(got) != len(set(got)) else "")), ("찾음", f"{len(ok):,}"), ("못 찾음", f"{len(no):,}"), ("원장 박스", f"{ok['원장 박스'].nunique():,} 개")])
+    if len(no):
+        st.warning("찾지 못한 값: " + ", ".join(html.escape(v) for v in no["입력값"].head(20)) + (f" 외 {len(no) - 20}개" if len(no) > 20 else ""))
+    if ok.empty:
+        return
+    ok = ok.astype({"행": int, "열": int}, errors="ignore")
+    hist, procs = cells_by_process(ok)
+    section("셀별 공정 이력", "세로 = 입력한 셀 · 가로 = 공정 (작업시작 · 작업종료 · 설비명 · 특이사항) · 옆으로 밀어도 셀은 고정됩니다")
+    process_grid(ok, hist, procs)
+    from openpyxl import Workbook
+    c1, c2, c3 = st.columns([1, 1, 2])
+    send = c2.toggle("고객 제출용 (특이사항 빼기)", key="tr_send")
+    wb = Workbook(); wb.remove(wb.active)
+    process_sheet(wb, ok, hist, procs, not send)
+    ws = wb.create_sheet("원장 박스 · 자리")
+    ws.append(SEND_COLS)
+    for x in ok[SEND_COLS].astype(object).where(ok[SEND_COLS].notna(), None).values.tolist():
+        ws.append(["'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else int(v) if isinstance(v, float) else v for v in x])
+    ws.freeze_panes = "B2"
+    for k, w in enumerate([20, 16, 12, 11, 17, 22, 10, 6, 6, 10, 12, 7, 8, 12, 18, 12, 13]):
+        ws.column_dimensions[chr(65 + k)].width = w
+    if len(no):
+        ws = wb.create_sheet("찾지 못한 값")
+        for v in no["입력값"]:
+            ws.append(["'" + v if v[:1] in ("=", "+", "-", "@") else v])
+    out = io.BytesIO(); wb.save(out)
+    c1.download_button("엑셀로 받기", out.getvalue(), f"trace_{today_kst():%y%m%d}_{ok['셀 ID'].nunique()}cells.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary", width="stretch")
+    c3.caption("작업자 이름과 사내 셀 상태는 엑셀에 넣지 않습니다 · 특이사항에는 불량명과 HOLD 사유가 들어 있으니, 고객에게 보낼 때는 켜세요")
+    one = ok.drop_duplicates("셀 ID")                     # 이전 QR과 새 QR을 같이 넣어도 셀은 한 번만 센다
+    box = one.groupby("원장 박스").agg(모델=("모델", "first"), 입고일=("입고일", "first"), 조회한_셀=("셀 ID", "size"), 지그=("지그", "nunique"), 열처리_회차=("열처리 회차", "nunique")).reset_index()
+    tot = query("select l.box_id, count(*)::int as n, count(*) filter (where c.status in ('출하', '반품'))::int as s from cell c join lot l using (lot_id) where l.box_id = any(%s) group by 1", (box["원장 박스"].tolist(),)).set_index("box_id")
+    box["박스 전체 셀"], box["출하한 셀"] = box["원장 박스"].map(tot.n), box["원장 박스"].map(tot.s)
+    box = box.rename(columns={"조회한_셀": "조회한 셀", "열처리_회차": "열처리 회차"}).sort_values(["조회한 셀", "원장 박스"], ascending=[False, True])
+    section("원장 박스별", "조회한 셀이 많은 박스부터")
+    show_df(box)
+    if len(one) > 1:
+        rows = []
+        for name, key in (("원장 박스", one["원장 박스"]), ("열처리 회차", one["열처리 회차"]), ("열처리기", one["열처리기"]), ("지그", one["지그"]), ("필름포장일", one["필름포장일"].astype("string"))):
+            v = key.dropna().value_counts()
+            if len(v):
+                rows.append({"기준": name, "가장 많이 겹친 값": str(v.index[0]), "셀": int(v.iloc[0]), "비율(%)": round(100 * v.iloc[0] / len(one), 1), "나온 종류": int(len(v))})
+        section("공통점", f"조회한 셀 {len(one):,}개 중 몇 개가 같은 곳을 지났나")
+        show_df(pd.DataFrame(rows))
+        st.caption("많이 겹친다고 바로 원인은 아닙니다. 박스와 열처리 회차가 같이 높으면 둘 중 어느 쪽인지 이 표만으로는 알 수 없습니다 (기본은 한 회차에 한 박스)")
+    with st.expander("원장 장수 · 로 자리까지 한 줄로 보기"):
+        show_df(ok.drop(columns=["o", "열처리 회차", "입고일"]))
+
+
 def page_trace():
-    page_title("Traceability", "LOT 역추적", "QR → 가상 셀 ID → 원래 LOT · REWORK LOT → 열처리 호기 · 순차 → 영향 범위")
+    page_title("Traceability", "LOT 역추적", "QR → 원장 박스 → 지그 자리 → 열처리 회차 · 로 자리 → 영향 범위")
+    how = st.segmented_control("조회 방법", ["1개 자세히", "여러 개 한 번에"], default="1개 자세히", key="tr_how", label_visibility="collapsed") or "1개 자세히"
+    if how == "여러 개 한 번에":
+        trace_many()
+        return
     section("QR 조회")
     qr = st.text_input("QR 코드", placeholder="아래 최근 발번 QR에서 복사하세요. 대체된 이전 QR로도 조회됩니다.")
     if qr:
@@ -1304,10 +1494,11 @@ def page_trace():
             r = t.iloc[0]
             seat = query("select carrier_id, row_no, col_no from slot_history where cell_id = %s order by valid_from, id limit 1", (r.cell_id,))
             at = seat.iloc[0] if len(seat) else None
-            metric_row([("가상 셀 ID", r.cell_id), ("원장", f"{r.box_id} · {int(r.sheet_no)}번째 장"),
-                        ("지그 · 자리", f"{at.carrier_id} · {int(at.row_no)}행 {int(at.col_no)}열" if at is not None else "-")])
-            metric_row([("열처리", (f"{r.furnace} · {int(r.seq)}순차" + (f" · 로 {int(r.furnace_slot)}번 자리" if pd.notna(r.furnace_slot) else "")) if r.furnace else "-"),
-                        ("REWORK LOT", r.rework_lots if r.rework_lots else "거치지 않음"), ("모델 · 고객사", f"{r.model_id} · {r.customer_id}")])
+            metric_row([("원장 박스 번호", r.box_id), ("원장", f"{int(r.sheet_no)}번째 장 · {int(r.pos)}번째 셀"), ("가상 셀 ID", r.cell_id)])
+            metric_row([
+                        ("지그 · 자리", f"{at.carrier_id} · {int(at.row_no)}행 {int(at.col_no)}열" if at is not None else "-"),
+                        ("열처리", (f"{r.furnace} · {int(r.seq)}순차" + (f" · 로 {int(r.furnace_slot)}번 자리" if pd.notna(r.furnace_slot) else "")) if r.furnace else "-")])
+            metric_row([("REWORK LOT", r.rework_lots if r.rework_lots else "거치지 않음"), ("모델 · 고객사", f"{r.model_id} · {r.customer_id}")])
             st.caption(f"셀 상태 **{r.cell_status}** · 현재 LOT **{r.current_lot_id}** · 원래 LOT은 바뀌지 않고, 재작업 중 작업 · 출하는 현재 LOT 기준으로 셉니다")
             hr = query("""select h.clean_age, h.clean_cycle, d.reason, w.name from heat_run h left join clean_delay d on d.id = h.clean_delay_id
                           left join worker w on w.worker_id = d.approved_by where h.heat_run_id = %s""", (r.heat_run_id,))
@@ -2237,6 +2428,22 @@ nav = st.navigation({
     "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],
 }, expanded=True)
 with st.sidebar:
+    if not can_edit():
+        st.info("**👀 둘러보기 모드**\n\n모든 화면을 보고 버튼도 눌러 볼 수 있습니다. 규칙은 실제로 확인하지만 **저장하지 않습니다.**")
+        if edit_key():
+            with st.expander("편집 열기"), st.form("edit_open", border=False):
+                _k = st.text_input("편집 키", type="password")
+                if st.form_submit_button("열기", width="stretch"):
+                    if hmac.compare_digest(_k.encode(), edit_key().encode()):
+                        st.session_state["edit_ok"] = True
+                        st.rerun()
+                    time.sleep(1.5)
+                    st.error("편집 키가 다릅니다")
+    elif edit_key():
+        st.success("✏️ 편집 모드 · 저장됩니다")
+        if st.button("둘러보기로 돌아가기", width="stretch"):
+            st.session_state.pop("edit_ok", None)
+            st.rerun()
     _eq = query("select count(*) filter (where status = '가동')::int run, count(*)::int total from equipment where active and process not in ('원장 입고','세정')").iloc[0]
     _al = int(query("select count(*) n from alarm where status <> '해제'")["n"][0])
     _wip = int(query("select count(*) n from v_work_queue where work_status <> '대기'")["n"][0])

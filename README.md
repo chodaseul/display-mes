@@ -10,9 +10,12 @@
 
 | 화면 | 주소 |
 |---|---|
-| 관제 화면 (Vercel) | https://display-mes.vercel.app |
+| 관제 화면 (Vercel · 읽기 전용) | https://display-mes.vercel.app |
+| 현장 화면 (Streamlit · 둘러보기 모드) | https://display-mes.streamlit.app |
 | 설비 알람 (Telegram 봇) | `@display_mes_alarm_bot` |
 | 시스템 구성도 · 사용 매뉴얼 (PDF 7쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
+
+> 현장 화면은 누구나 열어 볼 수 있습니다. **둘러보기 모드**에서는 바코드 스캔, 승인, HOLD 같은 버튼을 눌러 볼 수 있고 인터락도 실제 규칙대로 막히지만, 결과는 저장되지 않습니다.
 
 ![관제 화면 · 종합](docs/screens/dashboard_home.png)
 
@@ -384,7 +387,7 @@ ollama pull nomic-embed-text
 | 시간대별 생산량 | **세로 생산량 × 가로 시간대**(08시 시작, 1시간 단위) 에 **시간당 목표**를 겹쳐 봅니다. 목표 · 실적 누적과 차이, 공정별 표 |
 | LOT 이력 조회 | 원장 박스나 LOT 번호 일부만 입력하면 **박스 전체 · 지그 1~5**를 골라 볼 수 있고, **공정이 세로로**, 작업시작 · 작업종료 · 생산량 · 작업자 · 설비명이 가로로 |
 | 작업 실적 · 불량 집계 | **작업 실적**: 공정 · 기간 · LOT 검색 / **불량 집계**: 일자 · LOT · 모델 · 설비별 불량 개수와 불량률, 줄을 누르면 그 개수가 어느 셀인지(지그 좌석 · QR)까지 |
-| LOT 역추적 | QR → 셀 → 원장 박스 · 몇 번째 장 → 지그 자리 → 열처리 호기 · 순차 · 로 자리 → 같은 회차에 들어간 지그와 셀 |
+| LOT 역추적 | **1개 자세히**: QR → 셀 → 원장 박스 · 몇 번째 장 → 지그 자리 → 열처리 호기 · 순차 · 로 자리 → 같은 회차에 들어간 지그와 셀 / **여러 개 한 번에**: QR을 최대 1,000개까지 붙여 넣으면 셀이 세로로, 공정이 가로로 펼쳐짐(작업시작 · 작업종료 · 설비명 · 특이사항), 원장 박스별 집계와 공통점, 엑셀 받기 |
 | 클레임 · 백쉽 | 반품 QR → 기준 · 기간을 바꿔가며 의심 범위 조회 → 그 조건으로 접수 → 사내 재공 자동 HOLD → [품질] 해제 → 원인 · 조치 입력 → 종결 |
 | 분석 | 아래 표 |
 
@@ -395,6 +398,8 @@ ollama pull nomic-embed-text
 ![재고 · 재공 현황](docs/screens/wip.png)
 
 ![시간대별 생산량](docs/screens/hourly.png)
+
+![불량 셀 여러 개 한 번에 조회](docs/screens/trace_many.png)
 
 ![LOT 이력 조회](docs/screens/lot.png)
 
@@ -457,6 +462,7 @@ ollama pull nomic-embed-text
 | `db/039_delay_action.sql` | 생산 지연 처리 단계: [생산관리] 전달 → [제조] 반장 현장 조절 기록, 다음 담당 표시 |
 | `db/040_jig_lot.sql` | 지그 LOT: 원장 박스 → 지그 5개 = LOT 5개, 셀 ID = 박스 · 지그 · 행 · 열, 열처리는 지그 5개가 한 회차, 보충은 폐기한 지그 수만큼 |
 | `db/041_heat_mix.sql` | 열처리 회차 섞기: 기본 금지 · 고객별 예외([품질] 승인 + 근거), 로 안 자리 기록, 백쉽 기준 '원장 박스' 추가 |
+| `db/042_unify_jig_lot.sql` | 040 전에 만든 500셀 LOT을 지그 LOT 5개로 나누기: 셀 · QR · 불량 · 클레임 · 출하 · ERP 전송을 합계가 같게 옮김 |
 | `db/demo_scenario.sql` | 시연용 한 줄씩 실행 시나리오 |
 
 주요 함수
@@ -493,7 +499,7 @@ py -3.12 -m venv .venv
 ### 배포
 | 대상 | 서비스 | 설정 |
 |---|---|---|
-| 현장 작업 화면 | Streamlit Community Cloud | Main file `streamlit/app.py` · Secrets 에 `DATABASE_URL` |
+| 현장 작업 화면 | Streamlit Community Cloud | Main file `streamlit/app.py` · Secrets 에 `DATABASE_URL`, `EDIT_KEY`(편집 키, 없으면 둘러보기만) |
 | 관제 화면 | Vercel | Root Directory `web/dashboard` |
 
 GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.
