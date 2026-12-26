@@ -833,9 +833,86 @@ def page_rework():
 # =========================================================
 # 5. 작업 실적 조회
 # =========================================================
+# 불량은 셀 하나에 한 줄로 저장되고, 조회할 때 개수로 모은다 (파손은 break_log)
+DEFECT_ROWS = """
+  with d as (
+    select i.cell_id, i.process, i.defect_code, i.inspected_at as at, i.carrier_id, i.row_no, i.col_no, i.qr_code
+    from inspection i where i.result = '불량' and i.inspected_at >= %s::date and i.inspected_at < %s::date + 1
+    union all
+    select b.cell_id, null, 'BRK', b.occurred_at, b.carrier_id, b.row_no, b.col_no, null
+    from break_log b where b.cell_id is not null and b.occurred_at >= %s::date and b.occurred_at < %s::date + 1)
+  select d.at, d.at::date as 일자, coalesce(d.process, p.process, '열처리') as 공정, dc.name as 불량, d.cell_id, coalesce(p.lot_id, c.lot_id) as "LOT",
+         l.model_id as 모델, coalesce(p.equipment_id, '-') as 설비, coalesce(d.carrier_id, sh.carrier_id) as carrier_id,
+         coalesce(d.row_no, sh.row_no) as row_no, coalesce(d.col_no, sh.col_no) as col_no, coalesce(d.qr_code, '-') as qr
+  from d join cell c using (cell_id) join lot l on l.lot_id = c.lot_id join defect_code dc on dc.defect_code = d.defect_code
+  left join lateral (
+    select h.lot_id, h.process, h.equipment_id from process_history h
+    where h.lot_id in (select c.lot_id union all select r.rlot_id from rework_lot_cell r where r.cell_id = d.cell_id)
+      and (h.process = d.process or (d.process is null and d.at between h.started_at and h.ended_at))
+    order by (d.at between h.started_at and coalesce(h.ended_at, now())) desc, abs(extract(epoch from d.at - h.started_at)) limit 1) p on true
+  left join lateral (
+    select s.carrier_id, s.row_no, s.col_no from slot_history s
+    where d.carrier_id is null and d.process = '외관검사' and s.cell_id = d.cell_id and s.valid_from <= d.at order by s.valid_from desc limit 1) sh on true"""
+
+
+def defect_summary(d_from, d_to):
+    """불량 집계: 공정을 고르고 보는 기준(일자 · LOT · 모델 · 설비)별로 불량 이름마다 개수를 센다."""
+    c1, c2, c3 = st.columns([1, 2, 2])
+    proc = c1.selectbox("공정", ["외관검사", "포장검사", "열처리", "전체"], key="ds_proc")
+    by = c2.segmented_control("보는 기준", ["일자", "LOT", "모델", "설비"], default="일자", key="ds_by") or "일자"
+    kw = c3.text_input("LOT 검색", placeholder="예: L-2612", key="ds_kw").strip().upper()
+    rows = query(DEFECT_ROWS, (d_from, d_to, d_from, d_to))
+    work = query("""select ended_at::date as 일자, process as 공정, lot_id as "LOT", model_id as 모델, equipment_id as 설비, in_qty
+                    from v_work_done where ended_at >= %s::date and ended_at < %s::date + 1""", (d_from, d_to))
+    if proc != "전체":
+        rows, work = rows[rows["공정"] == proc], work[work["공정"] == proc]
+    if kw:
+        rows, work = rows[rows["LOT"].str.contains(kw, regex=False)], work[work["LOT"].str.contains(kw, regex=False)]
+    if rows.empty and (work.empty or proc == "전체"):
+        st.info("조건에 해당하는 불량이 없습니다.")
+        return
+    cnt = pd.crosstab(rows[by], rows["불량"]) if not rows.empty else pd.DataFrame(index=pd.Index([], name=by))
+    cnt = cnt[cnt.sum().sort_values(ascending=False).index] if len(cnt.columns) else cnt              # 많은 불량이 왼쪽
+    names = list(cnt.columns)
+    if proc != "전체":                                                                                  # 불량이 0개인 날 · LOT도 줄로 보인다
+        ins = work.groupby(by)["in_qty"].sum()
+        cnt = cnt.reindex(cnt.index.union(ins.index)).fillna(0).astype(int)
+    cnt["합계"] = cnt[names].sum(axis=1).astype(int) if names else 0
+    metrics = [("불량 합계", f"{int(cnt['합계'].sum()):,} 셀")]
+    if proc != "전체":
+        cnt.insert(0, "투입", ins.reindex(cnt.index).fillna(0).astype(int))
+        cnt["불량률(%)"] = (100 * cnt["합계"] / cnt["투입"].where(cnt["투입"] > 0)).astype(float).round(2)
+        total = int(cnt["투입"].sum())
+        metrics = [("투입", f"{total:,} 셀")] + metrics + [("불량률", f"{100 * cnt['합계'].sum() / total:.2f}%" if total else "-")]
+    if names:
+        metrics.append(("가장 많은 불량", f"{names[0]} {int(cnt[names[0]].sum()):,}"))
+    cnt = cnt.sort_index(ascending=by not in ("일자", "LOT"))
+    metric_row(metrics)
+    table = cnt.reset_index().rename(columns={"index": by})
+    table.columns.name = None
+    st.caption("숫자는 셀 개수입니다 · 줄을 누르면 그 줄의 불량 셀이 아래에 나옵니다 · B급으로 살린 셀도 불량 발생으로 세므로 Loss와 다를 수 있습니다")
+    pick = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=f"ds_{proc}_{by}",
+                        column_config={**{c: st.column_config.NumberColumn(format="localized") for c in table.columns if c not in (by, "불량률(%)")},
+                                       "불량률(%)": st.column_config.NumberColumn(format="%.2f")})
+    if names:
+        st.bar_chart(cnt[names].rename_axis(by).reset_index().astype({by: str}), x=by, y=names, y_label="셀", height=320,
+                     color=["#F0954A", "#4C8DD6", "#5CC8A1", "#C98BDB", "#E8C547", "#E06C75", "#7FB8C9", "#A3A9B5", "#8A6FD1"][:len(names)])
+    sel = pick.selection.rows
+    if sel and sel[0] < len(table):
+        key = table.iloc[sel[0]][by]
+        cells = rows[rows[by] == key].sort_values(["불량", "at"])
+        section(f"{key} 불량 셀 {len(cells):,}개", "위에서 고른 줄")
+        show_df(cells.assign(좌석=[f"{c} {int(r)}-{int(k)}" if pd.notna(r) else "-" for c, r, k in zip(cells.carrier_id, cells.row_no, cells.col_no)])
+                [["불량", "cell_id", "LOT", "공정", "설비", "좌석", "qr", "at"]].rename(columns={"cell_id": "셀", "qr": "QR", "at": "시각"}).assign(시각=lambda x: x["시각"].dt.strftime("%m-%d %H:%M")), "이 줄에는 불량이 없습니다.")
+
+
 def page_history():
-    page_title("Production History", "작업 실적 조회", "공정 · 기간 · LOT 으로 검색")
+    page_title("Production History", "작업 실적 조회", "실적과 불량을 개수로 모아 보고, 누르면 셀까지")
     d_from, d_to = date_range("hist")
+    view = st.segmented_control("조회", ["작업 실적", "불량 집계"], default="작업 실적", key="hist_view", label_visibility="collapsed")
+    if view == "불량 집계":
+        defect_summary(d_from, d_to)
+        return
     c1, c2 = st.columns([2, 3])
     p = c1.selectbox("공정", ["전체"] + LOT_PROCESSES)
     kw = c2.text_input("LOT 검색", placeholder="예: L-261116")
