@@ -311,3 +311,17 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 .w3[hidden]{display:none}.w3 b{font-size:15px}.w3 .md{background:rgba(16,22,30,.82)}
 .l3:hover,.w3:hover{filter:brightness(1.2)}.conv .q{cursor:pointer}
 @media (max-width:760px){.l3{font-size:10.5px;padding:2px 6px}.l3 span{gap:3px}.l3 small{font-size:9.5px}.l3 strong{font-size:11.5px}.l3 .md{padding:0 4px;font-size:9px}.w3{font-size:11.5px;padding:4px 8px;flex-direction:row}.w3 .md{font-size:9px;padding:0 5px}}
+
+/* 생산계획 */
+.plancard{grid-column:1/-1}
+.plang{display:grid;grid-template-columns:minmax(380px,5fr) 7fr;gap:22px;align-items:start}
+@media (max-width:1000px){.plang{grid-template-columns:1fr}}
+.plan-t td small{display:block;color:var(--mut);font-size:11px}.plan-t .sum td{border-top:1px solid #2b4058;font-weight:700}
+.plan-t .prog{width:74px;display:inline-block;vertical-align:middle;margin:0 8px 0 0}
+.pst{font-size:11.5px;padding:3px 8px;border-radius:99px;white-space:nowrap}.pst.ok{color:var(--ok);background:rgba(92,200,161,.14)}.pst.warn{color:var(--warn);background:rgba(240,180,60,.15)}
+.pland{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}.pland span{border:1px solid #22344A;border-radius:10px;padding:8px 10px}.pland .on{border-color:var(--acc)}
+.pland b{display:block;font-size:16px}.pland small{color:var(--mut);font-size:11px}
+#planC .pa{fill:var(--blue)}#planC .pt{stroke:var(--acc);stroke-width:3}#planC .nowl{stroke:var(--acc);stroke-dasharray:2 4;opacity:.7}
+#planSeg{flex-wrap:wrap}
+@media (max-width:640px){.pland{grid-template-columns:repeat(2,1fr)}.plan-t .prog{display:none}}
+.pst.wait{color:var(--mut);background:rgba(140,160,180,.12)}

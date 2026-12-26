@@ -133,7 +133,7 @@ def show_df(df: pd.DataFrame, empty="조건에 해당하는 데이터가 없습�
     if df.empty:
         st.warning(empty)
     else:
-        st.dataframe(df, width="stretch", hide_index=True)
+        st.dataframe(df, width="stretch", hide_index=True, placeholder="")
 
 
 def centered_metric(label, value):
@@ -870,24 +870,43 @@ def wip_board():
         wip["B급 대기"] = bg.reindex(models).fillna(0).astype(int)
     wip["합계"] = wip.sum(axis=1)
     wip.index.name = "제품명"
-    section("재공 현황", f"{now:%H:%M:%S} 기준 · 10초마다 갱신 · 단위 {unit} · 숫자를 누르면 그 자리의 LOT")
+    section("공정별 현재 총수량", f"{now:%H:%M:%S} 기준 · 10초마다 갱신 · 단위 {unit}")
+    cards = [c for c in wip.columns if c != "합계"] + ["합계"]
+    lots = f.groupby("공정")["LOT"].nunique()
+    sub = lambda c: "" if c == "B급 대기" else f"LOT {int(f['LOT'].nunique() if c == '합계' else lots.get(c, 0))}개"
+    st.markdown("""<style>.wipk{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:8px;margin-bottom:14px}
+        .wipk div{border:1px solid #22303d;border-radius:12px;background:#101c27;padding:10px 12px} .wipk span{font-size:12px;color:#8fa1b2;display:block}
+        .wipk b{font-size:23px;font-variant-numeric:tabular-nums} .wipk .z b{color:#4d5b69} .wipk .t{border-color:#F0954A} .wipk small{color:#8fa1b2;font-size:11px;display:block;min-height:16px}</style>"""
+                + '<div class="wipk">' + "".join(f'<div class="{"t" if c == "합계" else "z" if not wip[c].sum() else ""}"><span>{c}</span><b>{int(wip[c].sum()):,}</b><small>{sub(c)}</small></div>' for c in cards) + "</div>",
+                unsafe_allow_html=True)
+    section("제품별 재공", "세로 제품명 · 가로 공정 · 숫자를 누르면 아래 목록이 그 자리만 나옵니다")
     pick = st.dataframe(dim_zero(with_total(wip)), width="stretch", on_select="rerun", selection_mode="single-cell", key=f"wip_{unit}_{state}")
+    # 목록: 이 공정에 온 지 오래된 순
+    came = pd.to_datetime(f.ready_at.fillna(f.started_at), utc=True)
+    d = f.assign(온시각=came)[["LOT", "제품", "공정", "상태", "온시각", "셀", "설비명", "작업자", "납기"]]
+    if state == "전체":
+        b = query("""select c.lot_id as "LOT", l.model_id as 제품, 'B급 대기' as 공정, '대기' as 상태, min(c.bgrade_at) as 온시각, count(*)::int as 셀
+                     from cell c join lot l using (lot_id) where c.status = 'B급 대기' group by 1, 2""")
+        hit = pick.selection.cells
+        if not b.empty and not (hit and hit[0][1] == "B급 대기"):               # 전체 목록에서는 제품별 한 줄로 묶는다
+            b = b.groupby(["제품", "공정", "상태"], as_index=False).agg(LOT=("LOT", lambda x: f"원래 LOT {len(x)}개"), 온시각=("온시각", "min"), 셀=("셀", "sum"))
+        if not b.empty:
+            d = pd.concat([d, b.assign(온시각=pd.to_datetime(b["온시각"], utc=True), 설비명=None, 작업자=None, 납기=None)], ignore_index=True)
+    title = "전체"
     cell = pick.selection.cells
     if cell and cell[0][0] <= len(models) and cell[0][1] in wip.columns:
-        r, col = cell[0]
-        who = models[r] if r < len(models) else "전체 제품"
-        d = f[(f["제품"] == who) | (r >= len(models))]
-        if col == "B급 대기":
-            d = query("""select l.model_id as 제품, c.lot_id as "원래 LOT", count(*)::int as 셀, min(c.bgrade_at) as "가장 오래된 시각"
-                         from cell c join lot l using (lot_id) where c.status = 'B급 대기' group by 1, 2 order by 4""")
-            show = d[(d["제품"] == who) | (r >= len(models))].assign(**{"가장 오래된 시각": lambda x: x["가장 오래된 시각"].dt.strftime("%m-%d %H:%M")})
-        else:
-            d = d if col == "합계" else d[d["공정"] == col]
-            since = d.started_at.where(d["상태"] != "대기", d.ready_at)
-            mins = ((pd.Timestamp(now) - pd.to_datetime(since, utc=True)).dt.total_seconds() // 60) if len(d) else since
-            show = d.assign(**{"경과(분)": mins}).sort_values("경과(분)", ascending=False)[["LOT", "제품", "공정", "상태", "경과(분)", "셀", "설비명", "작업자", "납기"]]
-        section(f"{who} · {col}", f"{len(show)}줄 · 경과는 대기면 기다린 시간, 진행이면 작업 시작 뒤 시간")
-        show_df(show, "여기에 있는 LOT이 없습니다.")
+        row, col = cell[0]
+        who = models[row] if row < len(models) else None
+        title = f"{who or '전체 제품'} · {col}"
+        d = d[(d["제품"] == who) if who else d["제품"].notna()]
+        d = d if col == "합계" else d[d["공정"] == col]
+    d = d.sort_values("온시각")
+    mins = ((pd.Timestamp(now) - d["온시각"]).dt.total_seconds() // 60) if len(d) else pd.Series(dtype=float)
+    span = lambda m: "-" if pd.isna(m) else f"{int(m // 1440)}일 {int(m % 1440 // 60)}시간" if m >= 1440 else f"{int(m // 60)}시간 {int(m % 60)}분" if m >= 60 else f"{int(max(m, 0))}분"
+    d.insert(0, "머문 시간", [span(m) for m in mins])
+    d["온시각"] = d["온시각"].dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M") if len(d) else d["온시각"]
+    section(f"오래된 순 목록 · {title}", f"{len(d)}줄 · 그 공정에 온 지 오래된 것부터 (대기 + 작업 시간)")
+    show_df(d.rename(columns={"온시각": "도착"}), "여기에 있는 LOT이 없습니다.")
     stock = query("select model_id, item, qty from v_stock_mes order by ord")
     sv = stock.pivot_table(index="model_id", columns="item", values="qty", aggfunc="sum").reindex(index=models, columns=["원장", "반제품", "재작업 재공", "완제품", "반품"]).fillna(0).astype(int)
     sv.index.name = "제품명"
@@ -901,48 +920,116 @@ def page_wip():
     wip_board()
 
 
+def page_plan():
+    page_title("Production Plan", "생산계획", "날짜 · 제품별 투입 LOT 수 · [생산관리]가 정하면 시간당 목표가 자동으로 나옵니다")
+    d = query("select * from v_plan_day where plan_date >= current_date - 7 order by plan_date, model_id")
+    if d.empty:
+        st.info("아직 세운 계획이 없습니다.")
+        return
+    prod = query("select fn_prod_day(now()) d")["d"][0]
+    t = d[d.plan_date == prod]
+    if not t.empty:
+        lots, cells, ship = int((t.lots + t.makeup_lots).sum()), int(t.plan_cells.sum()), int(t.shipped.sum())
+        metric_row([("오늘 생산일", f"{prod:%m-%d} 08시~"), ("계획", f"{lots} LOT"), ("출하 목표", f"{cells:,} 셀"), ("투입한 LOT", f"{int(t.in_lots.sum())} / {int(t.lots.sum())}"),
+                    ("출하 실적", f"{ship:,}"), ("달성률", f"{100 * ship / cells:.1f}%" if cells else "-")])
+    section("날짜별 계획", "단위 LOT · 세로 제품명 · 가로 날짜")
+    g = d.assign(k=d.lots + d.makeup_lots, 날짜=[f"{x:%m-%d}" + (" 오늘" if x == prod else "") for x in d.plan_date])
+    pv = g.pivot_table(index="model_id", columns="날짜", values="k", aggfunc="sum", sort=False).fillna(0).astype(int)
+    pv.index.name = "제품명"
+    st.dataframe(dim_zero(with_total(pv)), width="stretch")
+    section("계획 변경", "[생산관리]만 · 오늘부터 3일 뒤까지 · 이미 투입한 수보다 적게는 안 됩니다")
+    f = d[d.plan_date >= prod]
+    fi = f.set_index(["plan_date", "model_id"])
+    c1, c2 = st.columns(2)
+    day = c1.selectbox("날짜", sorted(f.plan_date.unique()), index=min(1, f.plan_date.nunique() - 1), format_func=lambda x: f"{x:%m-%d}" + (" (오늘)" if x == prod else ""), key="pl_day")
+    model = c2.selectbox("제품", sorted(f.model_id.unique()), key="pl_model")
+    now_ = fi.loc[(day, model)]
+    with st.form("plan"):
+        c1, c2 = st.columns(2)
+        lots = c1.number_input(f"투입 LOT (지금 {int(now_.lots)} · 하루 최대 {int(now_.max_lots)})", 0, int(now_.max_lots), int(now_.lots), key=f"pl_{day}_{model}")
+        pm = workers_of("생산관리")
+        wk = c2.selectbox("담당자 (생산관리)", list(pm), format_func=lambda w: pm[w])
+        why = st.text_input("변경 사유 (필수)", placeholder="예: 고객 납품 일정 변경")
+        if st.form_submit_button("계획 변경", type="primary"):
+            run("select fn_plan_set(%s, %s, %s, %s, %s)", (day, model, int(lots), wk, why), "{result} · 시간당 목표를 다시 계산했습니다")
+    section("LOT별 예정 시각", f"{day:%m-%d} · 공정마다 끝나야 하는 시각")
+    sl = query("""select no, model_id, kind, process, end_at from prod_plan_slot where plan_date = %s order by no, end_at""", (day,))
+    if sl.empty:
+        st.info("이 날짜에는 투입 계획이 없습니다.")
+    else:
+        sl["end_at"] = pd.to_datetime(sl.end_at, utc=True).dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M")
+        tb = sl.pivot(index=["no", "model_id", "kind"], columns="process", values="end_at")[[p for p in LOT_PROCESSES if p != "세정"]].reset_index()
+        tb.columns.name = None
+        show_df(tb.rename(columns={"no": "순번", "model_id": "제품명", "kind": "구분"}))
+    st.caption("투입 시각 + 공정 표준시간 + 설비 대수로 계산합니다 · 열처리 전용 호기가 하루 3순차라 A100은 6 LOT, B200은 3 LOT이 최대입니다 · 폐기 LOT 보충은 자동으로 더해집니다")
+    section("계획 변경 기록")
+    show_df(query("""select l.at as 시각, l.plan_date as 날짜, l.model_id as 제품명, l.old_lots as 이전, l.new_lots as 변경, w.name as 담당자, l.reason as 사유
+                     from prod_plan_log l left join worker w on w.worker_id = l.set_by order by l.id desc limit 30"""), "아직 바꾼 계획이 없습니다.")
+
+
 def page_hourly():
-    page_title("Hourly Output", "시간대별 생산량", "세로 생산량 · 가로 시간대 (08시 시작, 1시간 단위)")
+    page_title("Hourly Output", "시간대별 생산량", "세로 생산량 · 가로 시간대 (08시 시작, 1시간 단위) · 시간당 목표와 비교")
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     c1, c2, c3 = st.columns([1, 1, 1])
     day = c1.date_input("생산일 (08시 ~ 다음 날 08시)", value=(now - timedelta(hours=8)).date(), key="hr_day")
     proc = c2.selectbox("공정", [p for p in LOT_PROCESSES if p != "세정"], index=5, key="hr_proc")
     models = list(query("select model_id from model order by 1")["model_id"])
     model = c3.selectbox("제품", ["전체"] + models, key="hr_model")
-    df = query("""select process as 공정, model_id as 제품, floor(extract(epoch from ended_at - (%s::date + time '08:00')) / 3600)::int as h, sum(out_qty)::int as 생산량
-                  from v_work_done where ended_at >= %s::date + time '08:00' and ended_at < %s::date + time '08:00' + interval '1 day' group by 1, 2, 3""", (day, day, day))
+    df = query("select process as 공정, model_id as 제품, h, target as 목표, actual as 생산량 from v_plan_hourly where day = %s", (day,))
     if model != "전체":
         df = df[df["제품"] == model]
     hours = [f"{(8 + i) % 24:02d}시" for i in range(24)]
     start = datetime(day.year, day.month, day.day, 8, tzinfo=ZoneInfo("Asia/Seoul"))
-    passed = max(0, min(24, int((now - start).total_seconds() // 3600) + 1))           # 아직 안 온 시간은 0이 아니라 빈칸
+    gone = (now - start).total_seconds() / 3600
+    passed = max(0, min(24, int(gone) + 1))                                             # 아직 안 온 시간은 0이 아니라 빈칸
     df["시간대"] = df.h.map(lambda i: hours[i])
     one = df[df["공정"] == proc]
-    total, dayq = int(one["생산량"].sum()), int(one[one.h < 12]["생산량"].sum())
-    peak = one.groupby("h")["생산량"].sum()
-    metric_row([(f"{proc} 생산량", f"{total:,} 셀"), ("주간 (08~20시)", f"{dayq:,}"), ("야간 (20~08시)", f"{total - dayq:,}"),
-                ("가장 많은 시간", f"{hours[peak.idxmax()]} · {int(peak.max()):,}" if len(peak) else "-")])
-    section(f"{proc} 시간대별 생산량", f"{day} 08시부터 · 단위 셀 · 작업이 끝난 시각 기준")
+    goal, total = int(one["목표"].sum()), int(one["생산량"].sum())
+    by_h = one.groupby("h")[["목표", "생산량"]].sum().reindex(range(24)).fillna(0)
+    due = int(by_h["목표"][:max(0, min(24, int(gone)))].sum())                               # 이미 끝난 시간대까지의 목표
+    diff = total - due
+    if goal:
+        metric_row([(f"오늘 계획 · {proc}" if gone < 24 else f"계획 · {proc}", f"{goal:,} 셀"), ("지금까지 목표" if 0 <= gone < 24 else "목표", f"{due:,}"), ("실적", f"{total:,}"),
+                    ("목표 대비", f"{'+' if diff > 0 else ''}{diff:,}"), ("하루 달성률", f"{100 * total / goal:.1f}%")])
+    else:
+        dayq = int(by_h["생산량"][:12].sum())
+        metric_row([(f"{proc} 실적", f"{total:,} 셀"), ("주간 (08~20시)", f"{dayq:,}"), ("야간 (20~08시)", f"{total - dayq:,}")])
+        st.caption("이 날짜에는 생산계획이 없어 실적만 표시합니다")
+    section(f"{proc} 시간당 목표와 실적", f"{day} 08시부터 · 단위 셀 · 주황 선 = 그 시간 목표, 막대 = 실적")
     x = alt.X("시간대:N", sort=hours, scale=alt.Scale(domain=hours), title=None, axis=alt.Axis(labelAngle=0))
-    bars = alt.Chart(one).mark_bar(size=22).encode(x=x, y=alt.Y("sum(생산량):Q", title="생산량 (셀)"),
-        color=alt.Color("제품:N", scale=alt.Scale(domain=models, range=["#4C8DD6", "#5CC8A1", "#F0954A", "#C98BDB"][:len(models)]), legend=alt.Legend(orient="top", title=None)),
-        tooltip=["시간대", "제품", alt.Tooltip("sum(생산량):Q", title="생산량", format=",")])
-    text = alt.Chart(one).mark_text(dy=-8, color="#dbe4ec").encode(x=x, y="sum(생산량):Q", text=alt.Text("sum(생산량):Q", format=","))
-    st.altair_chart((bars + text).properties(height=300), width="stretch")
-    section("공정별 표", "모든 공정을 같은 시간대로 · 빈칸은 아직 오지 않은 시간 · 주황 세로선부터 야간")
-    t = df.pivot_table(index="공정", columns="시간대", values="생산량", aggfunc="sum").reindex(index=[p for p in LOT_PROCESSES if p != "세정"], columns=hours).fillna(0)
-    t.insert(0, "합계", t.sum(axis=1))
-    for h in hours[passed:]:
-        t[h] = float("nan")
-    td = lambda v, i: f'<td class="{"n " if i == 12 else ""}{"z" if v == 0 else ""}">{"" if pd.isna(v) else f"{int(v):,}"}</td>'
+    act, tgt = one[one["생산량"] > 0], by_h[by_h["목표"] > 0].reset_index().assign(시간대=lambda t: t.h.map(lambda i: hours[i]))
+    bars = alt.Chart(act).mark_bar(size=22).encode(x=x, y=alt.Y("sum(생산량):Q", title="생산량 (셀)"),
+        color=alt.Color("제품:N", scale=alt.Scale(domain=models, range=["#4C8DD6", "#5CC8A1", "#C98BDB", "#E8C547"][:len(models)]), legend=alt.Legend(orient="top", title=None)),
+        tooltip=["시간대", "제품", alt.Tooltip("sum(생산량):Q", title="실적", format=",")])
+    text = alt.Chart(act).mark_text(dy=-9, color="#dbe4ec").encode(x=x, y="sum(생산량):Q", text=alt.Text("sum(생산량):Q", format=","))
+    line = alt.Chart(tgt).mark_tick(color="#F0954A", thickness=3, size=34).encode(x=x, y="목표:Q", tooltip=["시간대", alt.Tooltip("목표:Q", format=",")])
+    st.altair_chart((bars + line + text).properties(height=300), width="stretch")
+    # 누적: 시간마다 앞서는지 밀리는지
+    cum = by_h.cumsum()
+    procs = [p for p in LOT_PROCESSES if p != "세정"]
+    num = lambda v: f"{int(v):,}"
     head = "".join(f'<th class="{"n" if i == 12 else ""}">{h[:2]}</th>' for i, h in enumerate(hours))
-    body = "".join(f'<tr class="{"on" if p == proc else ""}"><th>{p}</th><td class="t">{int(r["합계"]):,}</td>{"".join(td(r[h], i) for i, h in enumerate(hours))}</tr>' for p, r in t.iterrows())
-    st.markdown("""<style>table.hr{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
-        table.hr th,table.hr td{border:1px solid #22303d;padding:7px 3px;text-align:right;white-space:nowrap}
+    line_ = lambda name, vals, cls="": f'<tr class="{cls}"><th>{name}</th>' + "".join(f'<td class="{"n" if i == 12 else ""} {c}">{v}</td>' for i, (v, c) in enumerate(vals)) + "</tr>"
+    dif = cum["생산량"] - cum["목표"]
+    css = """<style>table.hr{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+        table.hr th,table.hr td{border:1px solid #22303d;padding:6px 3px;text-align:right;white-space:nowrap;line-height:1.35}
         table.hr th{color:#8fa1b2;font-weight:500;background:#13202c} table.hr tr>th:first-child{text-align:left;padding-left:8px}
         table.hr td.z{color:#4d5b69} table.hr td.t{font-weight:700;padding-right:6px} table.hr .n{border-left:2px solid #F0954A}
-        table.hr tr.on th:first-child,table.hr tr.on td.t{color:#F0954A}</style>"""
-                + f'<div style="overflow-x:auto"><table class="hr"><tr><th>공정</th><th>합계</th>{head}</tr>{body}</table></div>', unsafe_allow_html=True)
+        table.hr small{color:#F0954A;font-size:10.5px;display:block} table.hr td.lo{color:#FF8A7A;font-weight:700} table.hr td.hi{color:#5CC8A1}
+        table.hr tr.on th:first-child{color:#F0954A}</style>"""
+    section("누적으로 보기", f"{proc} · 빨강 = 목표보다 LOT 1개 넘게 밀림" if goal else proc)
+    st.markdown(css + f'<div style="overflow-x:auto"><table class="hr"><tr><th>시간대</th>{head}</tr>'
+                + (line_("목표 누적", [(num(v), "z" if v == 0 else "") for v in cum["목표"]]) if goal else "")
+                + line_("실적 누적", [(num(v) if i < passed else "", "z" if v == 0 else "") for i, v in enumerate(cum["생산량"])])
+                + (line_("차이", [((f"{int(v):+,}" if v else "0") if i < passed else "", "lo" if v < -500 else "hi" if v >= 0 else "") for i, v in enumerate(dif)]) if goal else "") + "</table></div>", unsafe_allow_html=True)
+    section("공정별 시간대 표", "큰 숫자 = 실적 · 주황 작은 숫자 = 목표 · 빈칸은 아직 오지 않은 시간 · 주황 세로선부터 야간")
+    body = ""
+    for p in procs:
+        g = df[df["공정"] == p].groupby("h")[["목표", "생산량"]].sum().reindex(range(24)).fillna(0)
+        body += f'<tr class="{"on" if p == proc else ""}"><th>{p}</th><td class="t">{num(g["생산량"].sum())}<small>{num(g["목표"].sum())}</small></td>' + "".join(
+            f'<td class="{"n" if i == 12 else ""} {"z" if a == 0 else ""}">{num(a) if i < passed else "&nbsp;"}<small>{num(t) if t else "&nbsp;"}</small></td>' for i, (t, a) in enumerate(g.itertuples(index=False))) + "</tr>"
+    st.markdown(f'<div style="overflow-x:auto"><table class="hr"><tr><th>공정</th><th>합계</th>{head}</tr>{body}</table></div>', unsafe_allow_html=True)
+    st.caption("시간당 목표 = 생산계획의 투입 시각에 공정 표준시간을 더해, 그 시간에 끝나야 할 LOT의 셀 수입니다 (하루 물량 ÷ 24가 아닙니다)")
     st.caption("생산량 = 그 시간에 끝난 작업의 양품(Out) · LOT 단위로 끝나므로 약 500셀씩 올라갑니다")
 
 
@@ -1995,6 +2082,7 @@ st.logo(str(_ASSETS / "logo.png"), size="large", icon_image=str(_ASSETS / "icon.
 
 nav = st.navigation({
     "현황": [st.Page(page_overview, title="생산 현황", icon="📈", url_path="overview", default=True),
+             st.Page(page_plan, title="생산계획", icon="🗓️", url_path="plan"),
              st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order"),
              st.Page(page_stock, title="재고 · ERP 대조", icon="📦", url_path="stock")],
     "현장 작업": [st.Page(page_receive, title="원장 입고", icon="📦", url_path="receive"),

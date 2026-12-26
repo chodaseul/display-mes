@@ -45,12 +45,16 @@
       <div class="ch"><h2>공정 한눈에</h2><button class="more" data-go="line">설비 관제 보기 →</button></div>
       <div id="flow" class="flow"></div>
     </section>
+    <section class="card plancard" data-v="home">
+      <div class="ch"><h2>생산계획 <span class="muted">시간당 목표와 실적</span></h2><span class="seg" id="planSeg"></span></div>
+      <div id="plan"></div>
+    </section>
     <section class="card trendcard" data-v="home">
       <div class="ch"><h2>누적 출하 <span class="muted">오늘 vs 어제 · 계획</span></h2><span id="trendNote" class="hint"></span></div>
       <div id="trend" class="trend"></div>
     </section>
     <section class="card dailycard" data-v="home">
-      <div class="ch"><h2>일별 출하 <span class="muted">최근 7일</span></h2><span class="hint">투입일 기준 · 점선은 하루 계획 4,428셀</span></div>
+      <div class="ch"><h2>일별 출하 <span class="muted">최근 7일</span></h2><span class="hint">투입일 기준 · 점선은 오늘 하루 계획</span></div>
       <div id="daily" class="chart"></div>
     </section>
 
