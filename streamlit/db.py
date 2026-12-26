@@ -1,6 +1,9 @@
 """DB 연결 도우미. DATABASE_URL 은 저장소 루트의 .env 에서 읽는다."""
+from contextlib import contextmanager
 from pathlib import Path
 import os
+import queue
+import time
 
 import pandas as pd
 import psycopg
@@ -43,11 +46,49 @@ def _friendly(e: Exception) -> str:
     return text.splitlines()[0][:300]
 
 
+# 연결 재사용: 조회마다 새로 접속하면 한 화면에 5~10번 접속하느라 느리다 (배포 서버 ↔ 서울 DB)
+_idle: "queue.LifoQueue" = queue.LifoQueue(maxsize=4)
+
+
+def _connect():
+    conn = psycopg.connect(_url(), autocommit=True, connect_timeout=10, prepare_threshold=None)
+    conn.adapters.register_loader("numeric", FloatLoader)           # 소수는 float로 (화면 계산용)
+    return conn
+
+
+@contextmanager
+def _conn():
+    conn = None
+    while conn is None:
+        try:
+            c, used = _idle.get_nowait()
+        except queue.Empty:
+            conn = _connect()
+            break
+        if c.closed:
+            continue
+        if time.monotonic() - used > 30:                            # 오래 쉰 연결은 살아 있는지 먼저 확인 (실행 도중 끊겨 두 번 실행되는 일이 없게)
+            try:
+                c.execute("select 1")
+            except psycopg.Error:
+                c.close()
+                continue
+        conn = c
+    try:
+        yield conn
+    finally:
+        try:
+            if conn.closed:
+                pass
+            else:
+                _idle.put_nowait((conn, time.monotonic()))
+        except queue.Full:
+            conn.close()
+
+
 def query(sql: str, params=None) -> pd.DataFrame:
     try:
-        with psycopg.connect(_url(), autocommit=True, connect_timeout=10) as conn:
-            conn.adapters.register_loader("numeric", FloatLoader)   # 소수는 float로 (화면 계산용)
-            cur = conn.cursor()
+        with _conn() as conn, conn.cursor() as cur:
             cur.execute(sql, params)
             cols = [d.name for d in cur.description] if cur.description else []
             return pd.DataFrame(cur.fetchall(), columns=cols)
@@ -58,7 +99,7 @@ def query(sql: str, params=None) -> pd.DataFrame:
 def call(sql: str, params=None):
     """함수 하나를 실행하고 첫 값을 돌려준다. DB 에러 메시지는 DbError 로 바꾼다."""
     try:
-        with psycopg.connect(_url(), autocommit=True, connect_timeout=10) as conn, conn.cursor() as cur:
+        with _conn() as conn, conn.cursor() as cur:
             cur.execute(sql, params)
             row = cur.fetchone()
             return row[0] if row else None
