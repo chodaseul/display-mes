@@ -345,3 +345,5 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 .sig i{font-style:normal;font-size:10px;font-weight:700;opacity:.7;margin-right:5px}.sig.ask{background:#ffd24a}.sig.ok{background:#4ee39a}.sig.busy{background:#4aa8ff}
 .key3d .s1,.key3d .s2,.key3d .s3{width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:-1px}.key3d .s1{background:#ffd24a}.key3d .s2{background:#4ee39a}.key3d .s3{background:#4aa8ff;margin-right:6px}
 .amr.on small{display:block}
+.jg{color:var(--mut);font-size:11px;font-weight:500;margin-left:4px}
+.md.jn{background:rgba(240,149,74,.16);color:#F0954A}

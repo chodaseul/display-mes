@@ -27,7 +27,7 @@ VIEWS = {
     "v_defect_by_furnace_seq": "열처리 회차별 외관 불량(최근 30일): furnace 열처리기(HT-01~03), seq 순차, cells 셀수, defects 불량수, defect_pct 불량률%",
     "v_defect_features": "셀 한 개씩: furnace 열처리기, seq 순차, model_id 모델, jig_use 그때 지그 사용횟수, run_date 열처리일, "
                          "status 상태, defect 불량또는파손(1/0), broken 파손(1/0), visual_defect 외관불량(1/0)",
-    "v_daily_output": "일별 실적(열처리일 기준): day 날짜, lots LOT수, input_cells 투입셀, shipped 출하셀, "
+    "v_daily_output": "일별 실적(열처리일 기준): day 날짜, lots 원장 박스 수, input_cells 투입셀, shipped 출하셀, "
                       "defects 외관불량, breaks 파손, scrapped 폐기, yield_pct 수율%, b_grade B급으로 살려 출하",
     "v_defect_disposition": "불량 코드별 처리: defect_code 코드, name 불량명, disposition 처리(B급 재작업/폐기), "
                             "rework_route 재작업 경로, found 발견 건수, scrapped_cells 폐기된 셀",
@@ -38,10 +38,10 @@ VIEWS = {
     "v_fault_stats": "고장 접수 통계: final_category 분류(설비/MES/네트워크/미분류), team 담당, reports 건수, accuracy_pct 자동분류 정확도",
     "v_stock": "재고 대조: item 재고(원장/반제품/재작업 재공/완제품/반품), model_id 모델, mes_qty MES 수량, erp_qty ERP 수량, diff 차이",
     "v_yield_split": "일별 수율: day 날짜, cell_yield 셀 수율(%), pack_yield 포장 수율(%), cell_in 가공 투입, cell_ok 외관검사 합격, pack_in 필름포장 투입, pack_ok 포장검사 합격",
-    "v_plan_day": "날짜별 생산계획: plan_date 날짜, model_id 모델, lots 계획 LOT, in_lots 투입한 LOT, plan_cells 출하 목표 셀, shipped 출하 실적 셀, note 사유",
-    "v_delay": "생산 지연: lot_id, process 지금 공정, late_min 늦은 시간(분), step 단계(전달 대기/조절 대기/따라잡는 중/해제), next_dept 다음 담당, action 조절 내용, occurred_at 발생 시각",
+    "v_plan_day": "날짜별 생산계획: plan_date 날짜, model_id 모델, lots 계획 박스 수(1박스=지그 5개=500셀), in_lots 투입한 박스, plan_cells 출하 목표 셀, shipped 출하 실적 셀, note 사유",
+    "v_delay": "생산 지연: lot_id 원장 박스 번호, process 지금 공정, late_min 늦은 시간(분), step 단계(전달 대기/조절 대기/따라잡는 중/해제), next_dept 다음 담당, action 조절 내용, occurred_at 발생 시각",
     "v_entry_ratio": "최근 7일 입력 방법: process 공정(전체 포함), entries 입력 건수, hand 손 입력 건수, hand_pct 손 입력 비율(%)",
-    "v_makeup": "폐기한 LOT 보충 투입: order_no 수주, scrap_lot_id 폐기한 LOT, cells 폐기 셀, status 처리(계획 대기/계획됨/투입 완료/투입 안 함), plan_date 투입일, new_lot_id 채운 LOT, due_date 납기, remaining 수주 잔량",
+    "v_makeup": "폐기한 LOT 보충 투입: order_no 수주, scrap_lot_id 폐기한 LOT, cells 폐기 셀, status 처리(계획 대기/계획됨/투입 완료/투입 안 함), plan_date 투입일, new_lot_id 채운 원장 박스, due_date 납기, remaining 수주 잔량",
     "v_stop_lot": "멈춘 설비 안에 있는 LOT: lot_id, model_id, process 공정, equipment_id 설비, stop_at 멈춘 시각, cells 셀 수, state 상태(의견 대기/승인 대기/계속 진행), next_dept 다음 담당 부서",
     "v_spare": "예비 설비 상태: equipment_id 설비, process 공정, state 단계(예비 대기/PM 대기/품질 대기/투입 중), next_dept 다음 담당 부서, reason 투입 사유, main_id 주 설비, main_status 주 설비 상태, prep_min 준비 시간(분)",
     "v_clean_status": "열처리기실 청소 상태: equipment_id 설비, cycle_days 주기(일), age_days 청소 후 며칠째, state 상태(정상/하루 안에 청소/투입 막힘/미루기 승인됨), delay_count 미룬 횟수",

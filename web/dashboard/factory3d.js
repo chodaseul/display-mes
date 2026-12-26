@@ -26,7 +26,7 @@ const labs = {}, waitLabs = {};   // 머리 위 글자 (HTML 로 띄워서 또�
 let waitCb = null;
 let pickCb = null, hoverId = null;
 const amrs = [], jobs = [];       // AMR · 옮길 일 목록
-const AMR_N = 2, AMR_CAP = 5;     // 2대 · 한 번에 지그 5개(1 LOT): tools/amr_load.py 로 비교해 정했다
+const AMR_N = 3, AMR_CAP = 5;     // 3대 · 나온 지그부터 최대 5개: tools/amr_load.py 로 비교해 정했다
 // AMR ↔ 설비 신호: 허가를 받아야만 싣거나 내린다 (일반적인 순서를 단순하게)  dir 1 = AMR → 설비, -1 = 설비 → AMR
 const SIG = { ask: 0xffd24a, ok: 0x4ee39a, busy: 0x4aa8ff };
 const TALK = {
@@ -77,7 +77,8 @@ function machineMesh(m0, z) {
   lamp.position.set(w / 2 - 0.25, h + 0.66, d / 2 - 0.25); g.add(lamp);
   const lampLight = new THREE.PointLight(COL.ok, 0, 3.2); lampLight.position.copy(lamp.position); g.add(lampLight);
   // 작업 중 트레이 + 진행 막대
-  const tray = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.9), new THREE.MeshStandardMaterial({ color: 0x6fa8dc, metalness: 0.2, roughness: 0.5, emissive: 0x0a2a44 }));
+  const tray = new THREE.Group(), tm = new THREE.MeshStandardMaterial({ color: 0x6fa8dc, metalness: 0.2, roughness: 0.5, emissive: 0x0a2a44 });
+  for (let k = 0; k < (heat ? 5 : 1); k++) { const q = new THREE.Mesh(heat ? new THREE.BoxGeometry(0.3, 0.14, 0.95) : new THREE.BoxGeometry(1.2, 0.12, 0.9), tm); q.position.x = heat ? (k - 2) * 0.38 : 0; tray.add(q); }      // 열처리기에는 지그 5개가 자리마다
   tray.position.set(0, h + 0.16, 0); tray.visible = false; g.add(tray);
   const fc = heat ? 0xff8a2a : 0x4aa8ff;            // 진행률만큼 차오르는 빛 + 수위선
   const fill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, h, d + 0.05), new THREE.MeshBasicMaterial({ color: fc, transparent: true, opacity: 0.34, depthWrite: false }));
@@ -228,7 +229,7 @@ function animate() {
 const colX = (p) => PROC.indexOf(p) * DX - (PROC.length - 1) * DX / 2;
 const aisle = (k) => (k - PROC.length / 2) * DX;                       // k번째 공정 왼쪽 통로
 const corr = () => DZ + (tall ? 2.0 : 2.5);                            // 앞쪽 가로 통로
-const dock = (i) => new THREE.Vector3((i - (AMR_N - 1) / 2) * (tall ? 6 : 4.2), 0, tall ? corr() : corr() + 1.5);
+const dock = (i) => new THREE.Vector3((i - (AMR_N - 1) / 2) * (tall ? 6 : 4.2), 0, tall ? corr() : corr() + 2.3);
 function spot(loc, side) {                                             // side: 1 = 꺼내는 쪽(오른쪽) · -1 = 넣는 쪽(왼쪽)
   if (loc.eq && machines[loc.eq]) { const m = machines[loc.eq]; return { x: m.x + side * (m.w2 + 0.95), z: m.z, k: PROC.indexOf(m.proc) + (side > 0 ? 1 : 0), eq: loc.eq }; }
   if (loc.out) return { x: aisle(PROC.length), z: loc.z || 0, k: PROC.length };
@@ -275,27 +276,42 @@ function makeAmr(i) {
   amrs.push({ i, g, topm, sheet, lit, bub, dots, glow, talk: null, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
 }
 // 무엇을 싣고 있나: 원장 → 지그(좌석에 앉은 셀) → 필름포장 뒤에는 셀(QR)
-function cargo(lot, from, qty) {
-  const cells = (d) => `셀 ${Number(qty || d).toLocaleString("ko-KR")}개`, rw = lot.startsWith("R-");
-  if (from.in) return { txt: "원장 50장", n: 3, raw: true };
-  if (["포장검사", "포장·출하"].includes(from.proc) || (from.proc === "필름포장" && from.eq)) return { txt: `포장된 ${cells(rw ? 100 : 500)}`, n: 0 };
-  return rw ? { txt: `지그 1/${AMR_CAP}개 · ${cells(100)}`, n: 1 } : { txt: `지그 5/${AMR_CAP}개 · ${cells(500)}`, n: 5 };
+function cargo(from, qty, old) {
+  const n = old ? 5 : 1;                                                // LOT = 지그 1개 (예전 LOT 은 지그 5개)
+  if (from.in) return { kind: "raw", n, qty: n * 10 };
+  if (["포장검사", "포장·출하"].includes(from.proc) || (from.proc === "필름포장" && from.eq)) return { kind: "pack", n: 0, qty: Number(qty || n * 100) };
+  return { kind: "jig", n, qty: Number(qty || n * 100) };
 }
-function move(lot, from, to, qty) {
-  const c = cargo(lot, from, qty), nm = (l) => (l.in ? "입고" : l.out ? "출하 완료" : l.proc + (l.eq ? "" : " 대기"));
+// 같이 실은 것 전부의 이름: 같은 박스면 "L-261227-02 지그 1·2·3"
+function loadName(js) {
+  const n = js.reduce((a, j) => a + j.c.n, 0), qty = js.reduce((a, j) => a + j.c.qty, 0).toLocaleString("ko-KR"), k = js[0].c.kind;
+  const box = (l) => (/^L-\d{6}-\d+-\d$/.test(l) ? l.slice(0, -2) : l), b = [...new Set(js.map((j) => box(j.lot)))];
+  const name = js.length === 1 ? js[0].lot : b.length === 1 ? `${b[0]} 지그 ${js.map((j) => j.lot.slice(-1)).sort().join("·")}` : `${js[0].lot} 외 ${js.length - 1}`;
+  return { name, n, raw: k === "raw", txt: k === "raw" ? `원장 ${qty}장` : k === "pack" ? `포장된 셀 ${qty}개` : `지그 ${n}/${AMR_CAP}개 · 셀 ${qty}개` };
+}
+function move(lot, from, to, qty, old) {
+  const c = cargo(from, qty, old), nm = (l) => (l.in ? "입고" : l.out ? "출하 완료" : l.proc + (l.eq ? "" : " 대기"));
   const a = spot(from, 1), b = spot({ z: a.z, ...to }, -1);
-  jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq });
+  jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq, key: `${from.eq || from.proc || "in"}>${to.proc || "out"}>${c.kind}`, z: a.z, next: to.proc, from: from.eq || `${from.proc || "in"}` });
 }
 function say(a) {
-  const j = a.job, h = a.state === "carry" ? `<b>${j.lot}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.lot} 가지러` : a.state === "home" ? " · 복귀" : ` · 대기 (지그 0/${AMR_CAP})`}</small>`;
+  const j = a.job, h = a.state === "carry" ? `<b>${j.c.name}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.c.name} 가지러` : a.state === "home" ? " · 복귀" : " · 대기"}</small>`;
   if (a.tag.dataset.h !== h) { a.tag.dataset.h = h; a.tag.innerHTML = h; a.tag.className = "amr" + (a.state === "carry" ? " on" : ""); }
 }
 function stepAmrs(t, dt) {
-  const fast = replaying ? 34 : 5.5, held = new Set(amrs.filter((a) => a.job).map((a) => a.job.lot));
-  for (let n = 0; n < jobs.length; n++) {                               // 일 배정: 같은 LOT은 앞 이동이 끝난 뒤, 가까운 빈 AMR부터
-    const j = jobs[n]; if (held.has(j.lot)) continue; held.add(j.lot);
-    const free = amrs.filter((a) => !a.job).sort((x, y) => Math.abs(x.g.position.x - j.a.x) - Math.abs(y.g.position.x - j.a.x))[0]; if (!free) break;
-    jobs.splice(n--, 1); free.job = j; go3(free, "fetch", j.a);
+  const fast = replaying ? 40 : 5.5, held = new Set(amrs.filter((a) => a.job).flatMap((a) => a.job.lots));
+  for (;;) {                                                            // 배차: 빈 AMR과 가장 가까운 지그를 짝짓는다 (같은 LOT은 앞 이동이 끝난 뒤)
+    const seen = new Set(held), taken = new Set(amrs.filter((a) => a.state === "fetch").map((a) => a.job.from)); let best = null;
+    jobs.forEach((j) => { if (seen.has(j.lot)) return; seen.add(j.lot); if (taken.has(j.from)) return;      // 한 설비 앞에는 한 대만 간다 (그동안 나온 지그는 다음 차에)
+      amrs.forEach((a) => { if (a.job) return; const d = Math.abs(a.g.position.x - j.a.x) + Math.abs(a.g.position.z - j.a.z); if (!best || d < best.d - 0.01) best = { d, a, j }; }); });
+    if (!best) break;
+    const seen2 = new Set(held), pick = [];                             // 그 자리에 나와 있는 같은 방향의 지그를 5개까지 같이 싣는다
+    jobs.forEach((j) => { const first = !seen2.has(j.lot); seen2.add(j.lot); if (first && j.key === best.j.key && (j === best.j || pick.reduce((s, x) => s + (x.c.n || 1), 0) + (j.c.n || 1) <= AMR_CAP)) pick.push(j); });
+    if (!pick.includes(best.j)) pick.unshift(best.j);
+    pick.forEach((j) => { jobs.splice(jobs.indexOf(j), 1); held.add(j.lot); });
+    const same = pick.every((j) => j.to === best.j.to), stop = same ? best.j : { b: spot({ proc: best.j.next, z: best.j.z }, -1), to: null };
+    best.a.job = { from: best.j.from, lots: pick.map((j) => j.lot), a: best.j.a, b: stop.b, to: stop.to, way: same ? best.j.way : best.j.way.replace(/→ .*/, `→ ${best.j.next}`), c: loadName(pick), show: pick.some((j) => j.show), done: () => pick.forEach((j) => j.done && j.done()) };
+    go3(best.a, "fetch", best.j.a);
   }
   amrs.forEach((a) => {
     a.eyes.forEach((e) => (e.scale.y = !CALM && (t * 0.9 + a.i * 1.3) % 4 < 0.12 ? 0.15 : 1));       // 눈 깜빡
@@ -345,14 +361,15 @@ function stepTalk(a, t) {
   if (a.bub.dataset.h !== h) { a.bub.dataset.h = h; a.bub.innerHTML = h; a.bub.className = "sig " + c; }
 }
 function endTalk(a) { if (!a.talk) return; a.talk.m.sig = 0; a.talk = null; a.dots.forEach((o) => (o.visible = false)); a.lit.color.setHex(0x7ff0ff); a.glow.material.opacity = 0; }
-function go3(a, state, goal) { a.state = state; a.path = route(a.path ? { x: a.g.position.x, z: a.g.position.z, k: near(a.g.position) } : a.at, goal); a.path[0].copy(a.g.position); a.goal = goal; say(a); }
+function go3(a, state, goal) { a.state = state; a.path = route(a.path ? { x: a.g.position.x, z: a.g.position.z, k: near(a.g.position) } : a.at, goal); a.path[0].copy(a.g.position); if (!tall) a.path.forEach((v, n) => { if (n && Math.abs(v.z - corr()) < 0.01) v.z += a.i * 0.8; }); a.goal = goal;      // 앞 통로는 AMR마다 차선을 나눈다
+  say(a); }
 const near = (p) => (Math.abs(p.z - corr()) < 0.05 || p.z > corr() ? null : Math.max(0, Math.min(PROC.length, Math.round(p.x / DX + PROC.length / 2))));
 function clearAmrs() { jobs.length = 0; amrs.forEach((a) => { endTalk(a); a.job = null; a.load.visible = false; a.path = null; a.state = "idle"; a.g.position.copy(dock(a.i)); a.g.rotation.y = tall ? 0 : -Math.PI / 2; a.at = { x: dock(a.i).x, z: dock(a.i).z, k: null }; say(a); }); }
 function detect(locs) {                                  // 지난 갱신과 비교해 자리가 바뀐 LOT만 움직인다
   if (last && !replaying) {
     let n = 0;
-    Object.entries(locs).forEach(([lot, l]) => { const o = last[lot]; if ((!o || o.eq !== l.eq || o.proc !== l.proc) && n++ < 8) move(lot, o || { in: true }, l, l.qty); });
-    Object.entries(last).forEach(([lot, o]) => { if (!locs[lot] && o.proc === "포장·출하" && n++ < 8) move(lot, o, { out: true }, o.qty); });
+    Object.entries(locs).forEach(([lot, l]) => { const o = last[lot]; if ((!o || o.eq !== l.eq || o.proc !== l.proc) && n++ < 40) move(lot, o || { in: true }, l, l.qty, l.old); });
+    Object.entries(last).forEach(([lot, o]) => { if (!locs[lot] && o.proc === "포장·출하" && n++ < 40) move(lot, o, { out: true }, o.qty, o.old); });
   }
   last = locs;
 }
@@ -360,8 +377,8 @@ function detect(locs) {                                  // 지난 갱신과 비
 function stepReplay(t) {
   const R = replaying; if (!R) return; const dt = Math.min(0.1, t - (R.t ?? t)); R.t = t;
   if (R.wait && !jobs.some((j) => j.show) && !amrs.some((a) => a.job && a.job.show)) R.wait = false;
-  if (jobs.length < 2 && !R.wait) R.u = Math.min(1, R.u + dt / R.dur);            // AMR이 밀리면 시계를 잠깐 멈추고 기다린다
-  while (R.i < R.ev.length && R.ev[R.i].at <= R.u) { const e = R.ev[R.i++]; move(e.lot, e.from, e.to, e.qty); if (e.to.out) jobs[jobs.length - 1].done = () => R.ship++; if (!R.shown && e.from.eq && e.to.eq) { R.shown = true; jobs[jobs.length - 1].show = R.wait = true; } }
+  if (jobs.length < 12 && !R.wait) R.u = Math.min(1, R.u + dt / R.dur);            // AMR이 밀리면 시계를 잠깐 멈추고 기다린다
+  while (R.i < R.ev.length && R.ev[R.i].at <= R.u) { const e = R.ev[R.i++]; move(e.lot, e.from, e.to, e.qty, e.old); if (e.to.out) jobs[jobs.length - 1].done = () => R.ship++; if (!R.shown && e.from.eq && e.to.eq) { R.shown = true; jobs[jobs.length - 1].show = R.wait = true; } }
   R.tick(R.u, R.ship);
   if (R.u >= 1 && !jobs.length && amrs.every((a) => !a.job)) endReplay();
 }
@@ -389,7 +406,7 @@ window.Factory3D = {
       [m.body, m.top].forEach((o) => { o.material.transparent = !!d.off; o.material.opacity = d.dead ? 0.22 : d.off ? 0.4 : 1; });      // 미사용 · 쉬는 예비기는 흐리게
       if (d.dead) { m.body.material.color.setHex(0x55606b); m.top.material.color.setHex(0x55606b); m.lamp.visible = false; }
       m.queue.forEach((q, k) => (q.visible = k < d.wait));
-      m.tray.visible = !!d.lot;
+      m.tray.visible = !!d.lot; m.tray.children.forEach((q, k) => (q.visible = m.tray.children.length === 1 || k < (d.jigs || 0)));
       const p = d.lot ? Math.max(0, Math.min(1, (d.pct || 0) / 100)) : 0;
       if (p < m.goal) m.cur = 0;                         // 새 LOT이면 바닥부터 다시 차오른다
       m.goal = p;
@@ -397,7 +414,7 @@ window.Factory3D = {
     PROC.forEach((p) => { const w = waits[p] || {}, L = waitLabs[p]; L.hidden = !w.n; if (w.n && L.dataset.h !== w.html) { L.dataset.h = w.html; L.innerHTML = w.html; } });
     if (locs) detect(locs);
   },
-  replay(ev, tick, done) { if (!renderer || replaying || !ev.length) return false; clearAmrs(); replaying = { ev, i: 0, ship: 0, u: 0, dur: 24, tick, done }; el.classList.add("rp"); return true; },
+  replay(ev, tick, done) { if (!renderer || replaying || !ev.length) return false; clearAmrs(); replaying = { ev, i: 0, ship: 0, u: 0, dur: 40, tick, done }; el.classList.add("rp"); return true; },
   stop() { if (replaying) endReplay(); },
 };
 window.dispatchEvent(new Event("factory3d-ready"));
