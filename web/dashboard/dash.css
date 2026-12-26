@@ -239,3 +239,4 @@ table.t td.nw,table.t td b{white-space:nowrap}
 /* 설비 전용 모델 표시 */
 .md{font-style:normal;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;white-space:nowrap}
 .md.ma{color:#7CC4F2;background:rgba(124,196,242,.13)}.md.mb{color:#D0A2F5;background:rgba(208,162,245,.14)}.md.mc{color:var(--mut);background:#1b2a3b}
+.mr.standby{opacity:.62;border-style:dashed}

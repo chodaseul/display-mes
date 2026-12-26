@@ -988,6 +988,66 @@ def page_line():
 
 
 # =========================================================
+# 예비 설비 (생산관리 승인 → 보전 PM → 품질 승인 → 투입 → 예비 대기)
+# =========================================================
+def page_spare():
+    page_title("Standby machine", "예비 설비", "오래 세워 둔 설비는 바로 켜지 않습니다 · [생산관리] 승인 → [보전] PM → [품질] 승인 뒤에만 LOT을 넣을 수 있습니다")
+    sp = query("select * from v_spare order by equipment_id")
+    if sp.empty:
+        st.info("예비 설비가 없습니다.")
+        return
+    kst = lambda v: "" if pd.isna(v) else f"{pd.to_datetime(v).tz_convert('Asia/Seoul'):%m-%d %H:%M}"
+    for r in sp.itertuples():
+        section(f"{r.name} · {r.state}", f"{r.process} 예비기 · 주 설비 {r.main_name} ({r.main_status})")
+        step = {"예비 대기": 0, "PM 대기": 1, "품질 대기": 2, "투입 중": 3}[r.state]
+        for i, (col, (name, dept, at)) in enumerate(zip(st.columns(4), [("투입 승인", "생산관리", r.approved_at), ("PM", "보전", r.pm_at if step >= 2 else None),
+                                                                      ("시료 확인 · 승인", "품질", r.qa_at), ("투입 → 예비 대기", "생산관리", None)])):
+            with col, st.container(border=True):
+                st.markdown(f"**{i + 1}. {name}**")
+                st.caption(f"[{dept}] {kst(at)}")
+                (st.success if i < step else st.warning if i == step else st.info)("완료" if i < step else "가동 중 · 주 설비 복구 대기" if i == step == 3 and r.main_status == "정지" else "지금 할 일" if i == step and step else "진행 가능" if i == step else "앞 단계 먼저")
+        if r.reason and step:
+            st.caption(f"투입 사유 · {r.reason}")
+        if step == 0:
+            stop = f" · 지금 {(pd.Timestamp.now(tz='UTC') - pd.to_datetime(r.main_stop_at)).total_seconds() / 60:.0f}분째 정지" if r.main_status == "정지" and not pd.isna(r.main_stop_at) else ""
+            st.info(f"**판단 기준** 준비(PM + 품질)에 약 {int(r.prep_min)}분 걸립니다 · 그보다 빨리 고칠 고장이면 켜지 않는 편이 낫습니다{stop}")
+        ws = workers_of({0: "생산관리", 1: "보전", 2: "품질", 3: "생산관리"}[step])
+        with st.form(f"spare_{r.equipment_id}_{step}"):
+            c1, c2 = st.columns([1, 2])
+            w = c1.selectbox("담당자", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x])
+            label, hint = {0: ("투입 사유 (필수)", "예: 1호기 부품 교체 · 반나절 정지 예상"), 1: ("PM 점검 내용 (필수)", "예: 렌즈 청소 · 조명 밝기 · 이송부 점검"),
+                           2: ("시료 확인 결과 (필수)", "예: 표준 시료 20셀 판정 일치"), 3: ("비고", "예: 1호기 복구")}[step]
+            note = c2.text_input(label, placeholder=hint)
+            ok = st.radio("판정", ["합격", "불합격 (PM부터 다시)"], horizontal=True) == "합격" if step == 2 else True
+            if st.form_submit_button(["투입 승인", "PM 완료", "품질 판정 저장", "예비 대기로 전환"][step], type="primary"):
+                if not w or (step < 3 and not note.strip()):
+                    st.error("🔒 담당자와 내용을 모두 입력해야 합니다")
+                elif step == 2:
+                    run("select fn_spare_qa(%s, %s, %s, %s)", (r.equipment_id, w, ok, note), "{result}")
+                else:
+                    run(f"select {['fn_spare_approve', 'fn_spare_pm', '', 'fn_spare_close'][step]}(%s, %s, %s)", (r.equipment_id, w, note), "{result}")
+        if step in (1, 2):
+            with st.expander("투입 취소 [생산관리]"), st.form(f"spare_cancel_{r.equipment_id}"):
+                pc = workers_of("생산관리")
+                w = st.selectbox("담당자", list(pc), format_func=lambda x: pc[x])
+                note = st.text_input("취소 사유", placeholder="예: 1호기가 먼저 복구됨")
+                if st.form_submit_button("투입 취소"):
+                    run("select fn_spare_close(%s, %s, %s)", (r.equipment_id, w, note), "{result}")
+
+    st.divider()
+    section("투입 이력", "준비에 걸린 시간과 예비기가 처리한 LOT")
+    show_df(query("""select r.approved_at as 승인시각, r.equipment_id as 설비, r.reason as 사유, a.name as 승인자,
+                            round(extract(epoch from r.qa_at - r.approved_at) / 60)::int as "준비 시간(분)",
+                            (select count(*) from spare_log l where l.run_id = r.id and l.step = '품질 불합격')::int as "품질 불합격",
+                            (select count(*) from process_history p where p.equipment_id = r.equipment_id and p.started_at >= r.qa_at and p.started_at <= coalesce(r.closed_at, now()))::int as "처리 LOT",
+                            r.status as 상태, r.closed_at as 종료시각
+                     from spare_run r join worker a on a.worker_id = r.approved_by order by r.id desc limit 30"""), "아직 예비 설비를 투입한 적이 없습니다.")
+    with st.expander("단계별 기록"):
+        show_df(query("""select l.at as 시각, r.equipment_id as 설비, l.step as 단계, w.name as 담당, l.note as 내용
+                         from spare_log l join spare_run r on r.id = l.run_id join worker w using (worker_id) order by l.id desc limit 60"""), "기록이 없습니다.")
+
+
+# =========================================================
 # 청소 주기 · 이물 (근거 없는 주기 → 데이터로 정하고, 밀리면 막고, 미룬 결과까지 확인)
 # =========================================================
 def page_clean():
@@ -1533,6 +1593,7 @@ nav = st.navigation({
                 st.Page(page_analysis, title="분석", icon="📊", url_path="analysis"),
                st.Page(page_line, title="설비 대수", icon="🏭", url_path="line")],
     "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm"),
+               st.Page(page_spare, title="예비 설비", icon="🔁", url_path="spare"),
                st.Page(page_clean, title="청소 주기 · 이물", icon="🧹", url_path="clean"),
                st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig")],
     "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],

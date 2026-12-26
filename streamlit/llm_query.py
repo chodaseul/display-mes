@@ -36,6 +36,7 @@ VIEWS = {
     "v_claim_summary": "클레임: claim_id, received_at 접수시각, qr_code, lot_id, defect_name 불량, cause_type 원인추정, status 상태, "
                        "suspect_cells 의심셀, shipped 출하된 의심셀, in_house 접수 때 사내재공, open_holds 아직 HOLD 중인 건수",
     "v_fault_stats": "고장 접수 통계: final_category 분류(설비/MES/네트워크/미분류), team 담당, reports 건수, accuracy_pct 자동분류 정확도",
+    "v_spare": "예비 설비 상태: equipment_id 설비, process 공정, state 단계(예비 대기/PM 대기/품질 대기/투입 중), next_dept 다음 담당 부서, reason 투입 사유, main_id 주 설비, main_status 주 설비 상태, prep_min 준비 시간(분)",
     "v_clean_status": "열처리기실 청소 상태: equipment_id 설비, cycle_days 주기(일), age_days 청소 후 며칠째, state 상태(정상/하루 안에 청소/투입 막힘/미루기 승인됨), delay_count 미룬 횟수",
     "v_dot_by_clean_age": "청소 후 며칠째별 이물: equipment_id 설비, day_no 청소 후 며칠째, runs 회차수, cells 셀, dots 이물, dot_pct 이물률%",
     "v_env_daily": "필름포장실 일별: day 날짜, humidity 습도%, temp_c 온도, cells 셀, film 필름불량, film_pct 필름불량률%",

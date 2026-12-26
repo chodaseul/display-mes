@@ -40,7 +40,8 @@ end $$;
 
 insert into app_config(key, value) values ('line_layout_at', now()::text) on conflict (key) do nothing;    -- 이 구성으로 돌기 시작한 시각 (실적 비교용)
 
-create or replace view v_equipment with (security_invoker = true) as
+drop view if exists v_equipment;      -- 031 이 칸을 더하므로, 다시 실행할 때 충돌하지 않게
+create view v_equipment with (security_invoker = true) as
 select e.equipment_id, e.name, e.process, e.status, e.active,
        m.models,                                                 -- null = 공용
        s.std_min, s.jc_min,

@@ -79,7 +79,7 @@ function machineMesh(m0, z) {
     const q = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.13, 0.55), new THREE.MeshStandardMaterial({ color: 0xc3ced9, roughness: 0.6 }));
     q.position.set(x - w2 - 0.42, 0.78 + k * 0.17, z); q.visible = false; scene.add(q); queue.push(q);
   }
-  machines[id] = { group: g, lamp, lampLight, body, glow, tray, bar, barBg, h, data: null, proc, line, models, x, z, w2, queue };
+  machines[id] = { group: g, lamp, lampLight, body, top, glow, tray, bar, barBg, h, spare: !!m0.spare, data: null, proc, line, models, x, z, w2, queue };
 }
 
 function belt(a, b) {
@@ -87,6 +87,7 @@ function belt(a, b) {
   const g = new THREE.Group(); g.position.set(x0, 0, a.z); g.rotation.y = -Math.atan2(b.z - a.z, x1 - x0); scene.add(g);
   const frame = new THREE.Mesh(new THREE.BoxGeometry(len, 0.18, 0.9), new THREE.MeshStandardMaterial({ color: 0x34495f, metalness: 0.15, roughness: 0.5 }));
   frame.position.set(len / 2, 0.55, 0); g.add(frame);
+  g.visible = false;
   const surf = new THREE.Mesh(new THREE.BoxGeometry(len, 0.02, 0.76), new THREE.MeshStandardMaterial({ color: 0x0e161f, roughness: 0.9 }));
   surf.position.set(len / 2, 0.65, 0); g.add(surf);
   [0.25, len - 0.25].forEach((lx) => {
@@ -98,19 +99,21 @@ function belt(a, b) {
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.5), new THREE.MeshStandardMaterial({ color: 0xf0954a, emissive: 0x3a1a05, roughness: 0.5 }));
     t.position.set(0, 0.72, 0); t.visible = false; g.add(t); trays.push({ m: t, off: k / 3 });
   }
-  belts.push({ from: a, to: b, len, trays, run: false });
+  belts.push({ g, from: a, to: b, len, trays, run: false });
 }
 
 // 설비 배치: 전용은 A100 이 뒤쪽, B200 이 앞쪽 · 공용은 가운데
 function layout(list) {
   PROC.forEach((p) => {
-    const own = list.filter((d) => d.proc === p), n = own.length;
+    const own = list.filter((d) => d.proc === p && !d.spare), n = own.length;
+    list.filter((d) => d.proc === p && d.spare).forEach((d, k) => machineMesh(d, DZ * (Math.max(1.25, n - 1) + k)));       // 예비기는 앞쪽
     own.forEach((d, k) => machineMesh(d, n === 1 ? 0 : (k / (n - 1) - 0.5) * 2 * DZ * (n > 3 ? (n - 1) / 2 : 1)));
   });
   const share = (a, b) => !a.models || !b.models || a.models.split(", ").some((m) => b.models.split(", ").includes(m));
   PROC.slice(1).forEach((p, i) => {
     const A = Object.values(machines).filter((m) => m.proc === PROC[i]), B = Object.values(machines).filter((m) => m.proc === p);
-    const same = A.length === B.length && A.every((a, k) => a.models === B[k].models);
+    const main = (l) => l.filter((m) => !m.spare);
+    const same = main(A).length === A.length && main(B).length === B.length && A.length === B.length && A.every((a, k) => a.models === B[k].models);
     A.forEach((a, k) => B.forEach((b, l) => { if (same ? k === l : share(a, b)) belt(a, b); }));
   });
 }
@@ -225,13 +228,14 @@ window.Factory3D = {
       const c = COL[d.lampCls] ?? COL.ok;
       m.lamp.material.color.setHex(c); m.lamp.material.emissive.setHex(c); m.lampLight.color.setHex(c);
       m.body.material.emissive.setHex(d.status === "정지" ? 0x3a0f0c : d.status === "주의" ? 0x2a1f08 : 0x000000);
+      [m.body, m.top].forEach((o) => { o.material.transparent = !!d.off; o.material.opacity = d.off ? 0.35 : 1; });      // 쉬는 예비기는 흐리게
       m.queue.forEach((q, k) => (q.visible = k < d.wait));
       m.tray.visible = !!d.lot;
       m.bar.visible = m.barBg.visible = !!d.lot;
       const p = Math.max(0.0001, Math.min(1, (d.pct || 0) / 100));
       m.bar.scale.x = p; m.bar.position.x = -0.9 + 0.9 * p;
     });
-    belts.forEach((b) => { b.run = !!((b.from.data || {}).run || (b.to.data || {}).wait); });
+    belts.forEach((b) => { b.g.visible = !((b.from.data || {}).off || (b.to.data || {}).off); b.run = (b.to.data || {}).status !== "정지" && !!((b.from.data || {}).run || (b.to.data || {}).wait); });
   },
 };
 window.dispatchEvent(new Event("factory3d-ready"));
