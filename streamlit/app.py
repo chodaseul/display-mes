@@ -897,6 +897,74 @@ def page_claim():
 
 
 # =========================================================
+# 설비 대수: 소요시간을 정하면 LOT 을 흘려 보고 가장 적은 대수를 찾는다
+# =========================================================
+@st.cache_data(ttl=3600, show_spinner="30일치 공장을 돌려 보는 중...")
+def _line_opt(times: tuple, lots: int, target: int):
+    import line_sim as L
+    t = dict(zip(L.PROCS, times))
+    best, r, _ = L.optimize(t, lots, target)
+    three = {p: 3 for p in L.PROCS}
+    low = L.minimum(t, lots)
+    cmp3 = L.avg(t, three, lots) if all(low[p] <= 3 for p in L.PROCS) else None
+    step = []
+    for p in L.PROCS:
+        up = L.avg(t, {**best, p: best[p] + 1}, lots)
+        dn = L.avg(t, {**best, p: best[p] - 1}, lots) if best[p] - 1 >= low[p] else None
+        step.append((p, best[p], r["util"][p], r["wait"][p], r["wait_max"][p], r["lead"] - up["lead"], None if dn is None else dn["wait"][p]))
+    return best, r, three, cmp3, step
+
+
+def page_line():
+    import line_sim as L
+    page_title("Line balance", "설비 대수", "공정마다 걸리는 시간을 정하면 → 30일치 LOT을 흘려 보고 → 줄이 안 길어지는 가장 적은 대수를 찾습니다")
+    section("조건", "LOT 1개(500셀)를 처리하는 시간 · 분")
+    cols = st.columns(6)
+    times = tuple(c.number_input(p, 10, 1440, L.DEFAULT_MIN[p], 10, help=f"셀 1개에 {L.DEFAULT_MIN[p] * 60 / 500:.0f}초꼴") for c, p in zip(cols, L.PROCS))
+    c1, c2 = st.columns(2)
+    lots = c1.slider("하루 LOT", 3, 24, 9, 3, help="순차(8시간)마다 똑같이 나눠 들어옵니다")
+    target = c2.slider("평균 대기 목표 (분 이하)", 10, 240, 60, 10, help="어느 공정에서도 LOT이 평균 이 시간보다 오래 줄 서지 않게")
+    best, r, three, cmp3, step = _line_opt(times, lots, target)
+
+    st.divider()
+    section("추천 대수", "모든 공정의 평균 대기가 목표 이하인 가장 적은 대수")
+    for c, p in zip(st.columns(6), L.PROCS):
+        c.metric(p, f"{best[p]}대", help=f"가동률 {100 * r['util'][p]:.0f}%")
+    n, over = sum(best.values()), max(r["wait"].values()) > target
+    neck = max(L.PROCS, key=lambda p: r["util"][p])
+    line = max(L.PROCS, key=lambda p: r["wait"][p])
+    if over:
+        st.warning("공정당 15대까지 늘려도 목표 대기를 맞추지 못했습니다. 소요시간을 줄이거나 목표를 늘려 보세요.")
+    msg = f"**결과** 모두 {n}대 · 입고부터 출하까지 평균 {r['lead'] / 60:.1f}시간"
+    if cmp3:
+        msg += f" (공정마다 3대씩 18대면 {cmp3['lead'] / 60:.1f}시간)"
+    msg += f"  \n**병목** 가장 바쁜 곳은 {neck} (가동률 {100 * r['util'][neck]:.0f}%) · 줄이 가장 긴 곳은 {line} (평균 {r['wait'][line]:.0f}분)"
+    top = max(step, key=lambda x: x[5])
+    if top[5] >= 10:
+        msg += f"  \n**1대 더 산다면** {top[0]} · LOT 1개가 {top[5]:.0f}분 빨라집니다"
+    else:
+        msg += "  \n**1대 더 산다면** 어디에 사도 LOT 1개가 10분도 안 빨라집니다 · 지금이 적당합니다"
+    st.info(msg)
+    df = pd.DataFrame([{"공정": p, "추천 대수": k, "가동률(%)": round(100 * u), "평균 대기(분)": round(w), "최장 대기(분)": round(x),
+                        "1대 더 사면 빨라지는 시간(분)": max(0, round(g)), "1대 줄이면 평균 대기(분)": "-" if k == 1 else "물량을 못 따라감" if d is None else f"{d:.0f}"}
+                       for p, k, u, w, x, g, d in step])
+    c1, c2 = st.columns(2)
+    with c1:
+        st.caption("공정 앞 평균 대기 (분)")
+        st.bar_chart(df, x="공정", y="평균 대기(분)", sort=False, color="#F0954A", height=240)
+    with c2:
+        st.caption("가동률 (%)")
+        st.bar_chart(df, x="공정", y="가동률(%)", sort=False, color="#6F9FD0", height=240)
+    show_df(df)
+    with st.expander("어떻게 계산했나"):
+        st.markdown("""
+- LOT은 순차마다 한꺼번에 들어오고, 먼저 온 LOT부터 비어 있는 설비로 갑니다. 열처리만 모델별 전용 호기입니다 (A100 / B200).
+- 소요시간은 ±15% 흔들리고, 설비는 평균 5일에 한 번 49분 멈춥니다. 앞 5일은 빼고 30일을 재서, 8번 돌린 평균입니다.
+- 최소 대수에서 시작해 줄이 가장 긴 공정에 1대씩 더하고, 마지막에 뺄 수 있는 설비를 뺍니다.
+- 설비값 · 인원 · 공간은 넣지 않았습니다. 소요시간은 가정값이며 실제 현장 값으로 바꿔야 의미가 있습니다.""")
+
+
+# =========================================================
 # 청소 주기 · 이물 (근거 없는 주기 → 데이터로 정하고, 밀리면 막고, 미룬 결과까지 확인)
 # =========================================================
 def page_clean():
@@ -1439,7 +1507,8 @@ nav = st.navigation({
     "조회 · 분석": [st.Page(page_history, title="작업 실적 조회", icon="📋", url_path="history"),
                 st.Page(page_trace, title="LOT 역추적", icon="🔍", url_path="trace"),
                 st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),
-                st.Page(page_analysis, title="분석", icon="📊", url_path="analysis")],
+                st.Page(page_analysis, title="분석", icon="📊", url_path="analysis"),
+               st.Page(page_line, title="설비 대수", icon="🏭", url_path="line")],
     "설비 보전": [st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm"),
                st.Page(page_clean, title="청소 주기 · 이물", icon="🧹", url_path="clean"),
                st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig")],
