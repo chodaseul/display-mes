@@ -11,11 +11,11 @@
 | 화면 | 주소 |
 |---|---|
 | 관제 화면 (Vercel · 읽기 전용) | https://display-mes.vercel.app |
-| 현장 화면 (Streamlit · 둘러보기 모드) | https://display-mes.streamlit.app |
+| 현장 화면 (Streamlit · 보기 전용) | https://display-mes.streamlit.app |
 | 설비 알람 (Telegram 봇) | `@display_mes_alarm_bot` |
 | 시스템 구성도 · 사용 매뉴얼 (PDF 7쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
 
-> 현장 화면은 누구나 열어 볼 수 있습니다. **둘러보기 모드**에서는 바코드 스캔, 승인, HOLD 같은 버튼을 눌러 볼 수 있고 인터락도 실제 규칙대로 막히지만, 결과는 저장되지 않습니다.
+> 두 화면 모두 누구나 볼 수 있는 **보기 전용**입니다. 현황, 조회, 역추적, 분석은 자유롭게 눌러 볼 수 있습니다. 바코드 스캔, 승인, HOLD 같은 현장 입력 화면도 그대로 보이지만, 입력칸과 버튼은 관리자에게만 열립니다.
 
 ![관제 화면 · 종합](docs/screens/dashboard_home.png)
 
@@ -500,7 +500,7 @@ py -3.12 -m venv .venv
 ### 배포
 | 대상 | 서비스 | 설정 |
 |---|---|---|
-| 현장 작업 화면 | Streamlit Community Cloud | Main file `streamlit/app.py` · Secrets 에 `DATABASE_URL`, `EDIT_KEY`(편집 키, 없으면 둘러보기만) |
+| 현장 작업 화면 | Streamlit Community Cloud | Main file `streamlit/app.py` · Secrets 에 `DATABASE_URL`, `EDIT_KEY`(편집 키, 없으면 보기 전용) |
 | 관제 화면 | Vercel | Root Directory `web/dashboard` |
 
 GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.

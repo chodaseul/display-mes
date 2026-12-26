@@ -96,26 +96,13 @@ def query(sql: str, params=None) -> pd.DataFrame:
         raise DbError(_friendly(e)) from None
 
 
-class _Undo(Exception):
-    pass
-
-
-def call(sql: str, params=None, save=True):
-    """함수 하나를 실행하고 첫 값을 돌려준다. DB 에러 메시지는 DbError 로 바꾼다.
-    save=False: 실제로 실행해 인터락과 결과는 그대로 보여 주되, 끝에서 되돌려 아무것도 남기지 않는다 (둘러보기 모드)."""
-    out = [None]
+def call(sql: str, params=None):
+    """함수 하나를 실행하고 첫 값을 돌려준다. DB 에러 메시지는 DbError 로 바꾼다."""
     try:
-        with _conn() as conn, conn.transaction(), conn.cursor() as cur:
-            if not save:
-                cur.execute("set local statement_timeout = 8000; set local lock_timeout = 2000")
+        with _conn() as conn, conn.cursor() as cur:
             cur.execute(sql, params)
             row = cur.fetchone()
-            out[0] = row[0] if row else None
-            if not save:
-                raise _Undo
-        return out[0]
-    except _Undo:
-        return out[0]
+            return row[0] if row else None
     except (psycopg.OperationalError, psycopg.ProgrammingError) as e:
         raise DbError(_friendly(e)) from None
     except psycopg.Error as e:

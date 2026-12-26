@@ -120,7 +120,7 @@ def page_title(eyebrow: str, title: str, sub: str = ""):
     now = pd.Timestamp.now(tz="Asia/Seoul").strftime("%m-%d %H:%M")
     st.markdown(f"""<div class="hero"><div><div class="eyebrow">{eyebrow}</div><h1>{title}</h1>
 <div class="sub">{sub}</div></div><div class="chips"><span class="chip live">● LIVE</span>
-{"" if can_edit() else '<span class="chip" style="color:#F0C24A">👀 둘러보기 · 저장 안 됨</span>'}<span class="chip">A-Line</span><span class="chip">{now} KST</span></div></div>""", unsafe_allow_html=True)
+{"" if can_edit() else '<span class="chip" style="color:#F0C24A">👀 보기 전용</span>'}<span class="chip">A-Line</span><span class="chip">{now} KST</span></div></div>""", unsafe_allow_html=True)
 
 
 def section(title: str, desc: str = ""):
@@ -165,23 +165,28 @@ def edit_key():
 
 
 def can_edit() -> bool:
-    """저장할 수 있는 사람인가. 배포 사이트는 기본이 둘러보기이고, 편집 키를 넣어야 저장된다. 내 PC에서 켜면 바로 저장."""
+    """입력할 수 있는 사람인가. 배포 사이트는 기본이 보기 전용이고, 편집 키를 넣어야 입력할 수 있다. 내 PC에서 켜면 바로 입력."""
     if edit_key():
         return bool(st.session_state.get("edit_ok"))
     return not Path(__file__).resolve().as_posix().startswith("/mount/src")
 
 
+def locked() -> bool:
+    """보기 전용이면 입력칸과 버튼을 회색으로 잠근다"""
+    return not can_edit()
+
+
 def run(sql, params, ok_msg, rerun=True):
     """DB 함수를 실행. 성공하면 메시지 + 새로고침, 인터락이면 이유를 그대로 보여준다."""
-    save = can_edit()
+    if not can_edit():
+        st.error("🔒 보기 전용입니다")
+        return None
     try:
-        result = call(sql, params, save=save)
+        result = call(sql, params)
     except DbError as e:
         st.error(f"🔒 {e}")
         return None
-    if not save:
-        st.session_state["flash"] = ("success", f"👀 써보기 결과 · {ok_msg.format(result=result)} · 둘러보기 모드라 저장하지 않았습니다")
-    elif isinstance(result, str) and result.startswith("폐기"):
+    if isinstance(result, str) and result.startswith("폐기"):
         st.session_state["flash"] = ("warning", f"⚠️ {result}")
     else:
         st.session_state["flash"] = ("success", ok_msg.format(result=result))
@@ -299,10 +304,14 @@ def page_overview():
 def shipment_section():
     section("출하 확정 · 취소 · 반품", "포장·출하 작업이 끝나면 출하가 확정됩니다 · 확정된 출하는 고치거나 지울 수 없고, 취소와 반품은 따로 기록합니다")
     sh = query("select * from v_shipment order by confirmed_at desc, ship_id desc limit 60")
+    done = sh.rename(columns={"ship_id": "출하번호", "confirmed_at": "확정시각", "lot_id": "LOT", "order_no": "수주", "model_id": "모델", "qty": "셀", "worker_name": "작업자", "state": "상태",
+                              "cancel_reason": "취소 사유", "cancel_by": "취소 승인"})[["출하번호", "확정시각", "LOT", "수주", "모델", "셀", "작업자", "상태", "취소 사유", "취소 승인"]]
+    if not can_edit():
+        show_df(done, "확정된 출하가 없습니다.")
+        return
     t1, t2, t3 = st.tabs(["확정된 출하", "출하 취소 (안 나감) [생산관리]", "반품 입고 (돌아옴) [품질]"])
     with t1:
-        show_df(sh.rename(columns={"ship_id": "출하번호", "confirmed_at": "확정시각", "lot_id": "LOT", "order_no": "수주", "model_id": "모델", "qty": "셀", "worker_name": "작업자", "state": "상태",
-                                   "cancel_reason": "취소 사유", "cancel_by": "취소 승인"})[["출하번호", "확정시각", "LOT", "수주", "모델", "셀", "작업자", "상태", "취소 사유", "취소 승인"]], "확정된 출하가 없습니다.")
+        show_df(done, "확정된 출하가 없습니다.")
     with t2:
         ok = sh[sh.state == "확정"].set_index("ship_id")
         if ok.empty:
@@ -350,8 +359,9 @@ def page_stock():
     else:
         msg = f"마지막 대조 {pd.to_datetime(last.t).tz_convert('Asia/Seoul'):%m-%d %H:%M} · " + ("모두 일치" if not last.bad else f"차이 {int(last.bad)}건")
         (st.error if last.bad else st.success)(msg)
-    if st.button("지금 대조"):
-        run("select fn_erp_recon()", (), "{result}")
+    if can_edit():
+        if st.button("지금 대조"):
+            run("select fn_erp_recon()", (), "{result}")
     st.divider()
     section("전송 실패", "같은 건을 다시 보내도 ERP에는 한 번만 들어갑니다")
     f = query("select id, created_at, kind, item, model_id, lot_id, qty, tries, error from erp_tx where status <> '완료' order by id")
@@ -360,13 +370,14 @@ def page_stock():
     else:
         show_df(f.rename(columns={"id": "번호", "created_at": "발생", "kind": "내용", "item": "재고", "model_id": "모델", "lot_id": "LOT", "qty": "수량", "tries": "시도", "error": "이유"}))
         fi = f.set_index("id")
-        with st.form("resend"):
-            i = st.selectbox("다시 보낼 건", list(fi.index), format_func=lambda x: f"#{x} | {fi.loc[x, 'kind']} | {fi.loc[x, 'lot_id']} | {int(fi.loc[x, 'qty']):+,}")
-            if st.form_submit_button("재전송", type="primary"):
-                run("select fn_erp_resend(%s)", (int(i),), "{result}")
-    with st.expander("전송 기록 · 실패 시연"):
+        if can_edit():
+            with st.form("resend"):
+                i = st.selectbox("다시 보낼 건", list(fi.index), format_func=lambda x: f"#{x} | {fi.loc[x, 'kind']} | {fi.loc[x, 'lot_id']} | {int(fi.loc[x, 'qty']):+,}")
+                if st.form_submit_button("재전송", type="primary"):
+                    run("select fn_erp_resend(%s)", (int(i),), "{result}")
+    with st.expander("전송 기록 · 실패 시연" if can_edit() else "전송 기록"):
         show_df(query("""select created_at as 시각, kind as 내용, item as 재고, model_id as 모델, lot_id as "LOT", qty as 수량, status as 상태 from erp_tx order by id desc limit 60"""), "전송 기록이 없습니다.")
-        if st.button("다음 전송 1건 실패시키기 (시연)"):
+        if can_edit() and st.button("다음 전송 1건 실패시키기 (시연)"):
             run("select fn_erp_fail_demo(1)", (), "{result}")
     st.divider()
     section("반제품 LOT", "외관검사를 합격하고 필름포장을 기다리는 셀 · 원래 LOT과 지그 번호를 같이 저장합니다")
@@ -388,19 +399,20 @@ def makeup_section():
                         ("납기까지", "오늘" if left == 0 else f"{left}일" if left > 0 else f"{-left}일 지남"), ("상태", r.status)])
             if r.status == "계획됨":
                 st.info(f"{r.plan_date:%m-%d} 계획에 넣었습니다 ({r.planned_by}) · 그날 [원장 입고]에서 입고하세요. 날짜를 바꾸려면 다시 저장하면 됩니다.")
-            with st.form(f"makeup_{r.id}"):
-                c1, c2, c3 = st.columns([1, 1, 2])
-                w = c1.selectbox("담당자 (생산관리)", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x])
-                d = c2.date_input("투입일", value=max(today_kst() + timedelta(days=1), r.plan_date or today_kst()), min_value=today_kst())
-                note = c3.text_input("비고 / 안 넣는 사유", placeholder="예: 여유 셀로 채울 수 있음")
-                op = st.radio("처리", ["다음 계획에 넣기", "투입 안 함"], horizontal=True, captions=["투입한 다음 날 안에 출하되는 것이 보통입니다", "사유를 꼭 적어야 합니다"])
-                if st.form_submit_button("저장", type="primary"):
-                    if not w or (op == "투입 안 함" and not note.strip()):
-                        st.error("🔒 담당자를 고르고, 투입하지 않을 때는 사유를 적어야 합니다")
-                    elif op == "투입 안 함":
-                        run("select fn_makeup_skip(%s, %s, %s)", (int(r.id), w, note), "{result}")
-                    else:
-                        run("select fn_makeup_plan(%s, %s, %s, %s)", (int(r.id), w, d, note), "{result}")
+            if can_edit():
+                with st.form(f"makeup_{r.id}"):
+                    c1, c2, c3 = st.columns([1, 1, 2])
+                    w = c1.selectbox("담당자 (생산관리)", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x])
+                    d = c2.date_input("투입일", value=max(today_kst() + timedelta(days=1), r.plan_date or today_kst()), min_value=today_kst())
+                    note = c3.text_input("비고 / 안 넣는 사유", placeholder="예: 여유 셀로 채울 수 있음")
+                    op = st.radio("처리", ["다음 계획에 넣기", "투입 안 함"], horizontal=True, captions=["투입한 다음 날 안에 출하되는 것이 보통입니다", "사유를 꼭 적어야 합니다"])
+                    if st.form_submit_button("저장", type="primary"):
+                        if not w or (op == "투입 안 함" and not note.strip()):
+                            st.error("🔒 담당자를 고르고, 투입하지 않을 때는 사유를 적어야 합니다")
+                        elif op == "투입 안 함":
+                            run("select fn_makeup_skip(%s, %s, %s)", (int(r.id), w, note), "{result}")
+                        else:
+                            run("select fn_makeup_plan(%s, %s, %s, %s)", (int(r.id), w, d, note), "{result}")
     with st.expander("보충 이력"):
         show_df(query("""select order_no as 수주, scrap_lot_id as "폐기한 LOT", cells as "폐기 셀", status as 처리, planned_by as 담당, plan_date as 투입일,
                                 new_lot_id as "채운 LOT", new_lot_status as "지금 공정", note as 비고 from v_makeup order by id desc limit 40"""), "보충 이력이 없습니다.")
@@ -415,16 +427,17 @@ def page_order():
                     ("출하 완료", f"{int((o.status == '출하 완료').sum())} 건"),
                     ("지연 완료", f"{int((o.status == '지연 완료').sum())} 건"),
                     ("누적 출하 셀", f"{int(o.shipped.sum()):,}")])
-    section("수주 등록", "수주 · 납기는 간이 ERP에서만 바뀝니다 · 현장 화면과 관제 화면에서는 고칠 수 없습니다")
-    models = query("select m.model_id, c.name as customer from model m join customer c using (customer_id) order by 1")
-    mi = models.set_index("model_id")
-    with st.form("order"):
-        c1, c2, c3 = st.columns(3)
-        model = c1.selectbox("모델", models.model_id, format_func=lambda m: f"{m} | {mi.loc[m, 'customer']}")
-        qty = c2.number_input("수량 (셀)", min_value=100, step=100, value=1900)
-        due = c3.date_input("납기", value=today_kst() + timedelta(days=7), min_value=today_kst())
-        if st.form_submit_button("수주 등록", type="primary"):
-            run("select fn_order_create(%s, %s, %s)", (model, int(qty), due), "수주 {result} 등록 · 원장 입고에서 LOT을 만드세요")
+    if can_edit():
+        section("수주 등록", "수주 · 납기는 간이 ERP에서만 바뀝니다 · 현장 화면과 관제 화면에서는 고칠 수 없습니다")
+        models = query("select m.model_id, c.name as customer from model m join customer c using (customer_id) order by 1")
+        mi = models.set_index("model_id")
+        with st.form("order"):
+            c1, c2, c3 = st.columns(3)
+            model = c1.selectbox("모델", models.model_id, format_func=lambda m: f"{m} | {mi.loc[m, 'customer']}")
+            qty = c2.number_input("수량 (셀)", min_value=100, step=100, value=1900)
+            due = c3.date_input("납기", value=today_kst() + timedelta(days=7), min_value=today_kst())
+            if st.form_submit_button("수주 등록", type="primary"):
+                run("select fn_order_create(%s, %s, %s)", (model, int(qty), due), "수주 {result} 등록 · 원장 입고에서 LOT을 만드세요")
     st.divider()
     makeup_section()
     st.divider()
@@ -459,10 +472,10 @@ def page_receive():
         with st.form("receive"):
             order_no = st.selectbox("▼ 수주 선택 (모델은 수주를 따라갑니다)", orders.order_no,
                                     format_func=lambda o: f"{o} | {oi.loc[o, 'model_id']} · {oi.loc[o, 'customer_id']} | "
-                                                          f"남은 {int(oi.loc[o, 'remaining']):,}셀 | 납기 {oi.loc[o, 'due_date']} | {oi.loc[o, 'status']}")
-            box_no = st.text_input("고객 박스 번호", placeholder="원장 박스에 붙어 있는 바코드를 찍으세요", max_chars=40)
-            over = st.checkbox("수주 수량을 넘겨도 입고합니다 (경고가 떴을 때만)")
-            if st.form_submit_button("입고", type="primary"):
+                                                          f"남은 {int(oi.loc[o, 'remaining']):,}셀 | 납기 {oi.loc[o, 'due_date']} | {oi.loc[o, 'status']}", disabled=locked())
+            box_no = st.text_input("고객 박스 번호", placeholder="원장 박스에 붙어 있는 바코드를 찍으세요", max_chars=40, disabled=locked())
+            over = st.checkbox("수주 수량을 넘겨도 입고합니다 (경고가 떴을 때만)", disabled=locked())
+            if st.form_submit_button("입고", type="primary", disabled=locked()):
                 run("select fn_receive_for_order(%s, %s, %s)", (order_no, over, box_no), f"고객 번호 {html.escape(box_no.strip().upper())} → " + "우리 박스 {result} 입고 완료 · 가공 대기" + (" · 수주 수량 초과 입고" if over else ""))
     mk = query("select id, order_no, model_id, scrap_lot_id, plan_date from v_makeup where status = '계획됨' order by plan_date, id")
     if not mk.empty:
@@ -470,9 +483,9 @@ def page_receive():
         section("보충 투입 입고", "폐기한 LOT을 채우는 건입니다 · 같은 수주 번호로, 폐기한 지그 수만큼 만들어집니다")
         mi = mk.set_index("id")
         with st.form("makeup_receive"):
-            pick = st.selectbox("▼ 보충 건", mk.id, format_func=lambda i: f"{mi.loc[i, 'plan_date']:%m-%d} 투입 | {mi.loc[i, 'order_no']} · {mi.loc[i, 'model_id']} | {mi.loc[i, 'scrap_lot_id']} 폐기분")
-            mk_no = st.text_input("고객 박스 번호", placeholder="원장 박스에 붙어 있는 바코드를 찍으세요", max_chars=40, key="mk_box_no")
-            if st.form_submit_button("보충 LOT 입고", type="primary"):
+            pick = st.selectbox("▼ 보충 건", mk.id, format_func=lambda i: f"{mi.loc[i, 'plan_date']:%m-%d} 투입 | {mi.loc[i, 'order_no']} · {mi.loc[i, 'model_id']} | {mi.loc[i, 'scrap_lot_id']} 폐기분", disabled=locked())
+            mk_no = st.text_input("고객 박스 번호", placeholder="원장 박스에 붙어 있는 바코드를 찍으세요", max_chars=40, key="mk_box_no", disabled=locked())
+            if st.form_submit_button("보충 LOT 입고", type="primary", disabled=locked()):
                 run("select fn_makeup_receive(%s, %s)", (int(pick), mk_no), "{result} 입고 완료 · 가공 대기")
     st.divider()
     section("가공 대기")
@@ -490,11 +503,11 @@ def scan_box():
     with st.container(border=True):
         section("LOT 바코드 스캔", "찍으면 대기 중인 LOT은 시작, 작업 중인 LOT은 종료됩니다 · 설비는 비어 있는 곳으로 자동 선택 · 불량은 검사기가 셀별로 보냅니다")
         c1, c2 = st.columns([1, 3])
-        wk = c1.selectbox("작업자", list(ws), format_func=lambda w: ws[w], key="scan_worker")
+        wk = c1.selectbox("작업자", list(ws), format_func=lambda w: ws[w], key="scan_worker", disabled=locked())
         with c2.form("scan", clear_on_submit=True, border=False):
             a, b = st.columns([4, 1], vertical_alignment="bottom")
-            code = a.text_input("LOT 바코드", placeholder="여기에 커서를 두고 스캔 (LOT 번호 + Enter)", key="scan_code")
-            ok = b.form_submit_button("확인", type="primary", width="stretch")
+            code = a.text_input("LOT 바코드", placeholder="여기에 커서를 두고 스캔 (LOT 번호 + Enter)", key="scan_code", disabled=locked())
+            ok = b.form_submit_button("확인", type="primary", width="stretch", disabled=locked())
         if ok and code.strip():
             run("select fn_scan(%s, %s)", (code, wk), "{result}")
         r = query("select process, entries, hand, hand_pct from v_entry_ratio where process = '전체'")
@@ -515,11 +528,11 @@ def mix_rule():
         ws = workers_of("품질")
         with st.form("mix_rule"):
             c1, c2 = st.columns(2)
-            cu = c1.selectbox("고객", list(cs.index), format_func=lambda x: f"{x} · {cs[x]} · 지금 {'예외 허용' if x in set(live.customer_id) else '섞지 않음'}")
-            wk = c2.selectbox("[품질] 담당", list(ws), format_func=lambda w: ws[w])
-            note = st.text_input("근거 (필수)", placeholder="예: 고객 승인서 번호와 날짜 / 거둘 때는 이유")
+            cu = c1.selectbox("고객", list(cs.index), format_func=lambda x: f"{x} · {cs[x]} · 지금 {'예외 허용' if x in set(live.customer_id) else '섞지 않음'}", disabled=locked())
+            wk = c2.selectbox("[품질] 담당", list(ws), format_func=lambda w: ws[w], disabled=locked())
+            note = st.text_input("근거 (필수)", placeholder="예: 고객 승인서 번호와 날짜 / 거둘 때는 이유", disabled=locked())
             b1, b2 = st.columns(2)
-            allow, stop = b1.form_submit_button("예외 등록", width="stretch"), b2.form_submit_button("예외 거두기", width="stretch")
+            allow, stop = b1.form_submit_button("예외 등록", width="stretch", disabled=locked()), b2.form_submit_button("예외 거두기", width="stretch", disabled=locked())
             if allow or stop:
                 run("select fn_mix_set(%s, %s, %s, %s)", (cu, wk, bool(allow), note), "{result}")
 
@@ -545,8 +558,8 @@ def lot_process(proc):
         if not over.empty:
             st.warning(f"⏱️ 대기시간 초과 · 필름포장이 막혔습니다: {', '.join(over.lot_id)} · 재세정하면 재검사 없이 바로 필름포장할 수 있습니다 (B급 재작업 횟수에는 들어가지 않습니다)")
             with st.form("reclean"):
-                pick = st.selectbox("재세정할 LOT", list(over.lot_id))
-                if st.form_submit_button("재세정 보내기", type="primary"):
+                pick = st.selectbox("재세정할 LOT", list(over.lot_id), disabled=locked())
+                if st.form_submit_button("재세정 보내기", type="primary", disabled=locked()):
                     run("select fn_reclean_send(%s)", (pick,), "{result}")
     eqs = query("""select e.equipment_id, e.name, e.status, e.models, e.kind, coalesce(p.lot_id, '') busy
                    from v_equipment e left join process_history p on p.equipment_id = e.equipment_id and p.ended_at is null and p.started_at > now() - interval '24 hours'
@@ -586,11 +599,11 @@ def lot_process(proc):
         if row.work_status == "HOLD":
             c1.warning(f"품질 HOLD 중입니다 (클레임 {row.qhold_claims}). [품질] 해제 후 진행할 수 있습니다." if row.qhold
                        else "HOLD 상태입니다. 재개한 뒤 바코드를 찍어 종료합니다.")
-            if c2.button("작업 재개", type="primary", key=f"resume_{lot}", disabled=bool(row.qhold), width="stretch"):
+            if c2.button("작업 재개", type="primary", key=f"resume_{lot}", disabled=locked() or bool(row.qhold), width="stretch"):
                 run("select fn_work_resume(%s)", (lot,), f"{lot} 작업을 재개했습니다.")
         else:
-            reason = c1.text_input("HOLD 사유", placeholder="예: 설비 점검, 자재 대기", key=f"hold_reason_{lot}")
-            if c2.button("HOLD", key=f"hold_{lot}", width="stretch"):
+            reason = c1.text_input("HOLD 사유", placeholder="예: 설비 점검, 자재 대기", key=f"hold_reason_{lot}", disabled=locked())
+            if c2.button("HOLD", key=f"hold_{lot}", width="stretch", disabled=locked()):
                 run("select fn_work_hold(%s, %s)", (lot, reason or None), f"{lot} 작업을 HOLD했습니다.")
 
     # ---------- 손 입력: 스캐너 · 검사기가 안 될 때만
@@ -606,28 +619,28 @@ def lot_process(proc):
             src = wait if kind == "작업 시작" else act
             with st.form(f"hand_{proc}_{kind}"):
                 c1, c2 = st.columns(2)
-                lot = c1.selectbox("LOT", src.lot_id)
-                wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
+                lot = c1.selectbox("LOT", src.lot_id, disabled=locked())
+                wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w], disabled=locked())
                 eq = jig = code = qr = None
                 r = c = 1
                 if kind == "작업 시작":
                     ei = eqs.set_index("equipment_id")
-                    eq = st.selectbox("설비", eqs.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']}{' · ' + ei.loc[e, 'models'].replace('DP-', '') + ' 전용' if ei.loc[e, 'models'] else ''} ({'작업 중 ' + ei.loc[e, 'busy'] if ei.loc[e, 'busy'] else ei.loc[e, 'status']})")
+                    eq = st.selectbox("설비", eqs.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']}{' · ' + ei.loc[e, 'models'].replace('DP-', '') + ' 전용' if ei.loc[e, 'models'] else ''} ({'작업 중 ' + ei.loc[e, 'busy'] if ei.loc[e, 'busy'] else ei.loc[e, 'status']})", disabled=locked())
                 elif kind == "불량":
                     names = query("select r.defect_code, d.name from defect_rule r join defect_code d using (defect_code) where r.process = %s order by 1", (proc,))
                     names = dict(zip(names.defect_code, names.name))
                     if proc == "포장검사":
                         c1, c2 = st.columns(2)
-                        qr = c1.text_input("셀 QR")
-                        code = c2.selectbox("불량", list(names), format_func=lambda x: names[x])
+                        qr = c1.text_input("셀 QR", disabled=locked())
+                        code = c2.selectbox("불량", list(names), format_func=lambda x: names[x], disabled=locked())
                     else:
                         c1, c2, c3, c4 = st.columns([2, 1, 1, 2])
-                        jig = c1.text_input("지그 번호", placeholder="J-0001")
-                        r = c2.number_input("행", 1, 10, 1)
-                        c = c3.number_input("열", 1, 10, 1)
-                        code = c4.selectbox("불량", list(names), format_func=lambda x: names[x])
-                why = st.text_input("사유 (필수)", placeholder="예: 스캐너 배터리 방전, 검사기 카메라 가림")
-                if st.form_submit_button("손으로 입력", type="primary"):
+                        jig = c1.text_input("지그 번호", placeholder="J-0001", disabled=locked())
+                        r = c2.number_input("행", 1, 10, 1, disabled=locked())
+                        c = c3.number_input("열", 1, 10, 1, disabled=locked())
+                        code = c4.selectbox("불량", list(names), format_func=lambda x: names[x], disabled=locked())
+                why = st.text_input("사유 (필수)", placeholder="예: 스캐너 배터리 방전, 검사기 카메라 가림", disabled=locked())
+                if st.form_submit_button("손으로 입력", type="primary", disabled=locked()):
                     if not why.strip():
                         st.error("🔒 손 입력은 사유가 있어야 합니다")
                     elif kind == "작업 시작":
@@ -656,9 +669,9 @@ def jig_wash():
     ws = workers()
     with st.form("wash_start"):
         c1, c2 = st.columns(2)
-        n = c1.number_input("투입 지그 수 (오래 기다린 순)", 1, 50, 20)
-        wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
-        if st.form_submit_button("세척 시작", type="primary"):
+        n = c1.number_input("투입 지그 수 (오래 기다린 순)", 1, 50, 20, disabled=locked())
+        wk = c2.selectbox("작업자", list(ws), format_func=lambda w: ws[w], disabled=locked())
+        if st.form_submit_button("세척 시작", type="primary", disabled=locked()):
             run("select fn_wash_start(%s, %s)", (int(n), wk), "{result}")
     st.divider()
     section("세척 종료")
@@ -670,7 +683,7 @@ def jig_wash():
     else:
         show_df(ow.rename(columns={"wash_id": "세척 번호", "jigs": "지그 수", "worker": "작업자", "started_at": "시작시각", "elapsed": "경과(분)"}))
         wid = st.selectbox("▼ 세척 번호 선택", ow.wash_id)
-        if st.button("세척 종료 → 검사 대기", type="primary"):
+        if st.button("세척 종료 → 검사 대기", type="primary", disabled=locked()):
             run("select fn_wash_end(%s)", (int(wid),), "{result}")
     st.divider()
     section("세척 실적")
@@ -690,11 +703,11 @@ def jig_inspect():
         ii = insp.set_index("carrier_id")
         with st.form("jig_insp"):
             c1, c2 = st.columns(2)
-            j = c1.selectbox("▼ 지그 선택", insp.carrier_id, format_func=lambda x: f"{x} | 사용 {int(ii.loc[x, 'use_count'])}회")
-            skew = c2.number_input("틀어짐 (mm)", 0.0, 5.0, 0.45, 0.05)
+            j = c1.selectbox("▼ 지그 선택", insp.carrier_id, format_func=lambda x: f"{x} | 사용 {int(ii.loc[x, 'use_count'])}회", disabled=locked())
+            skew = c2.number_input("틀어짐 (mm)", 0.0, 5.0, 0.45, 0.05, disabled=locked())
             qs = workers_of("품질")
-            who = st.selectbox("점검자 (품질)", list(qs), format_func=lambda w: qs[w])
-            if st.form_submit_button("판정", type="primary"):
+            who = st.selectbox("점검자 (품질)", list(qs), format_func=lambda w: qs[w], disabled=locked())
+            if st.form_submit_button("판정", type="primary", disabled=locked()):
                 run("select fn_inspect_carrier(%s, %s::numeric, 1.00, %s)", (j, skew, who), j + " 판정: {result}")
     st.divider()
     section("검사 실적")
@@ -774,14 +787,14 @@ def page_seats():
         st.caption("열처리 파손은 설비가 좌표(행·열)를 보냅니다. 여기는 설비가 못 보낸 파손만 사유와 함께 넣는 곳입니다 · 뒤 셀들의 좌석은 한 칸씩 당겨집니다.")
         with st.form("brk"):
             c1, c2, c3 = st.columns(3)
-            row = c1.number_input("행", 1, 10, 1)
-            col = c2.number_input("열", 1, 10, 3)
-            eq = c3.selectbox("보고 설비", query("select equipment_id from equipment where active and process in ('가공','열처리','외관검사') order by 1")["equipment_id"])
+            row = c1.number_input("행", 1, 10, 1, disabled=locked())
+            col = c2.number_input("열", 1, 10, 3, disabled=locked())
+            eq = c3.selectbox("보고 설비", query("select equipment_id from equipment where active and process in ('가공','열처리','외관검사') order by 1")["equipment_id"], disabled=locked())
             ws = workers()
             c1, c2 = st.columns([1, 2])
-            wk = c1.selectbox("작업자", list(ws), format_func=lambda w: ws[w])
-            why = c2.text_input("사유 (필수)", placeholder="예: 꺼내다가 깨짐")
-            if st.form_submit_button("파손 등록", type="primary"):
+            wk = c1.selectbox("작업자", list(ws), format_func=lambda w: ws[w], disabled=locked())
+            why = c2.text_input("사유 (필수)", placeholder="예: 꺼내다가 깨짐", disabled=locked())
+            if st.form_submit_button("파손 등록", type="primary", disabled=locked()):
                 run("select fn_manual_break(%s, %s, %s, %s, %s, %s)", (jig, int(row), int(col), eq, wk, why), "파손 처리 완료 · 뒤 셀 {result}개 좌석 당김")
     st.divider()
     section("파손 이력")
@@ -827,15 +840,15 @@ def page_rework():
                 if r.overdue:
                     st.warning(f"3일 넘게 기다린 셀이 있습니다 ({r.age_days}일째)")
                 if r.ready:
-                    if st.button("REWORK LOT 구성", key=f"build_{r.model_id}", type="primary"):
+                    if st.button("REWORK LOT 구성", key=f"build_{r.model_id}", type="primary", disabled=locked()):
                         run("select fn_rework_lot_build(%s)", (r.model_id,), "REWORK LOT {result} 구성")
                 else:
                     with st.expander("예외: 100셀 전에 구성"):
                         with st.form(f"early_{r.model_id}"):
                             ps = workers_of("생산관리")
-                            who = st.selectbox("승인자 (생산관리)", list(ps), index=None, placeholder="선택하세요", format_func=lambda w: ps[w])
-                            why = st.text_input("사유 (필수)", placeholder="예: 고객 납기 당김 · 모델 단종 전 마감")
-                            if st.form_submit_button(f"{r.cells}셀로 구성 승인"):
+                            who = st.selectbox("승인자 (생산관리)", list(ps), index=None, placeholder="선택하세요", format_func=lambda w: ps[w], disabled=locked())
+                            why = st.text_input("사유 (필수)", placeholder="예: 고객 납기 당김 · 모델 단종 전 마감", disabled=locked())
+                            if st.form_submit_button(f"{r.cells}셀로 구성 승인", disabled=locked()):
                                 if not who or not why.strip():
                                     st.error("🔒 승인자와 사유를 모두 입력해야 합니다")
                                 else:
@@ -859,8 +872,8 @@ def page_rework():
         with st.form("scan", clear_on_submit=True):
             c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
             qr = c1.text_input("이전 QR (바코드 스캐너로 찍으면 바로 입력됩니다)",
-                               placeholder=(todo.current_qr.iloc[0] if not todo.empty else ""))
-            if c2.form_submit_button("스캔", type="primary", width="stretch") and qr.strip():
+                               placeholder=(todo.current_qr.iloc[0] if not todo.empty else ""), disabled=locked())
+            if c2.form_submit_button("스캔", type="primary", width="stretch", disabled=locked()) and qr.strip():
                 run("select fn_rework_scan(%s, %s)", (lot, qr.strip()), "{result}")
         if not todo.empty:
             st.caption("남은 이전 QR: " + ", ".join(todo.current_qr.head(10)) + (" …" if len(todo) > 10 else ""))
@@ -994,7 +1007,7 @@ def page_plan():
                 [["lot_id", "process", "late_min", "step", "next_dept", "passed_by", "acted_by", "action", "at"]]
                 .rename(columns={"lot_id": "원장 박스", "process": "지금 공정", "late_min": "늦은 시간(분)", "step": "단계", "next_dept": "다음 담당", "passed_by": "전달", "acted_by": "조절", "action": "조절 내용", "at": "발생"}))
         todo = dl[dl.next_dept.notna()]
-        if not todo.empty:
+        if can_edit() and not todo.empty:
             ti = todo.set_index("alarm_id")
             aid = st.selectbox("처리할 지연", todo.alarm_id, format_func=lambda x: f"{ti.loc[x, 'lot_id']} | {ti.loc[x, 'step']} | 다음 {ti.loc[x, 'next_dept']}", key="delay_pick")
             with st.form("delay"):
@@ -1021,7 +1034,10 @@ def page_plan():
 | 🔒 확정 | 오늘 · 내일 (원장과 지그를 이미 준비함) | [생산관리] 요청 + **[제조] 반장 승인** |
 | 조정 | 모레부터 발행된 마지막 날까지 | [생산관리] · 사유 필수 |
 | 발행 전 | 그 이후 | 매주 금요일 14시에 다음 주(월~일) 계획 발행 |""")
-    section("계획 변경", "고객 요청으로 바뀌어도 누가 · 언제 · 왜 바꿨는지 남습니다")
+    if can_edit():
+        section("계획 변경", "고객 요청으로 바뀌어도 누가 · 언제 · 왜 바꿨는지 남습니다")
+    else:
+        section("날짜 고르기", "고른 날짜의 박스별 예정 시각을 아래에서 봅니다")
     f = d[d.plan_date >= prod]
     fi = f.set_index(["plan_date", "model_id"])
     days = sorted(f.plan_date.unique())
@@ -1030,19 +1046,20 @@ def page_plan():
     day = c1.selectbox("날짜", days, index=min(2, len(days) - 1), format_func=lambda x: f"{x:%m-%d}" + (" (오늘)" if x == prod else "") + (" 🔒 확정 구간" if lock(x) else ""), key="pl_day")
     model = c2.selectbox("제품", sorted(f.model_id.unique()), key="pl_model")
     now_ = fi.loc[(day, model)]
-    with st.form("plan"):
-        c1, c2 = st.columns(2)
-        lots = c1.number_input(f"투입 박스 (지금 {int(now_.lots)} · 하루 최대 {int(now_.max_lots)})", 0, int(now_.max_lots), int(now_.lots), key=f"pl_{day}_{model}")
-        pm = workers_of("생산관리")
-        wk = c2.selectbox("담당자 (생산관리)", list(pm), format_func=lambda w: pm[w])
-        ap = None
-        if lock(day):
-            bj = query("select worker_id, name from worker where active and dept = '제조' and role = '반장' order by 1")
-            bj = dict(zip(bj.worker_id, bj.name))
-            ap = st.selectbox("확정 구간 승인 ([제조] 반장)", [None] + list(bj), format_func=lambda w: bj.get(w, "승인자 선택"))
-        why = st.text_input("변경 사유 (필수)", placeholder="예: 고객 납품 일정 변경")
-        if st.form_submit_button("계획 변경", type="primary"):
-            run("select fn_plan_set(%s, %s, %s, %s, %s, %s)", (day, model, int(lots), wk, why, ap), "{result} · 시간당 목표를 다시 계산했습니다")
+    if can_edit():
+        with st.form("plan"):
+            c1, c2 = st.columns(2)
+            lots = c1.number_input(f"투입 박스 (지금 {int(now_.lots)} · 하루 최대 {int(now_.max_lots)})", 0, int(now_.max_lots), int(now_.lots), key=f"pl_{day}_{model}")
+            pm = workers_of("생산관리")
+            wk = c2.selectbox("담당자 (생산관리)", list(pm), format_func=lambda w: pm[w])
+            ap = None
+            if lock(day):
+                bj = query("select worker_id, name from worker where active and dept = '제조' and role = '반장' order by 1")
+                bj = dict(zip(bj.worker_id, bj.name))
+                ap = st.selectbox("확정 구간 승인 ([제조] 반장)", [None] + list(bj), format_func=lambda w: bj.get(w, "승인자 선택"))
+            why = st.text_input("변경 사유 (필수)", placeholder="예: 고객 납품 일정 변경")
+            if st.form_submit_button("계획 변경", type="primary"):
+                run("select fn_plan_set(%s, %s, %s, %s, %s, %s)", (day, model, int(lots), wk, why, ap), "{result} · 시간당 목표를 다시 계산했습니다")
     section("박스별 예정 시각", f"{day:%m-%d} · 공정마다 끝나야 하는 시각")
     sl = query("""select no, model_id, kind, process, end_at from prod_plan_slot where plan_date = %s order by no, end_at""", (day,))
     if sl.empty:
@@ -1613,9 +1630,9 @@ def page_claim():
                     c1, c2 = st.columns([1, 2])
                     defects = query("select defect_code, name from defect_code order by defect_code")
                     di = defects.set_index("defect_code")
-                    d = c1.selectbox("불량 내용", defects.defect_code, format_func=lambda x: f"{x} | {di.loc[x, 'name']}")
-                    desc = c2.text_input("고객 내용 (선택)", placeholder="예: 고객 입고검사에서 모서리 크랙 발견")
-                    if st.form_submit_button(f"이 조건으로 클레임 접수 ({basis} · {d_from} ~ {d_to} · {len(sc):,}셀)", type="primary"):
+                    d = c1.selectbox("불량 내용", defects.defect_code, format_func=lambda x: f"{x} | {di.loc[x, 'name']}", disabled=locked())
+                    desc = c2.text_input("고객 내용 (선택)", placeholder="예: 고객 입고검사에서 모서리 크랙 발견", disabled=locked())
+                    if st.form_submit_button(f"이 조건으로 클레임 접수 ({basis} · {d_from} ~ {d_to} · {len(sc):,}셀)", type="primary", disabled=locked()):
                         run("select fn_claim_open_scoped(%s, %s, %s, %s, %s, %s)",
                             (qr.strip(), d, basis, d_from, d_to, desc.strip() or None), "클레임 {result}번 접수 · 사내 재공 자동 HOLD")
             else:
@@ -1661,11 +1678,11 @@ def page_claim():
             hi = op.set_index("hold_id")
             with st.form("qhold_release", clear_on_submit=True):
                 c1, c2 = st.columns(2)
-                h = c1.selectbox("해제할 HOLD", op.hold_id, format_func=lambda x: f"{hi.loc[x, 'lot_id']} · {hi.loc[x, 'kind']} · {int(hi.loc[x, 'cells']):,}셀")
+                h = c1.selectbox("해제할 HOLD", op.hold_id, format_func=lambda x: f"{hi.loc[x, 'lot_id']} · {hi.loc[x, 'kind']} · {int(hi.loc[x, 'cells']):,}셀", disabled=locked())
                 qs = workers_of("품질")
-                who = c2.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda w: qs[w])
-                why = st.text_input("해제 사유 (필수)", placeholder="예: 전수 재검사 · 이상 없음")
-                if st.form_submit_button("HOLD 해제", type="primary"):
+                who = c2.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda w: qs[w], disabled=locked())
+                why = st.text_input("해제 사유 (필수)", placeholder="예: 전수 재검사 · 이상 없음", disabled=locked())
+                if st.form_submit_button("HOLD 해제", type="primary", disabled=locked()):
                     if not who or not why.strip():
                         st.error("🔒 승인자와 사유를 모두 입력해야 합니다")
                     else:
@@ -1674,10 +1691,10 @@ def page_claim():
     section("조사 · 종결", "종결하려면 원인과 조치를 입력하고, 남은 HOLD가 없어야 합니다")
     with st.form("claim_update"):
         c1, c2 = st.columns([1, 3])
-        status = c1.selectbox("상태", ["접수", "조사 중", "종결"], index=["접수", "조사 중", "종결"].index(r.status))
-        root = c2.text_input("원인", value="" if pd.isna(r.root_cause) else str(r.root_cause), placeholder="예: 열처리 2호기 3순차 온도 편차")
-        action = st.text_input("조치", value="" if pd.isna(r.action) else str(r.action), placeholder="예: 동일 회차 재공 전수 재검사, 고객 출하분 교체")
-        if st.form_submit_button("저장"):
+        status = c1.selectbox("상태", ["접수", "조사 중", "종결"], index=["접수", "조사 중", "종결"].index(r.status), disabled=locked())
+        root = c2.text_input("원인", value="" if pd.isna(r.root_cause) else str(r.root_cause), placeholder="예: 열처리 2호기 3순차 온도 편차", disabled=locked())
+        action = st.text_input("조치", value="" if pd.isna(r.action) else str(r.action), placeholder="예: 동일 회차 재공 전수 재검사, 고객 출하분 교체", disabled=locked())
+        if st.form_submit_button("저장", disabled=locked()):
             run("select fn_claim_update(%s, %s, %s, %s)", (int(pick), status, root, action), "클레임 상태: {result}")
 
 
@@ -1786,11 +1803,11 @@ def stopped_lots():
                 qs = workers_of("품질")
                 with st.form(f"stop_ap_{r.process_id}"):
                     c1, c2 = st.columns([1, 2])
-                    w = c1.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x])
-                    note = c2.text_input("확인 내용 (필수)", placeholder="예: 표본 20셀 확인 · 의견대로 폐기")
-                    ok = st.radio("판정", ["폐기 승인", "반려 (이어서 작업)"], horizontal=True) == "폐기 승인"
+                    w = c1.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x], disabled=locked())
+                    note = c2.text_input("확인 내용 (필수)", placeholder="예: 표본 20셀 확인 · 의견대로 폐기", disabled=locked())
+                    ok = st.radio("판정", ["폐기 승인", "반려 (이어서 작업)"], horizontal=True, disabled=locked()) == "폐기 승인"
                     st.caption(f"폐기를 승인하면 {int(r.cells):,}셀이 폐기되고, 지그는 버리지 않고 세척 대기로 갑니다. 같은 수주에 보충 투입이 자동으로 올라갑니다. 되돌릴 수 없습니다.")
-                    if st.form_submit_button("판정 저장", type="primary"):
+                    if st.form_submit_button("판정 저장", type="primary", disabled=locked()):
                         if not w or not note.strip():
                             st.error("🔒 승인자와 확인 내용을 모두 입력해야 합니다")
                         else:
@@ -1801,10 +1818,10 @@ def stopped_lots():
                 ts = workers_of("생산기술")
                 with st.form(f"stop_op_{r.process_id}"):
                     c1, c2 = st.columns([1, 2])
-                    w = c1.selectbox("의견 (생산기술)", list(ts), index=None, placeholder="선택하세요", format_func=lambda x: ts[x])
-                    why = c2.text_input("근거 (필수)", placeholder="예: 이송 중 멈춰 셀 손상 우려 · 정상과 구분 어려움")
-                    op = st.radio("판단", ["폐기", "계속"], horizontal=True, captions=["[품질] 승인으로 넘어갑니다", "복구 후 이어서 작업합니다"])
-                    if st.form_submit_button("의견 올리기", type="primary"):
+                    w = c1.selectbox("의견 (생산기술)", list(ts), index=None, placeholder="선택하세요", format_func=lambda x: ts[x], disabled=locked())
+                    why = c2.text_input("근거 (필수)", placeholder="예: 이송 중 멈춰 셀 손상 우려 · 정상과 구분 어려움", disabled=locked())
+                    op = st.radio("판단", ["폐기", "계속"], horizontal=True, captions=["[품질] 승인으로 넘어갑니다", "복구 후 이어서 작업합니다"], disabled=locked())
+                    if st.form_submit_button("의견 올리기", type="primary", disabled=locked()):
                         if not w or not why.strip():
                             st.error("🔒 의견을 낸 사람과 근거를 모두 입력해야 합니다")
                         else:
@@ -1842,12 +1859,12 @@ def page_spare():
         ws = workers_of({0: "생산관리", 1: "보전", 2: "품질", 3: "생산관리"}[step])
         with st.form(f"spare_{r.equipment_id}_{step}"):
             c1, c2 = st.columns([1, 2])
-            w = c1.selectbox("담당자", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x])
+            w = c1.selectbox("담당자", list(ws), index=None, placeholder="선택하세요", format_func=lambda x: ws[x], disabled=locked())
             label, hint = {0: ("투입 사유 (필수)", "예: 1호기 부품 교체 · 반나절 정지 예상"), 1: ("PM 점검 내용 (필수)", "예: 렌즈 청소 · 조명 밝기 · 이송부 점검"),
                            2: ("시료 확인 결과 (필수)", "예: 표준 시료 20셀 판정 일치"), 3: ("비고", "예: 1호기 복구")}[step]
-            note = c2.text_input(label, placeholder=hint)
-            ok = st.radio("판정", ["합격", "불합격 (PM부터 다시)"], horizontal=True) == "합격" if step == 2 else True
-            if st.form_submit_button(["투입 승인", "PM 완료", "품질 판정 저장", "예비 대기로 전환"][step], type="primary"):
+            note = c2.text_input(label, placeholder=hint, disabled=locked())
+            ok = st.radio("판정", ["합격", "불합격 (PM부터 다시)"], horizontal=True, disabled=locked()) == "합격" if step == 2 else True
+            if st.form_submit_button(["투입 승인", "PM 완료", "품질 판정 저장", "예비 대기로 전환"][step], type="primary", disabled=locked()):
                 if not w or (step < 3 and not note.strip()):
                     st.error("🔒 담당자와 내용을 모두 입력해야 합니다")
                 elif step == 2:
@@ -1857,9 +1874,9 @@ def page_spare():
         if step in (1, 2):
             with st.expander("투입 취소 [생산관리]"), st.form(f"spare_cancel_{r.equipment_id}"):
                 pc = workers_of("생산관리")
-                w = st.selectbox("담당자", list(pc), format_func=lambda x: pc[x])
-                note = st.text_input("취소 사유", placeholder="예: 1호기가 먼저 복구됨")
-                if st.form_submit_button("투입 취소"):
+                w = st.selectbox("담당자", list(pc), format_func=lambda x: pc[x], disabled=locked())
+                note = st.text_input("취소 사유", placeholder="예: 1호기가 먼저 복구됨", disabled=locked())
+                if st.form_submit_button("투입 취소", disabled=locked()):
                     run("select fn_spare_close(%s, %s, %s)", (r.equipment_id, w, note), "{result}")
 
     st.divider()
@@ -1943,11 +1960,11 @@ def page_clean():
     qs = workers_of("품질")
     with t1, st.form("clean_done"):
         c1, c2 = st.columns(2)
-        e = c1.selectbox("설비", list(ci.index), format_func=lab)
+        e = c1.selectbox("설비", list(ci.index), format_func=lab, disabled=locked())
         ws = workers_of("제조", "보전")
-        w = c2.selectbox("청소한 사람", list(ws), format_func=lambda x: ws[x])
-        note = st.text_input("비고", placeholder="예: 챔버 안쪽까지 청소")
-        if st.form_submit_button("청소 완료", type="primary"):
+        w = c2.selectbox("청소한 사람", list(ws), format_func=lambda x: ws[x], disabled=locked())
+        note = st.text_input("비고", placeholder="예: 챔버 안쪽까지 청소", disabled=locked())
+        if st.form_submit_button("청소 완료", type="primary", disabled=locked()):
             run("select fn_clean_done(%s, %s, %s)", (e, w, note), "{result}")
     with t2:
         od = [e for e in ci.index if ci.loc[e, "state"] == "투입 막힘"]
@@ -1956,24 +1973,24 @@ def page_clean():
             st.info("지금 막힌 설비가 없습니다.")
         else:
             with st.form("clean_delay"):
-                e = st.selectbox("설비", od, format_func=lab)
+                e = st.selectbox("설비", od, format_func=lab, disabled=locked())
                 c1, c2 = st.columns(2)
                 rs = workers_of("제조", "생산관리")
-                rq = c1.selectbox("요청자 (제조 · 생산관리)", list(rs), format_func=lambda x: rs[x])
-                ap = c2.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x])
-                why = st.text_input("미루는 사유 (필수)", placeholder="예: 고객 긴급 납기")
-                if st.form_submit_button("하루 미루기 승인", type="primary"):
+                rq = c1.selectbox("요청자 (제조 · 생산관리)", list(rs), format_func=lambda x: rs[x], disabled=locked())
+                ap = c2.selectbox("승인자 (품질)", list(qs), index=None, placeholder="선택하세요", format_func=lambda x: qs[x], disabled=locked())
+                why = st.text_input("미루는 사유 (필수)", placeholder="예: 고객 긴급 납기", disabled=locked())
+                if st.form_submit_button("하루 미루기 승인", type="primary", disabled=locked()):
                     if not ap or not why.strip():
                         st.error("🔒 승인자와 사유를 모두 입력해야 합니다")
                     else:
                         run("select fn_clean_delay(%s, %s, %s, %s)", (e, rq, ap, why), "{result}")
     with t3, st.form("clean_cycle"):
         c1, c2, c3 = st.columns(3)
-        e = c1.selectbox("설비", list(ci.index), format_func=lambda x: f"{ci.loc[x, 'name']} | 지금 {ci.loc[x, 'cycle_days']}일")
-        d = c2.number_input("새 주기 (일)", 1, 30, int(best.iloc[0].cycle_days) if not best.empty else 7)
-        ap = c3.selectbox("승인자 (품질)", list(qs), format_func=lambda x: qs[x])
-        why = st.text_input("근거 (필수)", placeholder="예: 5일째부터 이물 증가 · 하루 손실이 가장 작음")
-        if st.form_submit_button("주기 변경", type="primary"):
+        e = c1.selectbox("설비", list(ci.index), format_func=lambda x: f"{ci.loc[x, 'name']} | 지금 {ci.loc[x, 'cycle_days']}일", disabled=locked())
+        d = c2.number_input("새 주기 (일)", 1, 30, int(best.iloc[0].cycle_days) if not best.empty else 7, disabled=locked())
+        ap = c3.selectbox("승인자 (품질)", list(qs), format_func=lambda x: qs[x], disabled=locked())
+        why = st.text_input("근거 (필수)", placeholder="예: 5일째부터 이물 증가 · 하루 손실이 가장 작음", disabled=locked())
+        if st.form_submit_button("주기 변경", type="primary", disabled=locked()):
             run("select fn_clean_cycle_set(%s, %s, %s, %s)", (e, int(d), ap, why), "{result}")
 
     # ④ 미룬 결과
@@ -2045,11 +2062,11 @@ def page_jig():
             pt = workers_of("생산기술")
             with st.form("jig_decide"):
                 c1, c2, c3 = st.columns([2, 1, 2])
-                j = c1.selectbox("▼ 지그", wait.carrier_id, format_func=lambda x: f"{x} | {wi.loc[x, 'skew_mm']}mm | 사용 {wi.loc[x, 'use_count']}회")
-                dec = c2.radio("결정", ["수리", "폐기"], horizontal=True)
-                who = c3.selectbox("결정자 (생산기술)", list(pt), format_func=lambda w: pt[w])
-                reason = st.text_input("사유", placeholder="예: 프레임 교정으로 복구 가능 / 사용 175회 이상 · 재발 위험")
-                if st.form_submit_button("결정", type="primary"):
+                j = c1.selectbox("▼ 지그", wait.carrier_id, format_func=lambda x: f"{x} | {wi.loc[x, 'skew_mm']}mm | 사용 {wi.loc[x, 'use_count']}회", disabled=locked())
+                dec = c2.radio("결정", ["수리", "폐기"], horizontal=True, disabled=locked())
+                who = c3.selectbox("결정자 (생산기술)", list(pt), format_func=lambda w: pt[w], disabled=locked())
+                reason = st.text_input("사유", placeholder="예: 프레임 교정으로 복구 가능 / 사용 175회 이상 · 재발 위험", disabled=locked())
+                if st.form_submit_button("결정", type="primary", disabled=locked()):
                     run("select fn_jig_decide(%s, %s, %s, %s)", (j, dec, who, reason or None), "{result}")
 
     with tabs[2]:
@@ -2062,9 +2079,9 @@ def page_jig():
             mt = workers_of("보전", "생산기술")
             with st.form("jig_repair"):
                 c1, c2 = st.columns(2)
-                j = c1.selectbox("▼ 수리 끝난 지그", rep_.carrier_id)
-                who = c2.selectbox("수리자 (보전)", list(mt), format_func=lambda w: mt[w])
-                if st.form_submit_button("수리 완료 → 재검사 대기", type="primary"):
+                j = c1.selectbox("▼ 수리 끝난 지그", rep_.carrier_id, disabled=locked())
+                who = c2.selectbox("수리자 (보전)", list(mt), format_func=lambda w: mt[w], disabled=locked())
+                if st.form_submit_button("수리 완료 → 재검사 대기", type="primary", disabled=locked()):
                     run("select fn_jig_repair_done(%s, %s)", (j, who), "{result}")
 
     with tabs[3]:
@@ -2079,12 +2096,12 @@ def page_jig():
             pm = workers_of("생산관리")
             with st.form("jig_scrap"):
                 c1, c2 = st.columns(2)
-                j = c1.selectbox("▼ 지그", ap.carrier_id)
-                who = c2.selectbox("승인자 (생산관리)", list(pm), format_func=lambda w: pm[w])
-                note = st.text_input("반려 사유 (반려할 때만)")
+                j = c1.selectbox("▼ 지그", ap.carrier_id, disabled=locked())
+                who = c2.selectbox("승인자 (생산관리)", list(pm), format_func=lambda w: pm[w], disabled=locked())
+                note = st.text_input("반려 사유 (반려할 때만)", disabled=locked())
                 b1, b2 = st.columns(2)
-                ok = b1.form_submit_button("폐기 승인 · 새 지그 입고", type="primary", width="stretch")
-                no = b2.form_submit_button("반려 → 다시 처리 결정", width="stretch")
+                ok = b1.form_submit_button("폐기 승인 · 새 지그 입고", type="primary", width="stretch", disabled=locked())
+                no = b2.form_submit_button("반려 → 다시 처리 결정", width="stretch", disabled=locked())
                 if ok:
                     run("select fn_jig_scrap_approve(%s, %s, true)", (int(ai.loc[j, "disp_id"]), who), "{result}")
                 if no:
@@ -2231,9 +2248,9 @@ def page_alarm():
     fi = feqs.set_index("equipment_id")
     with st.form("fault"):
         c1, c2 = st.columns([1, 2])
-        feq = c1.selectbox("설비", feqs.equipment_id, format_func=lambda e: f"{e} | {fi.loc[e, 'name']}")
-        fmsg = c2.text_input("고장 내용", placeholder="예: 로봇이 무언정지했어요 / 팝업창 떴어요 / 데이터가 안 올라가요")
-        if st.form_submit_button("접수 · 분류"):
+        feq = c1.selectbox("설비", feqs.equipment_id, format_func=lambda e: f"{e} | {fi.loc[e, 'name']}", disabled=locked())
+        fmsg = c2.text_input("고장 내용", placeholder="예: 로봇이 무언정지했어요 / 팝업창 떴어요 / 데이터가 안 올라가요", disabled=locked())
+        if st.form_submit_button("접수 · 분류", disabled=locked()):
             u = round(urgency(fmsg), 3) if fmsg.strip() else None
             run("select fn_fault_report(%s, %s, %s::numeric)", (feq, fmsg, u), "분류 결과: {result}")
     mi = model_info()
@@ -2266,21 +2283,21 @@ def page_alarm():
         ws = workers_of("보전", "제조", "생산기술", "생산관리", "품질")
         if ri.loc[fid, "status"] == "접수":
             with st.form("fault_start"):
-                who = st.selectbox("조치할 사람", list(ws), format_func=lambda w: ws[w])
-                if st.form_submit_button("조치 시작", type="primary"):
+                who = st.selectbox("조치할 사람", list(ws), format_func=lambda w: ws[w], disabled=locked())
+                if st.form_submit_button("조치 시작", type="primary", disabled=locked()):
                     run("select fn_fault_start(%s, %s)", (int(fid), who), f"#{fid} " + "{result}")
         else:
             with st.form("fault_close"):
                 c1, c2 = st.columns([1, 2])
-                who = c1.selectbox("완료한 사람", list(ws), format_func=lambda w: ws[w])
-                act = c2.text_input("조치 내용 (필수)", placeholder="예: 흡착 패드 교체 후 재가동")
-                if st.form_submit_button("완료", type="primary"):
+                who = c1.selectbox("완료한 사람", list(ws), format_func=lambda w: ws[w], disabled=locked())
+                act = c2.text_input("조치 내용 (필수)", placeholder="예: 흡착 패드 교체 후 재가동", disabled=locked())
+                if st.form_submit_button("완료", type="primary", disabled=locked()):
                     run("select fn_fault_close(%s, %s, %s)", (int(fid), who, act), f"#{fid} " + "{result}")
         with st.expander("분류가 틀렸으면 고치기"):
             c1, c2, c3 = st.columns([3, 1, 1])
             rid = c1.selectbox("접수 선택", fr.report_id, format_func=lambda x: f"#{x} | {ri.loc[x, 'comment']} → {ri.loc[x, 'category']}")
             cat = c2.selectbox("맞는 분류", ["설비", "MES", "네트워크"])
-            if c3.button("수정 저장", width="stretch"):
+            if c3.button("수정 저장", width="stretch", disabled=locked()):
                 run("select fn_fault_correct(%s, %s)", (int(rid), cat), "분류 수정: {result}")
 
     with st.expander("완료된 고장 접수"):
@@ -2295,9 +2312,9 @@ def page_alarm():
     ei = eqs.set_index("equipment_id")
     with st.form("alarm_test"):
         c1, c2 = st.columns([1, 2])
-        eq = c1.selectbox("설비", eqs.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']} ({ei.loc[e, 'status']})")
-        msg = c2.text_input("내용", value="히터 온도 이탈 · 설비 정지")
-        if st.form_submit_button("🚨 상 알람 발생", type="primary"):
+        eq = c1.selectbox("설비", eqs.equipment_id, format_func=lambda e: f"{ei.loc[e, 'name']} ({ei.loc[e, 'status']})", disabled=locked())
+        msg = c2.text_input("내용", value="히터 온도 이탈 · 설비 정지", disabled=locked())
+        if st.form_submit_button("🚨 상 알람 발생", type="primary", disabled=locked()):
             run("select fn_alarm_test(%s, %s)", (eq, msg), "알람 #{result} 발생 · 1차 당직 호출")
 
     st.divider()
@@ -2310,11 +2327,11 @@ def page_alarm():
         oi = opened.set_index("alarm_id")
         aid = st.selectbox("▼ 알람 선택", opened.alarm_id, format_func=lambda x: f"#{x} | {oi.loc[x, 'grade']} | {oi.loc[x, 'message']} | {oi.loc[x, 'status']}")
         b1, b2, b3 = st.columns(3)
-        if b1.button("✅ 확인 (ACK)", width="stretch", disabled=pd.notna(oi.loc[aid, "acked_at"])):
+        if b1.button("✅ 확인 (ACK)", width="stretch", disabled=locked() or pd.notna(oi.loc[aid, "acked_at"])):
             run("select fn_alarm_ack(%s)", (int(aid),), "알람 #" + str(aid) + " {result}")
-        if b2.button("⏫ 지금 다음 단계 호출", width="stretch", disabled=pd.notna(oi.loc[aid, "acked_at"]) or int(oi.loc[aid, "call_level"]) >= 3):
+        if b2.button("⏫ 지금 다음 단계 호출", width="stretch", disabled=locked() or pd.notna(oi.loc[aid, "acked_at"]) or int(oi.loc[aid, "call_level"]) >= 3):
             run("select fn_alarm_call(%s, %s)", (int(aid), int(oi.loc[aid, "call_level"]) + 1), "{result}")
-        if b3.button("🟢 조치 완료 · 해제", type="primary", width="stretch"):
+        if b3.button("🟢 조치 완료 · 해제", type="primary", width="stretch", disabled=locked()):
             run("select fn_alarm_clear(%s)", (int(aid),), "알람 #" + str(aid) + " {result}")
         section("호출 기록", "누가 언제 호출됐고 언제 응답했는지")
         show_df(query("""select c.call_level as 단계, w.name as 당직자, w.role as 역할, c.sent_at as 호출시각, c.responded_at as 응답시각,
@@ -2408,7 +2425,7 @@ if "flash" in st.session_state:
 _ASSETS = Path(__file__).resolve().parent / "assets"
 st.logo(str(_ASSETS / "logo.png"), size="large", icon_image=str(_ASSETS / "icon.png"))
 
-nav = st.navigation({
+MENU = {
     "현황": [st.Page(page_overview, title="생산 현황", icon="📈", url_path="overview", default=True),
              st.Page(page_plan, title="생산계획", icon="🗓️", url_path="plan"),
              st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order"),
@@ -2430,24 +2447,12 @@ nav = st.navigation({
                st.Page(page_clean, title="청소 주기 · 이물", icon="🧹", url_path="clean"),
                st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig")],
     "AI": [st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai")],
-}, expanded=True)
+}
+INPUT = {"receive", "work", "seats", "rework", "claim", "alarm", "spare", "clean", "jig"}      # 입력 화면: 누구나 볼 수 있지만 칸과 버튼은 관리자만
+if locked():
+    MENU.pop("AI")                                    # 내 PC의 Ollama를 쓰는 화면이라 배포 사이트에서는 뺀다
+nav = st.navigation(MENU, expanded=True)
 with st.sidebar:
-    if not can_edit():
-        st.info("**👀 둘러보기 모드**\n\n모든 화면을 보고 버튼도 눌러 볼 수 있습니다. 규칙은 실제로 확인하지만 **저장하지 않습니다.**")
-        if edit_key():
-            with st.expander("편집 열기"), st.form("edit_open", border=False):
-                _k = st.text_input("편집 키", type="password")
-                if st.form_submit_button("열기", width="stretch"):
-                    if hmac.compare_digest(_k.encode(), edit_key().encode()):
-                        st.session_state["edit_ok"] = True
-                        st.rerun()
-                    time.sleep(1.5)
-                    st.error("편집 키가 다릅니다")
-    elif edit_key():
-        st.success("✏️ 편집 모드 · 저장됩니다")
-        if st.button("둘러보기로 돌아가기", width="stretch"):
-            st.session_state.pop("edit_ok", None)
-            st.rerun()
     _eq = query("select count(*) filter (where status = '가동')::int run, count(*)::int total from equipment where active and process not in ('원장 입고','세정')").iloc[0]
     _al = int(query("select count(*) n from alarm where status <> '해제'")["n"][0])
     _wip = int(query("select count(*) n from v_work_queue where work_status <> '대기'")["n"][0])
@@ -2455,4 +2460,21 @@ with st.sidebar:
 <div class="{'warn' if _al else ''}"><b>{_al}</b><span>열린 알람</span></div><div><b>{_wip}</b><span>작업 중 LOT</span></div></div>""",
                 unsafe_allow_html=True)
     st.caption("원장 입고 → 가공 → 열처리 → 외관검사 → 필름포장 → 포장검사 → 포장·출하")
+    if edit_key() and can_edit():
+        if st.button("🔒 보기 전용으로 돌아가기", width="stretch"):
+            st.session_state.pop("edit_ok", None)
+            st.rerun()
+    elif not can_edit():
+        st.caption("👀 보기 전용 · 현황과 조회는 자유롭게, 입력 화면은 보기만 됩니다")
+        if edit_key():
+            with st.expander("관리자"), st.form("edit_open", border=False):
+                _k = st.text_input("편집 키", type="password")
+                if st.form_submit_button("열기", width="stretch"):
+                    if hmac.compare_digest(_k.encode(), edit_key().encode()):
+                        st.session_state["edit_ok"] = True
+                        st.rerun()
+                    time.sleep(1.5)
+                    st.error("편집 키가 다릅니다")
+if locked() and nav.url_path in INPUT:
+    st.info("🔒 **보기 전용** · 현장에서 쓰는 입력 화면입니다. 눌러서 둘러볼 수 있고, 회색 칸과 버튼은 관리자만 쓸 수 있습니다.")
 nav.run()
