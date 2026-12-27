@@ -214,7 +214,7 @@
     if (EXTRA[v]) { if (busy) again = true; else tick(); }                // 그 화면 데이터를 바로 부른다
   }
   // 탭 옆 숫자 = 그 화면에서 지금 봐야 할 것
-  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "설비 세움": "line", "옆 셀 확인": "quality", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
+  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "설비 세움": "line", "옆 셀 확인": "quality", "시간 초과": "line", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
     "지그 부족": "line", "지그 병목": "line", "노후 지그": "line" };
   const areaOf = (x) => AREA[x.tag] || (/알람|접수/.test(x.tag) ? "alarm" : "home");
   function renderTabs() {
@@ -653,7 +653,8 @@
     const lost = failed("alarms", "eq", "queue", "faults", "bwait", "jigs", "holds", "furnace", "clean");
     if (lost.length) ex.push({ g: "중", tag: "불러오기 실패", t: lost.map((k) => SRC_NAME[k]).join(" · "), d: "이 항목은 지금 목록에 빠져 있습니다 · 다음 갱신 때 다시 시도", go: () => {}, rank: -1 });
     S.alarms.filter((a) => a.source_module === "생산계획").forEach((a) => ex.push({ g: a.grade, tag: "생산 지연", t: a.message.replace("생산 지연 · ", ""), d: ((x) => x && x.next_dept ? `${x.next_dept === "[생산관리]" ? `다음 [생산관리] · ${x.process || "공정"} 파트장에게 전달` : `${x.passed_by} 전달 → 다음 [제조] 반장 현장 조절`}` : x && x.action ? `${x.acted_by} 조절: ${x.action} · 따라잡는 중` : `${t(a.occurred_at)}부터 · 따라잡으면 자동 해제`)(S.delay.find((x) => x.alarm_id === a.alarm_id)), go: () => openLot(a.lot_id), rank: 2 }));
-    S.alarms.filter((a) => a.source_module !== "생산계획" && !S.rejo.some((r) => a.message.endsWith(r.qr_code))).forEach((a) => ex.push({ g: a.grade, tag: a.grade + " 알람", t: a.message,
+    S.alarms.filter((a) => a.message.startsWith("표준시간 초과")).forEach((a) => ex.push({ g: a.grade, tag: "시간 초과", t: a.message.replace("표준시간 초과 · ", "").replace(" · 종료 확인 필요", ""), d: "이유를 모름 · 다음은 [제조] 끝났으면 종료 스캔", go: () => openLot(a.lot_id), rank: 1 }));
+    S.alarms.filter((a) => a.source_module !== "생산계획" && !a.message.startsWith("표준시간 초과") && !S.rejo.some((r) => a.message.endsWith(r.qr_code))).forEach((a) => ex.push({ g: a.grade, tag: a.grade + " 알람", t: a.message,
       d: `${a.equipment_id || a.carrier_id || a.source_module} · ${t(a.occurred_at)} · ${a.acked_at ? "확인됨 · 조치 중" : a.call_level ? a.call_level + "차 호출 · 응답 대기 " + mins(a.occurred_at) + "분" : mins(a.occurred_at) + "분째"}`,
       go: () => openAlarm(a.alarm_id), rank: a.message.startsWith("[인명]") ? -2 : a.grade === "상" ? 0 : a.grade === "중" ? 2 : 5 }));
     S.spare.forEach((r) => {

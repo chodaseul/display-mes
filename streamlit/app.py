@@ -149,6 +149,7 @@ USE = {
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
+    "worktime": ("작업자", [("작업자", "시간을 넘긴 작업의 이유 고르기", "입력"), ("생산기술", "공정별 여유 바꾸기", "입력")]),
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
     "box": ("작업자", [("생산관리", "재포장 지시", "입력"), ("작업자", "박스 스캔 → 재포장 · 상차", "입력")]),
@@ -849,6 +850,114 @@ def page_robot():
 
 
 # =========================================================
+# 작업 시간 (셀당 표준시간 × 셀 수보다 오래 걸리는 작업)
+# =========================================================
+OVER_REASON = ["종료를 늦게 찍음", "설비 정지", "파편 · 재확인", "자재 · 지그 대기", "작업이 오래 걸림"]
+OVER_GO = {"종료 확인 필요": ("실물이 끝났으면 LOT을 다시 찍어 종료", "work"), "설비 정지": ("보전이 조치 중인지 확인", "alarm"), "파편 치우기": ("파편을 치우고 세 곳 확인", "robot"), "옆 셀 확인": ("깨진 자리 옆 셀 다시 보기", "robot"),
+           "못 뺀 셀": ("셀을 꺼내고 QR 찍기", "reject"), "멈춘 LOT 의견": ("계속 / 폐기 의견 등록", "spare"), "멈췄다 다시 돎": ("멈춘 만큼 늦어진 것이라 기다리면 됨", "work")}
+
+
+def time_bars(d) -> str:
+    """작업마다 막대 하나: 채운 길이 = 지난 시간, 세로선 = 표준시간, 막대 끝 = 기준시간"""
+    color = {"초과": "#FF8A7A", "표준 넘음": "#F0C24A", "정상": "#5CC8A1", "HOLD": "#8fa1b2"}
+    out = ""
+    for r in d.itertuples():
+        c = color[r.state]
+        tail = f"기준보다 {r.run_min - r.limit_min}분 넘음 · <b>{r.cause}</b> [{r.next_dept}]" if r.state == "초과" else "HOLD 중 · 시간을 세지 않음" if r.state == "HOLD" else f"기준까지 {r.limit_min - r.run_min}분"
+        out += (f'<div class="tb"><div class="tn"><b>{r.equipment_name}</b><span>{r.lot_id} · {r.cells:,}셀</span></div>'
+                f'<div class="tr"><i style="width:{min(100, 100 * r.run_min / max(1, r.limit_min)):.0f}%;background:{c}"></i><u style="left:{100 * r.std_min / max(1, r.limit_min):.0f}%"></u></div>'
+                f'<div class="tv"><b style="color:{c}">{r.run_min}분</b> / 표준 {r.std_min}분<span>{tail}</span></div></div>')
+    return """<style>.tb{display:grid;grid-template-columns:minmax(150px,1.1fr) 2fr minmax(210px,1.5fr);gap:14px;align-items:center;padding:9px 0;border-top:1px solid rgba(143,161,178,.22)}
+        .tn b,.tn span,.tv span{display:block}.tn span,.tv span{font-size:13px;color:#8fa1b2}.tv{font-size:14px}.tv span b{color:#FF8A7A}
+        .tr{position:relative;height:14px;border-radius:7px;background:rgba(143,161,178,.2);overflow:hidden}.tr i{display:block;height:100%}.tr u{position:absolute;top:0;bottom:0;width:2px;background:#eaf2f9}
+        @media(max-width:700px){.tb{grid-template-columns:1fr;gap:5px}}</style>""" + out
+
+
+def page_worktime():
+    page_title("Work time", "작업 시간", "셀당 표준시간에 셀 수를 곱해 끝나야 할 시간을 구하고, 넘은 작업과 그 이유를 찾습니다")
+    d = soft("select * from v_work_time order by (state = '초과') desc, run_min::numeric / greatest(limit_min, 1) desc")
+    lg = soft("select * from v_over where found_at > now() - interval '7 days' order by over_id desc")
+    rl = soft("select * from v_over_rule")
+    if rl.empty:
+        st.info("준비 중입니다.")
+        return
+    procs = [p for p in LOT_PROCESSES if p in set(rl.process)]
+    over = d[d.state == "초과"]
+    todo = lg[lg.reason.isna()]
+    metric_row([("작업 중", f"{len(d)} 건"), ("시간 초과", f"{len(over)} 건"), ("그중 종료 확인 필요", f"{int((over.cause == '종료 확인 필요').sum())} 건"), ("초과 (7일)", f"{len(lg)} 건"),
+                ("종료를 늦게 찍음 (7일)", f"{int((lg.reason == '종료를 늦게 찍음').sum())} 건")])
+    keys = ["now", "why", "rule", "log"]
+    names = {"now": "지금", "why": f"① 이유 고르기 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "rule": "② 여유 바꾸기 [생산기술]", "log": "기록"}
+    tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="wt_tab", label_visibility="collapsed") or "now"
+    t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
+    if tab == "now":
+        section("작업 중", "흰 세로선 = 표준시간 · 막대가 다 차면 기준시간 (표준 + 여유)")
+        if d.empty:
+            st.info("작업 중인 LOT이 없습니다.")
+        else:
+            st.markdown(time_bars(d), unsafe_allow_html=True)
+            for c, g in over.groupby("cause", sort=False):
+                st.warning(f"**{c}** · {', '.join(g.lot_id)} · {OVER_GO[c][0]}")
+                st.page_link(_P[OVER_GO[c][1]], label=f"{_P[OVER_GO[c][1]].title} 화면으로 가기", icon="➡️")
+        section("표준시간", "LOT 1개(100셀) 기준")
+        z = rl.set_index("process").loc[procs].reset_index()
+        z["셀당(초)"] = [f"{x:.1f}" if pd.notna(x) else "회차당" for x in z.sec_per_cell]
+        show_df(z.rename(columns={"process": "공정", "lot_min": "표준(분)", "margin_pct": "여유(%)", "lot_limit": "기준(분)"})[["공정", "셀당(초)", "표준(분)", "여유(%)", "기준(분)"]])
+        st.caption("셀이 적은 LOT은 표준시간도 그만큼 짧아집니다. 열처리는 셀 수와 상관없이 회차 1번의 시간입니다. HOLD로 멈춘 시간은 빼고 셉니다. 여유는 최소 5분입니다.")
+    elif tab == "why":
+        if todo.empty:
+            st.success("이유를 고를 작업이 없습니다.")
+        else:
+            g = todo.set_index("over_id")
+            with st.form("wt_why"):
+                k = st.selectbox("시간을 넘긴 작업", list(g.index), format_func=lambda i: f"{g.lot_id[i]} | {g.equipment_name[i]} | " + (f"{int(g.total_min[i])}분 걸림" if pd.notna(g.total_min[i]) else "작업 중") + f" (표준 {g.std_min[i]}분) | {g.cause[i]}", disabled=locked())
+                c1, c2 = st.columns(2)
+                why = c1.selectbox("실제 이유", OVER_REASON, index=None, placeholder="선택하세요", disabled=locked())
+                ws = workers_of("제조")
+                who = c2.selectbox("확인한 사람 (제조)", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
+                if st.form_submit_button("이유 등록", type="primary", disabled=locked()):
+                    if not who or not why:
+                        st.error("🔒 이유와 확인한 사람을 모두 골라야 합니다")
+                    else:
+                        run("select fn_over_reason(%s, %s, %s)", (int(k), who, why), "{result}")
+        st.caption("시스템이 나눈 원인은 짐작입니다. 현장에서 본 이유를 고르면 공정마다 어떤 이유가 잦은지 모입니다.")
+    elif tab == "rule":
+        g = rl.set_index("process")
+        with st.form("wt_rule"):
+            c1, c2 = st.columns(2)
+            p = c1.selectbox("공정", procs, format_func=lambda x: f"{x} | 표준 {g.lot_min[x]}분 · 지금 여유 {g.margin_pct[x]}% → 기준 {g.lot_limit[x]}분", disabled=locked())
+            pct = c2.number_input("여유 (%)", 10, 200, 30, 5, disabled=locked())
+            c3, c4 = st.columns(2)
+            ws = workers_of("생산기술")
+            who = c3.selectbox("바꾸는 사람 (생산기술)", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
+            note = c4.text_input("이유 (필수)", placeholder="예: 검사 항목이 늘어 시간이 더 걸림", disabled=locked())
+            if st.form_submit_button("여유 바꾸기", type="primary", disabled=locked()):
+                if not who or not note.strip():
+                    st.error("🔒 바꾸는 사람과 이유를 모두 입력해야 합니다")
+                else:
+                    run("select fn_over_rule_set(%s, %s, %s, %s)", (p, who, int(pct), note), "{result}")
+        st.caption("여유가 너무 작으면 정상 작업도 걸리고, 너무 크면 늦게 알게 됩니다. 기록의 실제 시간을 보고 정합니다.")
+    else:
+        if lg.empty:
+            st.info("최근 7일 동안 기준시간을 넘긴 작업이 없습니다.")
+            return
+        section("공정별 이유", "최근 7일 · 건수")
+        c = lg.assign(이유=lg.reason.fillna("확인 전")).groupby(["process", "이유"]).size().reset_index(name="건수")
+        dom = OVER_REASON + ["확인 전"]
+        st.altair_chart(alt.Chart(c).mark_bar(size=20, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("process:N", sort=procs, title=None), x=alt.X("건수:Q", title="건수", axis=alt.Axis(tickMinStep=1, format="d")),
+                        color=alt.Color("이유:N", scale=alt.Scale(domain=dom, range=["#F0954A", "#4C8DD6", "#5CC8A1", "#C98BDB", "#E8C547", "#6b7b8a"]), legend=alt.Legend(orient="top", title=None, columns=3)), order=alt.Order("이유:N"),
+                        tooltip=[alt.Tooltip("process:N", title="공정"), "이유", "건수"]).properties(height=alt.Step(34)), width="stretch")
+        late = lg[lg.reason == "종료를 늦게 찍음"].process.value_counts()
+        if len(late) and late.sum() >= 5 and late.iloc[0] >= 0.4 * late.sum():
+            st.info(f"**발견** 종료를 늦게 찍은 {int(late.sum())}건 중 {int(late.iloc[0])}건이 {late.index[0]}입니다  \n**제안** {late.index[0]} 작업이 끝나는 자리에서 바로 찍을 수 있는지 확인하기")
+        elif len(late):
+            st.caption(f"종료를 늦게 찍은 {int(late.sum())}건은 아직 한 공정에 몰려 있지 않습니다. 한 공정이 40%를 넘으면 여기에 알려 줍니다.")
+        section("넘긴 작업")
+        show_df(lg.assign(found_at=lg.found_at.map(t), ended_at=lg.ended_at.map(t)).rename(columns={"found_at": "찾은 시각", "lot_id": "LOT", "equipment_name": "설비", "cells": "셀", "std_min": "표준(분)", "limit_min": "기준(분)", "total_min": "걸린 시간(분)", "cause": "시스템 판단", "reason": "실제 이유", "reason_by": "확인", "ended_at": "종료"})
+                [["찾은 시각", "LOT", "설비", "셀", "표준(분)", "기준(분)", "걸린 시간(분)", "시스템 판단", "실제 이유", "확인", "종료"]])
+
+
+# =========================================================
 # 직접 써 보기 (가상 공장 잠깐 멈추기 + 내가 넣은 LOT의 다음 할 일)
 # =========================================================
 BLOCK = {"파편": ("로봇이 셀을 놓쳐 설비가 서 있습니다 · ① 파편 치우기 [작업자]", "robot"), "옆 셀": ("깨진 자리의 옆 셀을 다시 봐야 합니다 · ② 옆 셀 확인 [품질]", "robot"),
@@ -1527,9 +1636,12 @@ def lot_process(proc):
     if act.empty:
         st.info("현재 진행 중이거나 HOLD 상태인 작업이 없습니다.")
     else:
-        show_df(act[["lot_id", "model_id", "work_status", "equipment_id", "worker_name", "started_at", "elapsed_min", "in_qty"]]
+        wt = soft("select process_id, limit_min, std_min, state, h.lot_id from v_work_time v join process_history h on h.equipment_id = v.equipment_id and h.process = v.process and h.ended_at is null where v.process = %s", (proc,))
+        ws_ = wt.drop_duplicates("lot_id").set_index("lot_id") if len(wt) else pd.DataFrame(columns=["std_min", "state"])
+        act = act.assign(std=act.lot_id.map(ws_["std_min"]), late=act.lot_id.map(ws_["state"]).map({"초과": "⌛ 초과", "표준 넘음": "표준 넘음"}).fillna(""))
+        show_df(act[["lot_id", "model_id", "work_status", "equipment_id", "worker_name", "started_at", "elapsed_min", "std", "late", "in_qty"]]
                 .rename(columns={"lot_id": "LOT 바코드", "model_id": "모델", "work_status": "상태", "equipment_id": "설비",
-                                 "worker_name": "작업자", "started_at": "시작시각", "elapsed_min": "경과(분)", "in_qty": "In"}))
+                                 "worker_name": "작업자", "started_at": "시작시각", "elapsed_min": "경과(분)", "std": "표준(분)", "late": "시간", "in_qty": "In"}))
         if proc in AFTER_END:
             st.caption(f"작업을 종료하면 자동으로: {AFTER_END[proc]}")
         ai = act.set_index("lot_id")
@@ -2111,6 +2223,10 @@ def page_plan():
 
 def page_hourly():
     page_title("Hourly Output", "시간대별 생산량", "세로 생산량 · 가로 시간대 (08시 시작, 1시간 단위) · 시간당 목표와 비교")
+    ov = soft("select lot_id, process, run_min, std_min, cause, next_dept from v_work_time where state = '초과' order by run_min::numeric / greatest(std_min, 1) desc")
+    if len(ov):
+        st.warning("⌛ 표준시간을 넘겨 아직 실적에 안 올라온 작업이 있습니다  \n" + "  \n".join(f"**{r.process}** {r.lot_id} · {r.run_min}분째 (표준 {r.std_min}분) · {r.cause} [{r.next_dept}]" for r in ov.head(5).itertuples()))
+        st.page_link(_P["worktime"], label="작업 시간 화면으로 가기", icon="➡️")
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     c1, c2, c3 = st.columns([1, 1, 1])
     day = c1.date_input("생산일 (08시 ~ 다음 날 08시)", value=(now - timedelta(hours=8)).date(), key="hr_day")
@@ -3473,6 +3589,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_gate, title="안전복 · 작업 전 점검", icon="🥽", url_path="gate"),
     st.Page(page_receive, title="원장 입고", icon="📥", url_path="receive"),
     st.Page(page_work, title="공정 작업", icon="🛠️", url_path="work"),
+    st.Page(page_worktime, title="작업 시간", icon="⌛", url_path="worktime"),
     st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),
     st.Page(page_rework, title="B급 · REWORK LOT", icon="🏷️", url_path="rework"),
     st.Page(page_box, title="출하 박스 · 재포장", icon="📦", url_path="box"),
