@@ -54,6 +54,8 @@ VIEWS = {
     "v_safety_equipment": "이번 교대 설비 작업 전 점검: equipment_id 설비, process 공정, state 상태(점검 전/정상/조치 대기/재점검 대기), at 점검시각, checked_by 점검자",
     "v_match": "정합성(최근 7일): kind 방법(실물=설비가 직접 센 것/전산끼리), name 곳(불량 배출/투입 수량/공정 안/공정 사이/출하 박스/ERP), rule 맞춰 보는 것, checked 맞춰 본 수, bad 어긋난 수, sample 어긋난 LOT",
     "v_count": "설비가 실물을 센 기록: lot_id, process 공정, method 방법(지그 사진/QR), expected 전산 수, counted 실물 수, result 결과(일치/다름), state 상태(일치/다시 세기 대기/품질 확인 대기/완료), recheck 다시 센 결과(찾음/없음), at 센 시각",
+    "v_robot": "로봇이 놓친 셀 설비별(최근 7일): equipment_id 설비, name 설비명, picks 지금 흡착 패드로 집은 횟수, missed_7d 놓친 셀, dropped_7d 떨어뜨림, vacuum_7d 흡착 실패, per_10k 1만 번당 놓친 셀, need_pad 패드 점검 필요 여부",
+    "v_robot_miss": "로봇이 놓친 셀 하나씩: at 시각, equipment_id 설비, process 공정, lot_id, cell_id, spot 자리 또는 QR, cause 원인(떨어뜨림/흡착 실패)",
     "v_reject": "포장검사 로봇 자동 배출 한 셀씩: lot_id, equipment_id 설비, qr_code, defect_name 불량, bin 배출함(B급함/폐기함), status 결과(지시/배출 확인/실패/오배출/사람 처리), tries 집은 횟수, ordered_at 지시시각, done_at 확인시각, worker_name 처리한 사람",
     "v_sensor_status": "열처리기 온도 센서 지금 값: equipment_id 설비, dev 설정 온도와의 차이(℃), read_at 측정시각, state 상태(정상/주의/이탈/조치 대기/값 없음), lots 로 안의 LOT 수",
     "v_sensor_event": "열처리 온도 이탈 한 건씩: event_id 번호, equipment_id 설비, opened_at 이탈 판정시각, peak_dev 최대 차이(℃), lots HOLD한 LOT 수, open_lots 아직 HOLD인 LOT 수, state 상태(이탈 중/조치 · 판정 대기/조치 대기/판정 대기/완료), fix_note 조치 내용",

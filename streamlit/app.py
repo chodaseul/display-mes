@@ -162,6 +162,7 @@ USE = {
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
     "jig": ("생산기술 · 보전", [("품질", "틀어짐 판정", "입력"), ("생산기술", "수리 / 폐기 결정", "입력"), ("보전", "수리 완료", "입력"), ("생산관리", "지그 폐기", "승인")]),
     "furnace": ("생산기술 · 보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
+    "robot": ("생산기술 · 보전", [("보전", "흡착 패드 교체", "입력")]),
     "line": ("생산기술 · 보전", []),
     "safety": ("안전", [("작업자", "아차사고 등록 (누구나)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "맡은 개선 조치", "입력"), ("생산기술", "맡은 개선 조치", "입력"), ("제조 반장", "맡은 개선 조치", "입력")]),
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
@@ -340,6 +341,7 @@ def page_match():
             st.success("다시 셀 LOT이 없습니다.")
         else:
             g = todo.set_index("count_id")
+            show_df(todo.assign(다른=[what(x) for x in todo.itertuples()]).rename(columns={"count_id": "번호", "lot_id": "LOT", "process": "센 곳", "다른": "다른 셀", "last_seen": "마지막으로 본 곳 → 그 뒤부터 찾기"})[["번호", "LOT", "센 곳", "다른 셀", "마지막으로 본 곳 → 그 뒤부터 찾기"]])
             with st.form("mt_re"):
                 k = st.selectbox("다시 셀 LOT", list(g.index), format_func=lab(g), disabled=locked())
                 c1, c2, c3 = st.columns([1, 1, 2])
@@ -708,6 +710,63 @@ def page_reject():
         t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
         show_df(lg.assign(ordered_at=lg.ordered_at.map(t), done_at=lg.done_at.map(t)).rename(columns={"ordered_at": "지시", "equipment_id": "설비", "lot_id": "LOT", "qr_code": "QR", "defect_name": "불량", "bin": "배출함", "status": "결과", "tries": "집은 횟수", "done_at": "확인", "worker_name": "사람", "reason": "사유"})
                 [["지시", "설비", "LOT", "QR", "불량", "배출함", "결과", "집은 횟수", "확인", "사람", "사유"]], "배출 기록이 없습니다.")
+
+
+# =========================================================
+# 로봇이 놓친 셀 (흡착 실패 · 떨어뜨림)
+# =========================================================
+def page_robot():
+    page_title("Robot miss", "로봇이 놓친 셀", "셀을 떨어뜨리거나 흡착이 안 되면 그 순간 어느 셀인지 기록하고 전산에서 뺍니다 · 지금은 가상 로봇")
+    d = query("select * from v_robot order by equipment_id")
+    miss, picks = int(d.missed_7d.sum()), int(d.picks_7d.sum())
+    metric_row([("놓친 셀 (7일)", f"{miss:,} 셀"), ("떨어뜨림", f"{int(d.dropped_7d.sum()):,} 셀"), ("흡착 실패", f"{int(d.vacuum_7d.sum()):,} 셀"), ("1만 번 집을 때", f"{10000 * miss / picks:.1f} 셀" if picks else "-"), ("패드 점검할 설비", f"{int(d.need_pad.sum())} 대")])
+    if d.need_pad.any():
+        st.error("흡착 패드를 점검해야 합니다: " + ", ".join(d[d.need_pad].name) + " · 8시간 안에 셀을 3번 넘게 놓쳤습니다")
+    keys = ["now", "pad", "log"]
+    names = {"now": "설비별 현황", "pad": f"① 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "기록"}
+    tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="rb_tab", label_visibility="collapsed") or "now"
+    t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
+    if tab == "now":
+        section("설비별", "집은 횟수는 지금 패드로 집은 수")
+        show_df(d.assign(상태=["🔧 패드 점검" if x else "정상" for x in d.need_pad], changed_at=d.changed_at.map(t)).rename(columns={"name": "설비", "process": "공정", "picks": "이 패드로 집은 횟수", "pad_missed": "이 패드로 놓침", "changed_at": "패드 교체", "missed_7d": "7일 놓침", "dropped_7d": "떨어뜨림", "vacuum_7d": "흡착 실패", "per_10k": "1만 번당"})
+                [["상태", "설비", "공정", "이 패드로 집은 횟수", "이 패드로 놓침", "패드 교체", "7일 놓침", "떨어뜨림", "흡착 실패", "1만 번당"]])
+        w = query("select * from v_robot_wear order by from_picks")
+        section("패드를 언제 바꿔야 하나", "이 패드로 몇 번 집었을 때 얼마나 놓치나")
+        w = w[w.picks >= 1000]
+        if len(w) < 2:
+            st.info("아직 자료가 적습니다. 며칠 쌓이면 그래프가 나옵니다.")
+        else:
+            w = w.assign(구간=[f"{int(a) // 1000}천~" if a else "0~" for a in w.from_picks], 놓침=w.per_10k.astype(float), 집은=w.picks, 셀=w.missed)
+            st.altair_chart(alt.Chart(w).mark_bar(size=34, cornerRadiusEnd=4, color="#6FA8FF").encode(x=alt.X("구간:N", sort=None, title="이 패드로 집은 횟수", axis=alt.Axis(labelAngle=0)), y=alt.Y("놓침:Q", title="1만 번 집을 때 놓친 셀"),
+                            tooltip=["구간", alt.Tooltip("놓침:Q", format=".1f", title="1만 번당"), alt.Tooltip("셀:Q", title="놓친 셀"), alt.Tooltip("집은:Q", format=",", title="집은 횟수")]).properties(height=260), width="stretch")
+            base = w[w.from_picks < 6000]
+            b = 10000 * base.missed.sum() / base.picks.sum() if base.picks.sum() else 0
+            hi = w[(w.from_picks >= 6000) & (w["놓침"] >= max(3 * b, 5))]
+            if len(hi):
+                k = int(hi.from_picks.iloc[0])
+                st.info(f"**발견** 6천 번까지는 1만 번에 {b:.1f}셀을 놓치는데, {k // 1000}천 번부터는 {hi['놓침'].iloc[0]:.1f}셀을 놓칩니다  \n**제안** 알람을 기다리지 말고 {k // 1000}천 번쯤에 미리 바꾸기  \n**주의** 가상 로봇의 자료라 실제 교체 시점은 진짜 로봇의 기록으로 다시 봐야 합니다")
+        st.caption("로봇도 모르고 지나간 셀은 다음 공정에서 실물을 셀 때 걸려 HOLD 됩니다 → [정합성]")
+    elif tab == "pad":
+        with st.form("rb_pad"):
+            g = d.sort_values(["need_pad", "picks"], ascending=False).set_index("equipment_id")
+            k = st.selectbox("설비", list(g.index), format_func=lambda e: f"{'🔧 ' if g.need_pad[e] else ''}{g.name[e]} | {int(g.picks[e]):,}번 집음 | {int(g.pad_missed[e])}번 놓침", disabled=locked())
+            c1, c2 = st.columns([1, 2])
+            mt = workers_of("보전")
+            who = c1.selectbox("교체한 사람 (보전)", list(mt), format_func=lambda x: mt[x], index=None, placeholder="선택하세요", disabled=locked())
+            note = c2.text_input("교체 내용 (필수)", placeholder="예: 패드 끝이 닳아 새것으로 교체 · 진공 확인", disabled=locked())
+            if st.form_submit_button("패드 교체 등록", type="primary", disabled=locked()):
+                if not who or not note.strip():
+                    st.error("🔒 교체한 사람과 내용을 모두 입력해야 합니다")
+                else:
+                    run("select fn_pad_change(%s, %s, %s)", (k, who, note), "{result}")
+        st.caption("등록하면 패드 점검 알람이 풀리고, 집은 횟수를 0부터 다시 셉니다.")
+    else:
+        section("놓친 셀", "최근 200개")
+        m = query("select * from v_robot_miss order by miss_id desc limit 200")
+        show_df(m.assign(at=m["at"].map(t)).rename(columns={"at": "시각", "equipment_name": "설비", "process": "공정", "cause": "원인", "lot_id": "LOT", "spot": "자리 / QR", "cell_id": "셀 ID"})[["시각", "설비", "공정", "원인", "LOT", "자리 / QR", "셀 ID"]], "아직 놓친 셀이 없습니다.")
+        section("패드 교체")
+        q = query("select l.at, e.name, l.picks, l.missed, w.name as worker, l.note from robot_pad_log l join equipment e using (equipment_id) join worker w using (worker_id) order by l.id desc limit 100")
+        show_df(q.assign(at=q["at"].map(t)).rename(columns={"at": "시각", "name": "설비", "picks": "집은 횟수", "missed": "놓친 셀", "worker": "교체한 사람", "note": "내용"}), "아직 교체 기록이 없습니다.")
 
 
 # =========================================================
@@ -3250,6 +3309,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig"),
     st.Page(page_safety, title="아차사고 · 개선 조치", icon="⚠️", url_path="safety"),
     st.Page(page_furnace, title="열처리 온도", icon="🌡️", url_path="furnace"),
+    st.Page(page_robot, title="로봇이 놓친 셀", icon="🫳", url_path="robot"),
     st.Page(page_line, title="설비 대수", icon="🏭", url_path="line"),
     st.Page(page_stock, title="재고 · ERP 대조", icon="🔁", url_path="stock"),
     st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),

@@ -83,6 +83,9 @@
       rejr: () => "v_reject_robot?select=*&order=equipment_id",
       claimv: () => "v_claim_summary?select=claim_id,received_at,lot_id,customer_id,defect_name,status,suspect_cells,in_house,open_holds&status=neq." + enc("종결") + "&order=received_at.desc&limit=20",
     },
+    alarm: {
+      robots: () => "v_robot?select=equipment_id,name,picks,pad_missed,missed_7d,dropped_7d,vacuum_7d,per_10k,need_pad&order=equipment_id",
+    },
     env: {
       envr: () => "env_reading?select=read_at,temp_c,humidity&order=read_at.desc&limit=24",
       envd: () => "v_env_daily?select=day,humidity,cells,film,film_pct&order=day.desc&limit=14",
@@ -100,7 +103,7 @@
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
     rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
-    insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈" };
+    insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
     const fail = {};
@@ -190,7 +193,7 @@
       part("temps", ["temps", "tstat"], renderTemps); part("tev", ["tev"], renderTempEvents); part("gauge", ["envr"], renderGauge); part("humid", ["envr"], renderHumid); part("cleans", ["clean"], renderCleans);
       part("dotage", ["dotage"], renderDotAge); part("film", ["envd"], renderFilm);
     } else if (tab === "alarm") {
-      part("alarms", ["alarms"], renderAlarms); part("faults", ["faults"], renderFaults); part("mttr", ["stops", "resp"], renderMttr); part("calls", ["calls"], renderCalls);
+      part("alarms", ["alarms"], renderAlarms); part("robots", ["robots"], renderRobots); part("faults", ["faults"], renderFaults); part("mttr", ["stops", "resp"], renderMttr); part("calls", ["calls"], renderCalls);
     }
   }
 
@@ -385,6 +388,15 @@
   const dayPlan = () => planOf("포장·출하", "plan_cells");
   const planByNow = () => planOf("포장·출하", "target_now");
 
+  // 로봇이 놓친 셀: 설비별 흡착 패드 상태 (최근 7일)
+  function renderRobots() {
+    const PAD = 12000;                                                        // 막대 끝 = 1만 2천 번
+    $("robots").innerHTML = S.robots.map((r) => { const st = r.need_pad ? "bad" : r.picks >= 9000 ? "warn" : "ok";
+      return `<div class="cl ${st}" data-eq="${r.equipment_id}"><div class="cl-h"><b>${esc(r.name)}</b><span style="color:var(--${st})">${r.need_pad ? "패드 점검" : r.picks >= 9000 ? "교체 가까움" : "정상"}</span></div>
+        <div class="v">${fmt(r.missed_7d)}<small>셀 놓침</small></div><div class="prog"><i style="width:${Math.min(100, (r.picks / PAD) * 100)}%;background:var(--${st})"></i></div>
+        <div class="s">이 패드로 ${fmt(r.picks)}번 집음<br>떨어뜨림 ${r.dropped_7d} · 흡착 실패 ${r.vacuum_7d}</div></div>`; }).join("");
+    $("robots").querySelectorAll(".cl").forEach((el) => (el.onclick = () => openEquip(el.dataset.eq)));
+  }
   // 정합성: 설비가 직접 센 실물 = 전산 (최근 7일). 전산끼리 비교한 것은 따로 묶는다
   function renderMatch() {
     const real = S.match.filter((m) => m.kind === "실물"), sys = S.match.filter((m) => m.kind !== "실물"), c = S.caught[0] || {};
