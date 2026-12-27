@@ -102,7 +102,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 치우기", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 치우기", near: "옆 셀 확인", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
@@ -131,6 +131,8 @@
       match: "v_match?select=ord,name,rule,checked,bad,unit,sample,kind&order=ord",
       caught: "v_match_caught?select=wrong_cell,wrong_bin,robot_fail,count_diff,lost,misread",
       shard: "v_shard?select=shard_id,equipment_id,name,lot_id,missed,opened_at,stop_min&cleaned_at=is.null&order=opened_at",
+      near: "v_recheck?select=process_id,lot_id,equipment_id,equipment_name,missed_spot,shard_open&result=is.null&order=process_id",
+      pause: "v_sim_pause?select=until_at&active=is.true",
       rejo: "v_reject?select=lot_id,equipment_id,equipment_name,qr_code,defect_name,bin,status,ordered_at&status=in.(" + enc("실패") + "," + enc("오배출") + ")&order=ordered_at",
       safety: "v_safety_open?select=kind,title,detail,next_dept,at&order=at",
       erpdiff: "v_erp_diff?select=item,model_id,mes_qty,erp_qty,diff,failed_tx,checked_at&order=item",
@@ -212,7 +214,7 @@
     if (EXTRA[v]) { if (busy) again = true; else tick(); }                // 그 화면 데이터를 바로 부른다
   }
   // 탭 옆 숫자 = 그 화면에서 지금 봐야 할 것
-  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "설비 세움": "line", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
+  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "설비 세움": "line", "옆 셀 확인": "quality", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
     "지그 부족": "line", "지그 병목": "line", "노후 지그": "line" };
   const areaOf = (x) => AREA[x.tag] || (/알람|접수/.test(x.tag) ? "alarm" : "home");
   function renderTabs() {
@@ -664,6 +666,7 @@
     S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: 1 }));
     S.match.filter((m) => m.bad && m.kind !== "실물" && m.name !== "ERP").forEach((m) => ex.push({ g: "상", tag: "정합성", t: `${m.name} · ${fmt(m.bad)}건 다름`, d: `${m.rule} · ${m.sample}`, go: () => openMatch(), rank: 0 }));
     S.shard.forEach((r) => ex.push({ g: "상", tag: "설비 세움", t: `${r.name} · 파편 치우기 ${r.stop_min}분째`, d: `${r.lot_id} · ${r.missed} · 다음은 [제조] 치우고 확인`, go: () => openEquip(r.equipment_id), rank: 0 }));
+    Object.values(S.near.reduce((o, r) => ((o[r.process_id] = o[r.process_id] || { ...r, n: 0 }).n++, o), {})).forEach((r) => ex.push({ g: "중", tag: "옆 셀 확인", t: `${r.lot_id} · 다시 볼 옆 셀 ${r.n}개`, d: `${r.equipment_name} · ${r.missed_spot} 깨짐 · 다음은 ${r.shard_open ? "[제조] 파편 치우기" : "[품질] 확인"}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.rejo.forEach((r) => ex.push({ g: "중", tag: "자동 배출", t: `${r.lot_id} · ${r.status === "실패" ? "로봇이 못 뺀 셀" : "잘못 뺀 셀"} ${r.qr_code}`, d: `${r.equipment_name} · ${r.defect_name} → ${r.bin} · 다음은 [제조] 꺼내고 스캔 · ${t(r.ordered_at)}`, go: () => openLot(r.lot_id), rank: 1 }));
     S.repack.forEach((r) => ex.push({ g: "중", tag: "재포장", t: `${r.order_no} · ${r.old_n}박스 ${fmt(r.cells)}셀 → 박스당 ${r.new_qty}셀`, d: `상차 막힘 · 다음은 [제조] 이전 박스 스캔 · ${t(r.requested_at)} 지시`, go: () => openRepack(r), rank: 2 }));
     S.erpdiff.forEach((r) => ex.push({ g: "중", tag: "ERP 차이", t: `${r.item} ${mshort(r.model_id)} · MES ${fmt(r.mes_qty)} / ERP ${fmt(r.erp_qty)}`,

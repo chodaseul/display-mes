@@ -162,10 +162,11 @@ USE = {
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
     "jig": ("생산기술 · 보전", [("품질", "틀어짐 판정", "입력"), ("생산기술", "수리 / 폐기 결정", "입력"), ("보전", "수리 완료", "입력"), ("생산관리", "지그 폐기", "승인")]),
     "furnace": ("생산기술 · 보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
-    "robot": ("생산기술 · 보전", [("작업자", "파편 치우고 확인 → 설비 다시 돌리기", "입력"), ("보전", "흡착 패드 교체", "입력")]),
+    "robot": ("생산기술 · 보전", [("작업자", "파편 치우고 확인 → 설비 다시 돌리기", "입력"), ("품질", "옆 셀 다시 보기", "입력"), ("보전", "흡착 패드 교체", "입력")]),
     "line": ("생산기술 · 보전", []),
     "safety": ("안전", [("작업자", "아차사고 등록 (누구나)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "맡은 개선 조치", "입력"), ("생산기술", "맡은 개선 조치", "입력"), ("제조 반장", "맡은 개선 조치", "입력")]),
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
+    "practice": ("MES 담당자", [("MES 담당자", "가상 공장 잠깐 멈추고 직접 찍어 보기", "입력")]),
     "ai": ("MES 담당자", []),
 }
 LOOK = {"overview": "모두", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장과 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
@@ -235,6 +236,14 @@ def can_edit() -> bool:
     if edit_key():
         return bool(st.session_state.get("edit_ok"))
     return not Path(__file__).resolve().as_posix().startswith("/mount/src")
+
+
+def soft(sql, params=None) -> pd.DataFrame:
+    """새 화면이 DB보다 먼저 배포돼도 다른 화면까지 멈추지 않게: 아직 없는 조회는 빈 표로 본다"""
+    try:
+        return query(sql, params) if params else query(sql)
+    except Exception:
+        return pd.DataFrame()
 
 
 def locked() -> bool:
@@ -715,6 +724,19 @@ def page_reject():
 # =========================================================
 # 로봇이 놓친 셀 (흡착 실패 · 떨어뜨림)
 # =========================================================
+def near_map(g) -> str:
+    """다시 볼 자리를 지그 그림으로: ✕ = 깨진 자리, 노랑 = 다시 볼 자리"""
+    out = ""
+    for jig, x in g.groupby("jig_id"):
+        look = {(int(r.row_no), int(r.col_no)) for r in x.itertuples()}
+        hit = {tuple(int(v) for v in m.split(" ")[-1].split("-")) for m in x.missed_spot if m.startswith(jig)}
+        head = "<tr><th></th>" + "".join(f"<th>{c}</th>" for c in range(1, 11)) + "</tr>"
+        body = "".join(f"<tr><th>{r}</th>" + "".join('<td class="hit">✕</td>' if (r, c) in hit else '<td class="look">●</td>' if (r, c) in look else "<td></td>" for c in range(1, 11)) + "</tr>" for r in range(1, 11))
+        out += f'<div class="nm-t">{jig}</div><table class="nm">{head}{body}</table>'
+    return """<style>.nm-t{font-weight:700;margin:2px 0 4px}table.nm{border-collapse:separate;border-spacing:3px;font-size:11px}table.nm th{color:#7a8794;font-weight:500;border:0;padding:0 4px}
+        table.nm td{width:26px;height:24px;text-align:center;border-radius:4px;background:rgba(127,140,155,.16);border:0;padding:0}table.nm td.look{background:#F0C24A;color:#5b4300}table.nm td.hit{background:#E5484D;color:#fff;font-weight:700}</style>""" + out
+
+
 def page_robot():
     page_title("Robot miss", "로봇이 놓친 셀", "셀을 놓치면 그 순간 어느 셀인지 기록하고 설비를 세웁니다 · 파편을 치웠다고 확인해야 다시 돌아갑니다 · 지금은 가상 로봇")
     d = query("select * from v_robot order by equipment_id")
@@ -723,10 +745,13 @@ def page_robot():
     sh = query("select * from v_shard where cleaned_at is null order by opened_at")
     if len(sh):
         st.error("🔒 파편을 치워야 다시 돌아갑니다: " + ", ".join(f"{x.name} ({x.stop_min}분째 · {x.missed})" for x in sh.itertuples()))
+    rc = soft("select * from v_recheck where result is null order by process_id, row_no, col_no")
+    if len(rc):
+        st.warning("🔍 다시 볼 옆 셀이 있습니다: " + ", ".join(f"{g.equipment_name.iloc[0]} {k} ({len(g)}개)" for k, g in rc.groupby("lot_id")) + " · 다 볼 때까지 그 LOT은 끝낼 수 없습니다")
     if d.need_pad.any():
         st.error("흡착 패드를 점검해야 합니다: " + ", ".join(d[d.need_pad].name) + " · 8시간 안에 셀을 3번 이상 놓쳤습니다")
-    keys = ["now", "shard", "pad", "log"]
-    names = {"now": "설비별 현황", "shard": f"① 파편 치우기 [작업자]{f' · {len(sh)}' if len(sh) else ''}", "pad": f"② 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "기록"}
+    keys = ["now", "shard", "near", "pad", "log"]
+    names = {"now": "설비별 현황", "shard": f"① 파편 치우기 [작업자]{f' · {len(sh)}' if len(sh) else ''}", "near": f"② 옆 셀 확인 [품질]{f' · {len(rc)}' if len(rc) else ''}", "pad": f"③ 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "기록"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="rb_tab", label_visibility="collapsed") or "now"
     t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
     if tab == "now":
@@ -768,6 +793,31 @@ def page_robot():
                     else:
                         run("select fn_shard_clean(%s, %s, %s, %s)", (int(k), who, spots, note), "{result}")
         st.caption("세운 동안에는 하던 LOT을 끝낼 수 없고, 그 설비에서 새 LOT도 시작할 수 없습니다. 시간이 지나도 저절로 풀리지 않습니다.")
+    elif tab == "near":
+        if rc.empty:
+            st.success("다시 볼 셀이 없습니다.")
+        else:
+            lots = rc.groupby("process_id").agg(lot=("lot_id", "first"), eq=("equipment_name", "first"), n=("cell_id", "size"), wait=("shard_open", "first"))
+            pid = st.selectbox("LOT", list(lots.index), format_func=lambda i: f"{lots.lot[i]} | {lots.eq[i]} | 다시 볼 셀 {lots.n[i]}개", key="rb_near") if len(lots) > 1 else lots.index[0]
+            g = rc[rc.process_id == pid]
+            if lots.wait[pid]:
+                st.info("파편을 먼저 치워야 합니다 → [① 파편 치우기]")
+            c1, c2 = st.columns([1, 1.4])
+            with c1:
+                st.markdown(near_map(g), unsafe_allow_html=True)
+            with c2, st.form("rb_near_form"):
+                st.markdown(f"**{lots.lot[pid]}** · 노란 자리만 꺼내 봅니다")
+                spot = {r.cell_id: f"{r.jig_id} {r.row_no}-{r.col_no}" for r in g.itertuples()}
+                bad = st.multiselect("긁힌 셀 (없으면 비워 두세요)", list(spot), format_func=spot.get, placeholder="긁힌 자리만 고르세요", disabled=locked())
+                qa = workers_of("품질")
+                who = st.selectbox("확인한 사람 (품질)", list(qa), format_func=lambda x: qa[x], index=None, placeholder="선택하세요", disabled=locked())
+                note = st.text_input("어떻게 확인했나 (필수)", placeholder="예: 확대경으로 표면을 확인함", disabled=locked())
+                if st.form_submit_button(f"{len(g)}개 모두 확인", type="primary", disabled=locked()):
+                    if not who or not note.strip():
+                        st.error("🔒 확인한 사람과 방법을 모두 입력해야 합니다")
+                    else:
+                        run("select fn_recheck_done(%s, %s, %s, %s)", (int(pid), who, bad, note), "{result}")
+        st.caption("셀이 깨지면 파편이 옆자리로 튈 수 있어 상하좌우와 대각 자리만 다시 봅니다. 긁힌 셀은 폐기합니다. 필름을 씌운 뒤에는 셀이 필름 안에 있어 표시하지 않습니다.")
     elif tab == "pad":
         with st.form("rb_pad"):
             g = d.sort_values(["need_pad", "picks"], ascending=False).set_index("equipment_id")
@@ -789,9 +839,107 @@ def page_robot():
         section("파편을 치운 기록")
         z = query("select * from v_shard where cleaned_at is not null order by shard_id desc limit 200")
         show_df(z.assign(opened_at=z.opened_at.map(t)).rename(columns={"opened_at": "세운 시각", "name": "설비", "lot_id": "LOT", "missed": "놓친 셀", "stop_min": "멈춘 시간(분)", "cleaned_by": "치운 사람", "note": "내용"})[["세운 시각", "설비", "LOT", "놓친 셀", "멈춘 시간(분)", "치운 사람", "내용"]], "아직 기록이 없습니다.")
+        section("옆 셀 확인 기록")
+        y = soft("""select max(checked_at) as at, equipment_name, lot_id, count(*)::int as n, count(*) filter (where result = '이상 없음')::int as good, count(*) filter (where result = '폐기')::int as bad, count(*) filter (where result = '먼저 빠짐')::int as gone, max(checked_by) as who, max(note) as note
+                     from v_recheck where result is not null group by process_id, equipment_name, lot_id order by 1 desc limit 200""")
+        show_df(y if y.empty else y.assign(at=y["at"].map(t)).rename(columns={"at": "시각", "equipment_name": "설비", "lot_id": "LOT", "n": "본 셀", "good": "이상 없음", "bad": "폐기", "gone": "먼저 빠짐", "who": "확인한 사람", "note": "확인 방법"}), "아직 옆 셀 확인 기록이 없습니다.")
         section("패드 교체")
         q = query("select l.at, e.name, l.picks, l.missed, w.name as worker, l.note from robot_pad_log l join equipment e using (equipment_id) join worker w using (worker_id) order by l.id desc limit 100")
         show_df(q.assign(at=q["at"].map(t)).rename(columns={"at": "시각", "name": "설비", "picks": "집은 횟수", "missed": "놓친 셀", "worker": "교체한 사람", "note": "내용"}), "아직 교체 기록이 없습니다.")
+
+
+# =========================================================
+# 직접 써 보기 (가상 공장 잠깐 멈추기 + 내가 넣은 LOT의 다음 할 일)
+# =========================================================
+BLOCK = {"파편": ("로봇이 셀을 놓쳐 설비가 서 있습니다 · ① 파편 치우기 [작업자]", "robot"), "옆 셀": ("깨진 자리의 옆 셀을 다시 봐야 합니다 · ② 옆 셀 확인 [품질]", "robot"),
+         "배출": ("로봇이 못 뺀 셀이 남아 있습니다 · 사람이 꺼내고 QR을 찍어야 합니다", "reject"), "멈춤": ("작업 중에 설비가 멈췄던 LOT입니다 · [생산기술] 의견이 필요합니다", "spare"),
+         "HOLD": ("작업 HOLD 중입니다 · 아래 목록에서 재개해야 합니다", "work")}
+
+
+def next_step(l, busy):
+    """이 LOT으로 지금 할 일 한 줄, 찍을 번호, 먼저 가야 할 화면"""
+    if l.status == "완료":
+        return "끝났습니다 · 출하 박스가 생겼는지 확인하세요", [], "box"
+    if l.hold:
+        return "품질 HOLD 중입니다 · 이유는 [정합성], [열처리 온도], [클레임] 중 한 곳에 있습니다", [], "match"
+    if l.work_status in ("진행", "HOLD"):
+        why = busy[busy.lot_id == l.lot_id].block.iloc[0]
+        if why:
+            return "🔒 " + BLOCK[why][0] + " · 풀고 나서 다시 찍으세요", [], BLOCK[why][1]
+        return f"{l.equipment_name}에서 {l.status} 작업 중 · 시작하고 1분이 지나면 한 번 더 찍어 종료하세요", [l.lot_id], "work"
+    if isinstance(l.free, str):
+        return f"{l.status} 대기 · 비어 있는 설비 {l.free} · 찍으면 시작됩니다", [l.lot_id], "work"
+    b = busy[(busy.process == l.status) & (busy.model_id.isna() | (busy.model_id == l.model_id))]
+    if b.empty:
+        return f"{l.status} 대기 · 지금 쓸 수 있는 설비가 없습니다 · 정지, 파편, 청소, 온도 이탈 중 무엇인지 알람에서 확인하세요", [], "alarm"
+    ok = b[b.block.isna() | (b.block == "")]
+    e = (ok if len(ok) else b).equipment_id.iloc[0]
+    mine = b[b.equipment_id == e]
+    if not len(ok):
+        return f"{l.status} 대기 · {mine.name.iloc[0]}에 있는 {mine.lot_id.iloc[0]}이 막혀 있습니다 · {BLOCK[mine.block.iloc[0]][0]}", [], BLOCK[mine.block.iloc[0]][1]
+    return f"{l.status} 대기 · 설비가 차 있습니다 · {mine.name.iloc[0]}에 있는 LOT {len(mine)}개를 먼저 찍어 끝내세요", list(mine.lot_id), "work"
+
+
+def page_practice():
+    page_title("Practice", "직접 써 보기", "가상 공장을 잠깐 멈추면 LOT을 직접 찍어 볼 수 있습니다 · 시간이 되면 저절로 다시 돌고, 넣은 LOT도 이어받습니다")
+    z = soft("select *, greatest(0, extract(epoch from until_at - now()) / 60)::int as left_min from v_sim_pause order by pause_id desc limit 1")
+    on = len(z) and bool(z.active[0])
+    if not on:
+        section("가상 공장 멈추기", "멈추지 않아도 찍을 수는 있지만, 설비가 가상 LOT으로 차 있는 때가 많습니다")
+        with st.form("pause"):
+            m = st.radio("얼마나 멈출까요?", [30, 60, 120], index=1, format_func=lambda x: f"{x}분", horizontal=True, disabled=locked())
+            if st.form_submit_button("⏸ 멈추고 시작하기", type="primary", disabled=locked()):
+                run("select fn_sim_pause(%s)", (int(m),), "{result}")
+        st.caption("멈춘 동안 화면의 기록은 그대로 남습니다. 다시 돌면 밀린 작업을 원래 시각대로 이어서 처리하므로 실적이 비지 않습니다.")
+        if len(z) and pd.isna(z.ended_at[0]):
+            st.info("5분 안에 다시 돌기 시작합니다.")
+        return
+    till = pd.to_datetime(z.until_at[0]).tz_convert("Asia/Seoul")
+    c1, c2 = st.columns([4, 1], vertical_alignment="center")
+    c1.success(f"⏸ 가상 공장이 멈춰 있습니다 · {till:%H:%M}에 저절로 다시 돕니다 ({int(z.left_min[0])}분 남음)")
+    if c2.button("▶ 지금 다시 돌리기", width="stretch", disabled=locked()):
+        run("select fn_sim_resume()", (), "{result}")
+    who = query("select worker_id, name from worker where worker_id = case fn_shift_of(now()) when '주간' then 'W-001' else 'W-002' end")
+    st.caption(f"작업자는 **{who.name[0]}** 를 고르세요 (이번 교대에 안전복 확인을 마친 사람입니다). 08시와 20시에 교대하므로, 그 시각을 넘기면 [안전복 · 작업 전 점검]부터 하세요.")
+    busy = query("""select p.equipment_id, e.name, p.process, p.lot_id, d.model_id,
+                           case when fn_shard_blocked(p.equipment_id) then '파편' when fn_recheck_open(p.id) > 0 then '옆 셀' when fn_reject_open(p.id) > 0 then '배출' when fn_stop_since(p.id) is not null then '멈춤' when p.status = 'HOLD' then 'HOLD' else '' end as block from process_history p join equipment e using (equipment_id)
+                    left join model_equipment d using (equipment_id) where p.ended_at is null order by p.started_at, p.lot_id""")
+    mine = query("""select l.lot_id, l.model_id, l.status, r.cust_box_no, r.box_id, q.work_status, e.name as equipment_name, coalesce(fn_lot_qhold(l.lot_id), false) as hold,
+                           (select string_agg(x.name, ', ' order by x.equipment_id) from equipment x where x.process = l.status and x.active and x.status <> '정지' and not fn_shard_blocked(x.equipment_id) and not fn_sensor_blocked(x.equipment_id)
+                              and not exists (select 1 from process_history h where h.equipment_id = x.equipment_id and h.ended_at is null and not (l.status = '열처리' and h.lot_id in (select b.lot_id from lot b where b.box_id = l.box_id)))
+                              and (not exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id) or exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id and m.model_id = l.model_id))) as free
+                    from raw_box r join lot l using (box_id) left join v_work_queue q on q.lot_id = l.lot_id left join process_history p on p.lot_id = l.lot_id and p.ended_at is null left join equipment e on e.equipment_id = p.equipment_id
+                    where r.received_at >= %s order by l.lot_id""", (z.started_at[0],))
+    section("내가 넣은 LOT", "지그 5개를 다 할 필요는 없습니다 · 하나만 끝까지 해 보고, 나머지는 가상 공장이 이어받게 두면 됩니다")
+    if mine.empty:
+        st.info("아직 넣은 LOT이 없습니다 → [원장 입고]에서 고객 박스 번호를 넣고 입고하세요")
+        st.page_link(_P["receive"], label="원장 입고로 가기", icon="📥")
+    else:
+        mi = mine.set_index("lot_id")
+        k = st.selectbox("따라갈 LOT", list(mi.index), format_func=lambda x: f"{x} | {mi.status[x]}{' · 작업 중' if mi.work_status[x] == '진행' else ''}", key="pr_lot")
+        order = ["가공", "열처리", "외관검사", "필름포장", "포장검사", "포장·출하", "완료"]
+        cur = order.index(mi.status[k]) if mi.status[k] in order else 0
+        st.markdown('<div class="flow">' + '<div class="ar">▶</div>'.join(f'<div class="st{" on" if i == cur else ""}"><div class="n">{p}</div><div class="c">{"✅ 끝" if i < cur or p == "완료" == mi.status[k] else "지금" if i == cur else "·"}</div></div>' for i, p in enumerate(order)) + "</div>", unsafe_allow_html=True)
+        msg, codes_, where = next_step(mine[mine.lot_id == k].iloc[0], busy)
+        with st.container(border=True):
+            st.markdown(f"**👉 다음 할 일** · {msg}")
+            for c in codes_:
+                st.code(c, language=None)
+            if codes_:
+                a, b = st.columns([1.3, 2], vertical_alignment="center")
+                if a.button(f"📷 {'이 번호 찍기' if len(codes_) == 1 else f'{len(codes_)}개 차례로 찍기'}", type="primary", width="stretch", disabled=locked()):
+                    out = []
+                    for c in codes_:
+                        try:
+                            out.append(call("select fn_scan(%s, %s)", (c, who.worker_id[0])))
+                        except DbError as e:
+                            out.append(f"🔒 {c} · {e}")
+                    st.session_state["flash"] = ("warning" if any(x.startswith(("🔒", "⚠")) for x in out) else "success", "  \n".join(out))
+                    st.rerun()
+                b.caption("스캐너 대신입니다. [공정 작업] 맨 위 칸에 번호를 넣고 [확인]을 눌러도 똑같습니다")
+            st.page_link(_P[where], label=f"{_P[where].title} 화면으로 가기", icon="➡️")
+    with st.expander("지금 설비에 있는 LOT"):
+        show_df(busy.drop_duplicates(["equipment_id", "lot_id"]).rename(columns={"name": "설비", "process": "공정", "lot_id": "LOT", "block": "막힘"})[["공정", "설비", "LOT", "막힘"]], "비어 있습니다.")
 
 
 # =========================================================
@@ -1638,6 +1786,9 @@ def page_seats():
         jig = st.selectbox("▼ 지그 선택", used.carrier_id, format_func=lambda x: f"{x} | {ui.loc[x, 'lot_id']} | 셀 {ui.loc[x, 'n']}")
         seats = query("select row_no, col_no, cell_id from v_carrier_seats where carrier_id = %s", (jig,))
         seat = {(r.row_no, r.col_no): r.cell_id for r in seats.itertuples()}
+        look = {(int(r.row_no), int(r.col_no)) for r in soft("select row_no, col_no from v_recheck where jig_id = %s and result is null", (jig,)).itertuples()}
+        if look:
+            st.warning(f"🔍 노란 자리 {len(look)}개는 다시 볼 옆 셀입니다 → [로봇이 놓친 셀]")
         brk = int(query("select count(*) n from break_log where carrier_id = %s", (jig,))["n"][0])
         metric_row([("LOT", ui.loc[jig, "lot_id"]), ("배정 셀", f"{len(seats)} / 100"), ("파손 누적", f"{brk} 건")])
         rows = []
@@ -1645,12 +1796,13 @@ def page_seats():
             tds = [f"<th>{r}</th>"]
             for c in range(1, 11):
                 cid = seat.get((r, c))
-                tds.append(f'<td class="on" title="{html.escape(cid)}">{cid.split("-", 3)[-1]}</td>' if cid
+                tds.append(f'<td class="on{" look" if (r, c) in look else ""}" title="{html.escape(cid)}">{cid.split("-", 3)[-1]}</td>' if cid
                            else '<td class="off" title="빈 좌석">·</td>')
             rows.append("<tr>" + "".join(tds) + "</tr>")
         head = "<tr><th></th>" + "".join(f"<th>{c}</th>" for c in range(1, 11)) + "</tr>"
         st.markdown("""<style>
             table.seat{border-collapse:separate;border-spacing:3px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+            table.seat td.look{background:#F0C24A !important;color:#4a3600 !important}
             table.seat th{color:#7a8794;font-weight:500;padding:2px 4px}
             table.seat td{min-width:52px;height:30px;text-align:center;border-radius:4px;white-space:nowrap;padding:0 4px}
             table.seat th{background:transparent;border:none}
@@ -3337,6 +3489,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_robot, title="로봇이 놓친 셀", icon="🫳", url_path="robot"),
     st.Page(page_line, title="설비 대수", icon="🏭", url_path="line"),
     st.Page(page_stock, title="재고 · ERP 대조", icon="🔁", url_path="stock"),
+    st.Page(page_practice, title="직접 써 보기", icon="✍️", url_path="practice"),
     st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),
 ]}
 if locked():
@@ -3376,4 +3529,8 @@ with st.sidebar:
                         st.rerun()
                     time.sleep(1.5)
                     st.error("편집 키가 다릅니다")
+if NOW_PAGE != "practice":
+    _pz = soft("select until_at from v_sim_pause where active")
+    if len(_pz):
+        st.info(f"⏸ 가상 공장이 멈춰 있습니다 · {pd.to_datetime(_pz.until_at[0]).tz_convert('Asia/Seoul'):%H:%M}에 다시 돕니다 · 다음에 찍을 번호는 [직접 써 보기]에서 볼 수 있습니다")
 nav.run()
