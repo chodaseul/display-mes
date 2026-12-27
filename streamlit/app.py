@@ -162,7 +162,7 @@ USE = {
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
     "jig": ("생산기술 · 보전", [("품질", "틀어짐 판정", "입력"), ("생산기술", "수리 / 폐기 결정", "입력"), ("보전", "수리 완료", "입력"), ("생산관리", "지그 폐기", "승인")]),
     "furnace": ("생산기술 · 보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
-    "robot": ("생산기술 · 보전", [("보전", "흡착 패드 교체", "입력")]),
+    "robot": ("생산기술 · 보전", [("작업자", "파편 치우고 확인 → 설비 다시 돌리기", "입력"), ("보전", "흡착 패드 교체", "입력")]),
     "line": ("생산기술 · 보전", []),
     "safety": ("안전", [("작업자", "아차사고 등록 (누구나)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "맡은 개선 조치", "입력"), ("생산기술", "맡은 개선 조치", "입력"), ("제조 반장", "맡은 개선 조치", "입력")]),
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
@@ -716,20 +716,23 @@ def page_reject():
 # 로봇이 놓친 셀 (흡착 실패 · 떨어뜨림)
 # =========================================================
 def page_robot():
-    page_title("Robot miss", "로봇이 놓친 셀", "셀을 떨어뜨리거나 흡착이 안 되면 그 순간 어느 셀인지 기록하고 전산에서 뺍니다 · 지금은 가상 로봇")
+    page_title("Robot miss", "로봇이 놓친 셀", "셀을 놓치면 그 순간 어느 셀인지 기록하고 설비를 세웁니다 · 파편을 치웠다고 확인해야 다시 돌아갑니다 · 지금은 가상 로봇")
     d = query("select * from v_robot order by equipment_id")
     miss, picks = int(d.missed_7d.sum()), int(d.picks_7d.sum())
-    metric_row([("놓친 셀 (7일)", f"{miss:,} 셀"), ("떨어뜨림", f"{int(d.dropped_7d.sum()):,} 셀"), ("흡착 실패", f"{int(d.vacuum_7d.sum()):,} 셀"), ("1만 번 집을 때", f"{10000 * miss / picks:.1f} 셀" if picks else "-"), ("패드 점검할 설비", f"{int(d.need_pad.sum())} 대")])
+    metric_row([("놓친 셀 (7일)", f"{miss:,} 셀"), ("떨어뜨림", f"{int(d.dropped_7d.sum()):,} 셀"), ("흡착 실패", f"{int(d.vacuum_7d.sum()):,} 셀"), ("파편 치우느라 멈춘 시간", f"{int(d.stop_min_7d.sum()):,} 분"), ("지금 세운 설비", f"{int(d.stopped.sum())} 대")])
+    sh = query("select * from v_shard where cleaned_at is null order by opened_at")
+    if len(sh):
+        st.error("🔒 파편을 치워야 다시 돌아갑니다: " + ", ".join(f"{x.name} ({x.stop_min}분째 · {x.missed})" for x in sh.itertuples()))
     if d.need_pad.any():
-        st.error("흡착 패드를 점검해야 합니다: " + ", ".join(d[d.need_pad].name) + " · 8시간 안에 셀을 3번 넘게 놓쳤습니다")
-    keys = ["now", "pad", "log"]
-    names = {"now": "설비별 현황", "pad": f"① 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "기록"}
+        st.error("흡착 패드를 점검해야 합니다: " + ", ".join(d[d.need_pad].name) + " · 8시간 안에 셀을 3번 이상 놓쳤습니다")
+    keys = ["now", "shard", "pad", "log"]
+    names = {"now": "설비별 현황", "shard": f"① 파편 치우기 [작업자]{f' · {len(sh)}' if len(sh) else ''}", "pad": f"② 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "기록"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="rb_tab", label_visibility="collapsed") or "now"
     t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
     if tab == "now":
         section("설비별", "집은 횟수는 지금 패드로 집은 수")
-        show_df(d.assign(상태=["🔧 패드 점검" if x else "정상" for x in d.need_pad], changed_at=d.changed_at.map(t)).rename(columns={"name": "설비", "process": "공정", "picks": "이 패드로 집은 횟수", "pad_missed": "이 패드로 놓침", "changed_at": "패드 교체", "missed_7d": "7일 놓침", "dropped_7d": "떨어뜨림", "vacuum_7d": "흡착 실패", "per_10k": "1만 번당"})
-                [["상태", "설비", "공정", "이 패드로 집은 횟수", "이 패드로 놓침", "패드 교체", "7일 놓침", "떨어뜨림", "흡착 실패", "1만 번당"]])
+        show_df(d.assign(상태=["⛔ 세움 · 파편" if z else "🔧 패드 점검" if x else "정상" for x, z in zip(d.need_pad, d.stopped)], changed_at=d.changed_at.map(t)).rename(columns={"name": "설비", "process": "공정", "picks": "이 패드로 집은 횟수", "pad_missed": "이 패드로 놓침", "changed_at": "패드 교체", "missed_7d": "7일 놓침", "dropped_7d": "떨어뜨림", "vacuum_7d": "흡착 실패", "per_10k": "1만 번당", "stop_min_7d": "멈춘 시간(분)"})
+                [["상태", "설비", "이 패드로 집은 횟수", "이 패드로 놓침", "패드 교체", "7일 놓침", "떨어뜨림", "흡착 실패", "1만 번당", "멈춘 시간(분)"]])
         w = query("select * from v_robot_wear order by from_picks")
         section("패드를 언제 바꿔야 하나", "이 패드로 몇 번 집었을 때 얼마나 놓치나")
         w = w[w.picks >= 1000]
@@ -746,6 +749,25 @@ def page_robot():
                 k = int(hi.from_picks.iloc[0])
                 st.info(f"**발견** 6천 번까지는 1만 번에 {b:.1f}셀을 놓치는데, {k // 1000}천 번부터는 {hi['놓침'].iloc[0]:.1f}셀을 놓칩니다  \n**제안** 알람을 기다리지 말고 {k // 1000}천 번쯤에 미리 바꾸기  \n**주의** 가상 로봇의 자료라 실제 교체 시점은 진짜 로봇의 기록으로 다시 봐야 합니다")
         st.caption("로봇도 모르고 지나간 셀은 다음 공정에서 실물을 셀 때 걸려 HOLD 됩니다 → [정합성]")
+    elif tab == "shard":
+        if sh.empty:
+            st.success("세운 설비가 없습니다.")
+        else:
+            g = sh.set_index("shard_id")
+            with st.form("rb_shard"):
+                k = st.selectbox("세운 설비", list(g.index), format_func=lambda i: f"{g.name[i]} | {g.stop_min[i]}분째 | {g.lot_id[i]} | {g.missed[i]}", disabled=locked())
+                st.markdown("**파편이 없는지 확인한 곳** (모두 확인해야 합니다)")
+                spots = [x for col, x in zip(st.columns(3), ["바닥", "작업대", "센서 · 흡착 패드"]) if col.checkbox(x, key=f"rb_{x}", disabled=locked())]
+                c1, c2 = st.columns([1, 2])
+                ws = workers_of("제조")
+                who = c1.selectbox("치운 사람 (제조)", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
+                note = c2.text_input("무엇을 치웠나 (필수)", placeholder="예: 진공청소기로 파편을 치우고 작업대를 닦음", disabled=locked())
+                if st.form_submit_button("확인하고 다시 돌리기", type="primary", disabled=locked()):
+                    if not who or not note.strip():
+                        st.error("🔒 치운 사람과 내용을 모두 입력해야 합니다")
+                    else:
+                        run("select fn_shard_clean(%s, %s, %s, %s)", (int(k), who, spots, note), "{result}")
+        st.caption("세운 동안에는 하던 LOT을 끝낼 수 없고, 그 설비에서 새 LOT도 시작할 수 없습니다. 시간이 지나도 저절로 풀리지 않습니다.")
     elif tab == "pad":
         with st.form("rb_pad"):
             g = d.sort_values(["need_pad", "picks"], ascending=False).set_index("equipment_id")
@@ -764,6 +786,9 @@ def page_robot():
         section("놓친 셀", "최근 200개")
         m = query("select * from v_robot_miss order by miss_id desc limit 200")
         show_df(m.assign(at=m["at"].map(t)).rename(columns={"at": "시각", "equipment_name": "설비", "process": "공정", "cause": "원인", "lot_id": "LOT", "spot": "자리 / QR", "cell_id": "셀 ID"})[["시각", "설비", "공정", "원인", "LOT", "자리 / QR", "셀 ID"]], "아직 놓친 셀이 없습니다.")
+        section("파편을 치운 기록")
+        z = query("select * from v_shard where cleaned_at is not null order by shard_id desc limit 200")
+        show_df(z.assign(opened_at=z.opened_at.map(t)).rename(columns={"opened_at": "세운 시각", "name": "설비", "lot_id": "LOT", "missed": "놓친 셀", "stop_min": "멈춘 시간(분)", "cleaned_by": "치운 사람", "note": "내용"})[["세운 시각", "설비", "LOT", "놓친 셀", "멈춘 시간(분)", "치운 사람", "내용"]], "아직 기록이 없습니다.")
         section("패드 교체")
         q = query("select l.at, e.name, l.picks, l.missed, w.name as worker, l.note from robot_pad_log l join equipment e using (equipment_id) join worker w using (worker_id) order by l.id desc limit 100")
         show_df(q.assign(at=q["at"].map(t)).rename(columns={"at": "시각", "name": "설비", "picks": "집은 횟수", "missed": "놓친 셀", "worker": "교체한 사람", "note": "내용"}), "아직 교체 기록이 없습니다.")
