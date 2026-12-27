@@ -159,6 +159,7 @@ USE = {
     "alarm": ("생산기술 · 보전", [("작업자", "고장 접수", "입력"), ("보전", "알람 확인 → 조치 → 해제", "입력"), ("MES 담당자", "고장 분류 고치기", "입력")]),
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
     "jig": ("생산기술 · 보전", [("품질", "틀어짐 판정", "입력"), ("생산기술", "수리 / 폐기 결정", "입력"), ("보전", "수리 완료", "입력"), ("생산관리", "지그 폐기", "승인")]),
+    "furnace": ("생산기술 · 보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
     "line": ("생산기술 · 보전", []),
     "safety": ("안전", [("작업자", "아차사고 등록 (누구나)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "맡은 개선 조치", "입력"), ("생산기술", "맡은 개선 조치", "입력"), ("제조 반장", "맡은 개선 조치", "입력")]),
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
@@ -553,6 +554,98 @@ def page_gate():
         section("점검 이상 기록")
         show_df(query("""select c.at as 점검시각, c.equipment_id as 설비, array_to_string(c.ng, ', ') as "이상 항목", c.note as 내용, w.name as 점검자, f.name as 조치자, c.fixed_at as 조치시각, c.fix_note as "조치 내용"
                          from safety_check c join worker w using (worker_id) left join worker f on f.worker_id = c.fixed_by where c.result = '이상' order by c.at desc limit 60"""))
+
+
+# =========================================================
+# 열처리 온도 (센서 → 이탈 → HOLD)
+# =========================================================
+def page_furnace():
+    page_title("Furnace sensor", "열처리 온도", "온도가 벗어나면 로에 있던 LOT을 자동으로 HOLD 하고, 품질이 확인한 뒤 풉니다 · 센서 값은 가상")
+    ss = query("select * from v_sensor_status order by equipment_id")
+    ev = query("select * from v_sensor_event order by event_id desc limit 200")
+    r0 = ss.iloc[0]
+    kst = lambda x, f="%m-%d %H:%M": pd.to_datetime(x).tz_convert("Asia/Seoul").strftime(f) if pd.notna(x) else ""
+    section("지금 온도", f"설정 온도와의 차이 · 주의 {r0.warn_dev:.0f}℃ · 이탈 {r0.limit_dev:.0f}℃")
+    for col, x in zip(st.columns(len(ss)), ss.itertuples()):
+        with col, st.container(border=True):
+            st.markdown(f"**{x.name}** · {'LOT ' + str(x.lots) + '개 작업 중' if x.lots else '비어 있음'}")
+            st.metric("설정보다", "-" if pd.isna(x.dev) else f"{x.dev:+.1f} ℃", help=f"마지막 값 {kst(x.read_at)}")
+            {"정상": st.success, "주의": st.warning, "조치 대기": st.warning, "값 없음": st.warning}.get(x.state, st.error)(
+                {"정상": "정상", "주의": "주의 · 온도 편차", "조치 대기": "🔒 온도는 돌아옴 · 보전 조치 전이라 투입 막힘", "값 없음": "센서 값이 15분 넘게 안 들어옵니다"}.get(x.state, "🔒 온도 이탈 · 투입 막힘"))
+
+    act, hold = ev[ev.fixed_at.isna()], ev[ev.open_lots > 0]
+    tabs = ["온도 그래프", f"① 보전 조치 [보전]{f' · {len(act)}' if len(act) else ''}", f"② HOLD 해제 [품질]{f' · {len(hold)}' if len(hold) else ''}", "이탈 기록"]
+    keys = ["graph", "fix", "hold", "log"]
+    tab = st.segmented_control("할 일", keys, default="graph", format_func=lambda k: tabs[keys.index(k)], key="fn_tab", label_visibility="collapsed") or "graph"
+    name = lambda d: (lambda k: f"#{k} | {d.name[k]} | {kst(d.opened_at[k])} | 최대 {d.peak_dev[k]:+.1f}℃ | LOT {d.open_lots[k]}개 HOLD | {d.state[k]}")
+    if tab == "graph":
+        hrs = st.segmented_control("기간", [6, 24, 72], default=24, format_func=lambda h: f"{h}시간", key="fn_hrs", label_visibility="collapsed") or 24
+        rd = query("""select r.read_at, e.name as 설비, r.dev::float as 차이 from sensor_reading r join equipment e using (equipment_id)
+                      where r.read_at > now() - make_interval(hours => %s) order by r.read_at""", (hrs,))
+        if rd.empty:
+            st.info("이 기간에 들어온 센서 값이 없습니다.")
+        else:
+            rd["시각"] = pd.to_datetime(rd.read_at).dt.tz_convert("Asia/Seoul").dt.tz_localize(None)
+            w, l = float(r0.warn_dev), float(r0.limit_dev)
+            top = max(l + 3, rd["차이"].abs().max() + 1)
+            for n, d in rd.groupby("설비"):
+                lim = alt.Chart(pd.DataFrame({"y": [w, -w, l, -l], "선": ["주의", "주의", "이탈", "이탈"]})).mark_rule(strokeDash=[5, 4]).encode(
+                    y="y:Q", color=alt.Color("선:N", scale=alt.Scale(domain=["주의", "이탈"], range=["#F0B44A", "#F06A5A"]), legend=None))
+                ln = alt.Chart(d).mark_line(color="#6FA8FF", strokeWidth=2).encode(
+                    x=alt.X("시각:T", title=None, axis=alt.Axis(format="%m/%d %H시", labelOverlap=True, tickCount=6)),
+                    y=alt.Y("차이:Q", title="설정과의 차이 (℃)", scale=alt.Scale(domain=[-top, top])),
+                    tooltip=[alt.Tooltip("시각:T", format="%m-%d %H:%M"), alt.Tooltip("차이:Q", format="+.1f", title="차이 (℃)")])
+                st.markdown(f"**{n}**")
+                st.altair_chart((lim + ln).properties(height=170), width="stretch")
+            st.caption(f"노란 선 = 주의({r0.warn_dev:.0f}℃ 이상이 {r0.warn_min}분), 빨간 선 = 이탈({r0.limit_dev:.0f}℃ 이상이 {r0.limit_min}분). 기준은 가상 값입니다. 한 번만 튄 값은 센서 튐으로 보고 막지 않습니다.")
+        with st.expander("🧪 가상으로 온도를 벗어나게 해보기"):
+            st.caption("5분마다 값이 바뀝니다. 이탈은 약 20분 뒤에 판정되고, 가상이라 텔레그램은 보내지 않습니다. 그냥 두면 가상 공장이 조치와 해제까지 합니다.")
+            with st.form("fn_sim"):
+                c1, c2 = st.columns(2)
+                e = c1.selectbox("설비", list(ss.equipment_id), format_func=lambda k: ss.set_index("equipment_id").name[k], disabled=locked())
+                kd = c2.selectbox("종류", ["이탈", "주의", "튐"], format_func={"이탈": "이탈 (HOLD까지)", "주의": "주의 (알람만)", "튐": "한 번 튐 (막지 않음)"}.get, disabled=locked())
+                if st.form_submit_button("시작", disabled=locked()):
+                    run("select fn_sim_sensor_start(%s, %s)", (e, kd), "{result}")
+    elif tab == "fix":
+        if act.empty:
+            st.success("조치할 온도 이탈이 없습니다.")
+        else:
+            d = act.set_index("event_id")
+            with st.form("fn_fix"):
+                k = st.selectbox("온도 이탈", list(d.index), format_func=name(d), disabled=locked())
+                c1, c2 = st.columns([1, 2])
+                mt = workers_of("보전")
+                who = c1.selectbox("조치자 (보전)", list(mt), format_func=lambda x: mt[x], index=None, placeholder="선택하세요", disabled=locked())
+                note = c2.text_input("조치 내용 (필수)", placeholder="예: 열전대를 바꾸고 온도 확인", disabled=locked())
+                if st.form_submit_button("조치 완료", type="primary", disabled=locked()):
+                    if not who or not note.strip():
+                        st.error("🔒 조치자와 조치 내용을 모두 입력해야 합니다")
+                    else:
+                        run("select fn_sensor_fix(%s, %s, %s)", (int(k), who, note), "{result}")
+        st.caption("온도가 두 번 이어서 정상이어야 조치를 마칠 수 있습니다. 조치하면 그 로에 다시 투입할 수 있지만, HOLD는 품질이 풀 때까지 그대로입니다.")
+    elif tab == "hold":
+        if hold.empty:
+            st.success("온도 이탈로 묶인 LOT이 없습니다.")
+        else:
+            d = hold.set_index("event_id")
+            k = st.selectbox("온도 이탈", list(d.index), format_func=name(d), key="fn_hold")
+            lots = query("select lot_id, model_id, lot_status, cells, held_at from v_quality_hold where event_id = %s and released_at is null order by lot_id", (int(k),))
+            show_df(lots.assign(held_at=lots.held_at.map(kst)).rename(columns={"lot_id": "LOT", "model_id": "모델", "lot_status": "지금 공정", "cells": "셀", "held_at": "HOLD 시각"}))
+            with st.form("fn_release"):
+                c1, c2 = st.columns([1, 2])
+                qs = workers_of("품질")
+                who = c1.selectbox("승인자 (품질)", list(qs), format_func=lambda x: qs[x], index=None, placeholder="선택하세요", disabled=locked())
+                why = c2.text_input("해제 사유 (필수)", placeholder="예: 표본 두께와 외관 재검사 · 이상 없음", disabled=locked())
+                if st.form_submit_button(f"LOT {len(lots)}개 HOLD 해제", type="primary", disabled=locked()):
+                    if not who or not why.strip():
+                        st.error("🔒 승인자와 사유를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_sensor_release(%s, %s, %s)", (int(k), who, why), "{result}")
+        st.caption("로 안의 작업은 끝까지 하고 꺼냅니다. 꺼낸 LOT은 해제 전까지 외관검사를 시작할 수 없습니다. 온도가 돌아오기 전에는 해제할 수 없습니다.")
+    else:
+        show_df(ev.assign(**{c: ev[c].map(kst) for c in ("opened_at", "recovered_at", "released_at")}).rename(columns={"event_id": "번호", "name": "설비", "opened_at": "이탈 판정", "peak_dev": "최대 차이(℃)", "lots": "HOLD LOT", "cells": "셀", "recovered_at": "온도 회복", "fixed_by": "조치자", "fix_note": "조치 내용",
+                                   "released_by": "해제 승인자", "release_reason": "해제 사유", "released_at": "해제 시각", "state": "상태"})
+                [["번호", "상태", "설비", "이탈 판정", "최대 차이(℃)", "HOLD LOT", "셀", "온도 회복", "조치자", "조치 내용", "해제 승인자", "해제 사유", "해제 시각"]], "온도 이탈 기록이 없습니다.")
 
 
 def page_safety():
@@ -1009,7 +1102,7 @@ def lot_process(proc):
     held = q[q.qhold]
     if not held.empty:
         st.error("🔒 품질 HOLD · 작업 시작 · 재개 · 출하가 막혀 있습니다: "
-                 + ", ".join(f"{h.lot_id} (클레임 {h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [클레임 · 백쉽]에서 [품질]")
+                 + ", ".join(f"{h.lot_id} ({h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [품질] (클레임은 [클레임 · 백쉽], 온도 이탈은 [열처리 온도])")
     wait = q[(q.work_status == "대기") & ~q.qhold]
     if proc == "필름포장" and (q.film_wait.notna()).any():
         lim = int(q.film_limit.iloc[0])
@@ -1058,7 +1151,7 @@ def lot_process(proc):
         lot = c0.selectbox("HOLD / 재개할 LOT", act.lot_id, key=f"hold_lot_{proc}", format_func=lambda l: f"{l} | {ai.loc[l, 'work_status']}")
         row = ai.loc[lot]
         if row.work_status == "HOLD":
-            c1.warning(f"품질 HOLD 중입니다 (클레임 {row.qhold_claims}). [품질] 해제 후 진행할 수 있습니다." if row.qhold
+            c1.warning(f"품질 HOLD 중입니다 ({row.qhold_claims}). [품질] 해제 후 진행할 수 있습니다." if row.qhold
                        else "HOLD 상태입니다. 재개한 뒤 바코드를 찍어 종료합니다.")
             if c2.button("작업 재개", type="primary", key=f"resume_{lot}", disabled=locked() or bool(row.qhold), width="stretch"):
                 run("select fn_work_resume(%s)", (lot,), f"{lot} 작업을 재개했습니다.")
@@ -3000,6 +3093,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_spare, title="설비 정지 대응", icon="🛑", url_path="spare"),
     st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig"),
     st.Page(page_safety, title="아차사고 · 개선 조치", icon="⚠️", url_path="safety"),
+    st.Page(page_furnace, title="열처리 온도", icon="🌡️", url_path="furnace"),
     st.Page(page_line, title="설비 대수", icon="🏭", url_path="line"),
     st.Page(page_stock, title="재고 · ERP 대조", icon="🔁", url_path="stock"),
     st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),
