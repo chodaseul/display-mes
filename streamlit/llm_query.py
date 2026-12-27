@@ -47,6 +47,9 @@ VIEWS = {
     "v_clean_status": "열처리기실 청소 상태: equipment_id 설비, cycle_days 주기(일), age_days 청소 후 며칠째, state 상태(정상/하루 안에 청소/투입 막힘/미루기 승인됨), delay_count 미룬 횟수",
     "v_dot_by_clean_age": "청소 후 며칠째별 이물: equipment_id 설비, day_no 청소 후 며칠째, runs 회차수, cells 셀, dots 이물, dot_pct 이물률%",
     "v_env_daily": "필름포장실 일별: day 날짜, humidity 습도%, temp_c 온도, cells 셀, film 필름불량, film_pct 필름불량률%",
+    "v_ship_box": "출하 박스 한 개씩: box_no 박스번호, order_no 수주, model_id 모델, qty 셀 수, status 상태(포장됨=상차 대기/상차됨/해체됨), packed_at 포장시각, loaded_at 상차시각, lot_ids 담긴 LOT, block 상차 막힘 이유",
+    "v_repack": "재포장 지시: repack_id, status 상태(지시/완료/취소), order_no 수주, new_qty 새 박스당 수량, reason 고객 요청, old_n 이전 박스 수, new_n 새 박스 수, cells 셀, requested_at 지시시각",
+    "jig_inspection": "지그 틀어짐 검사: carrier_id 지그, skew_mm 최대 틀어짐(mm, 1.00 초과면 불합격), result 결과(합격/불합격), method 측정 방법, inspected_at 검사시각",
     "fault_report": "고장 접수 한 건씩: equipment_id 설비, comment 내용, category 분류, team 담당, urgency 긴급도(0~1), status 상태(접수/조치 중/완료), safety 위험신호 여부, reported_at",
 }
 
@@ -84,6 +87,7 @@ SQL_SYSTEM = """너는 제조 MES 데이터베이스(PostgreSQL)의 조회 담�
 규칙: 아래 표만 쓴다. SELECT만 쓴다. 결과는 최대 50행(limit 50). 한국어 별칭을 붙여도 된다.
 날짜: 한국 시간 기준. 오늘 = current_date, 어제 = current_date - 1, 이번 주 = date_trunc('week', current_date).
 오늘 데이터는 아직 진행 중이라 '실적·수율'을 물으면 어제까지(마감된 날)로 답한다.
+용어: 원장 박스 1개 = LOT 5개, LOT 1개 = 지그 1개 = 셀 100개. 모델은 DP-A100(고객 CUST-A), DP-B200(고객 CUST-B).
 사용 가능한 표:
 """ + "\n".join(f"- {k}: {v}" for k, v in VIEWS.items())
 

@@ -97,6 +97,9 @@ button[kind^="secondary"] {border-radius:10px !important; border-color:#2B3F57 !
 .wk b {color:#0F1822; background:var(--c); border-radius:5px; padding:1px 7px; margin-right:7px; font-size:.76rem}
 .wk.see {padding-left:11px}
 .wt {font-size:.8rem; color:#8FA1B3}
+.sm {border-collapse:separate; border-spacing:3px; font-size:.78rem}
+.sm td {color:#fff; text-align:center; padding:5px 6px; border-radius:4px; min-width:42px}
+.sm th {color:#8FA1B3; font-weight:500; padding:2px 4px; white-space:nowrap}
 .rt {width:100%; border-collapse:collapse; font-size:.86rem; min-width:860px}
 .rt th, .rt td {border-bottom:1px solid #1E2E42; padding:8px 9px; text-align:left; vertical-align:top; color:#C9D4DF}
 .rt th {color:#8FA1B3; font-weight:600; white-space:nowrap}
@@ -904,27 +907,112 @@ def jig_wash():
                      from jig_wash where ended_at is not null order by wash_id desc limit 20"""), "세척 실적이 없습니다.")
 
 
+@st.cache_data(show_spinner=False)
+def jig_sheet() -> bytes:
+    import jig_vision as V
+    return V.sheet_pdf()
+
+
+def seat_map(dev, limit=1.0) -> str:
+    """자리 100개의 편차를 색으로 (초록 → 주황 → 빨강)"""
+    col = lambda v: "#C0392B" if round(v, 2) > limit else "#B9770E" if v > limit * 0.7 else "#1E6B4A"
+    head = "<tr><th></th>" + "".join(f"<th>{c}열</th>" for c in range(1, 11)) + "</tr>"
+    rows = "".join(f"<tr><th>{r + 1}행</th>" + "".join(f'<td style="background:{col(v)}">{v:.2f}</td>' for v in dev[r * 10:r * 10 + 10]) + "</tr>" for r in range(10))
+    return f'<div style="overflow-x:auto"><table class="sm">{head}{rows}</table></div>'
+
+
+def jig_measure(img, virtual: bool, truth=None):
+    """사진 1장 → 측정 → 화면에 남긴다 (저장은 [품질]이 판정할 때)"""
+    import cv2
+    import jig_vision as V
+    m = V.measure(img)
+    if "error" not in m:
+        v = m.pop("view")
+        f = min(1, 1100 / max(v.shape[:2]))
+        m["jpg"] = cv2.imencode(".jpg", cv2.resize(v, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 86])[1].tobytes()
+        m["dev"] = [round(float(x), 3) for x in m["dev"].ravel()]
+    st.session_state["jig_m"] = {**m, "virtual": virtual, "truth": truth}
+
+
 def jig_inspect():
     insp = query("select carrier_id, use_count from carrier where status = '검사 대기' order by updated_at limit 300")
     metric_row([("검사 대기 지그", f"{len(insp):,} 개"), ("판정 기준", "1.00 mm 이하"), ("불합격 시", "사용 금지 → 생산기술 처리 결정")])
-    st.caption("세척이 끝난 지그의 틀어짐을 측정합니다. (확장 예정: OpenCV가 체커보드 사진으로 측정)")
-    section("틀어짐 검사")
-    if insp.empty:
-        st.info("현재 검사 대기 중인 지그가 없습니다.")
-    else:
-        ii = insp.set_index("carrier_id")
+    ways = ["🧪 가상 사진으로 해보기", "📷 사진으로 측정", "숫자 직접 입력"]
+    section("틀어짐 검사", "사진 1장으로 지그 자리 100개를 한 번에 잽니다 (OpenCV)")
+    how = st.segmented_control("측정 방법", ways, default=ways[0], key="jig_how", label_visibility="collapsed") or ways[0]
+    ii, qs = insp.set_index("carrier_id"), workers_of("품질")
+    if how == ways[2]:
         with st.form("jig_insp"):
             c1, c2 = st.columns(2)
             j = c1.selectbox("▼ 지그 선택", insp.carrier_id, format_func=lambda x: f"{x} | 사용 {int(ii.loc[x, 'use_count'])}회", disabled=locked())
             skew = c2.number_input("틀어짐 (mm)", 0.0, 5.0, 0.45, 0.05, disabled=locked())
-            qs = workers_of("품질")
             who = st.selectbox("점검자 (품질)", list(qs), format_func=lambda w: qs[w], disabled=locked())
             if st.form_submit_button("판정", type="primary", disabled=locked()):
-                run("select fn_inspect_carrier(%s, %s::numeric, 1.00, %s)", (j, skew, who), j + " 판정: {result}")
+                if not j:
+                    st.error("🔒 검사 대기 지그가 없습니다")
+                else:
+                    run("select fn_inspect_carrier(%s, %s::numeric, 1.00, %s)", (j, skew, who), j + " 판정: {result}")
+    else:
+        import jig_vision as V
+        if how == ways[0]:
+            st.caption("카메라가 없어도 해볼 수 있습니다. 틀어짐을 정하면 폰으로 비스듬히 찍은 것 같은 사진을 만들고, OpenCV는 그 값을 모른 채 사진만 보고 잽니다.")
+            c1, c2, c3 = st.columns([2, 2, 1], vertical_alignment="bottom")
+            t = c1.slider("실제 틀어짐 (mm)", 0.1, 2.0, 1.3, 0.1, key="jv_t")
+            kd = c2.selectbox("틀어진 모양", V.KINDS, index=1, key="jv_k")
+            if c3.button("사진 만들고 측정", type="primary", key="jv_go"):
+                with st.spinner("사진을 만들고 재는 중"):
+                    n = st.session_state.get("jv_n", 0) + 1
+                    st.session_state["jv_n"] = n
+                    jig_measure(V.virtual_photo(t, kd, n), True, t)
+        else:
+            with st.expander("찍는 방법 · 인쇄용 기준판"):
+                st.markdown("""1. 아래 PDF를 **실제 크기(100%)** 로 인쇄합니다. 1쪽은 기준판, 2쪽은 지그 무늬입니다.
+2. 지그 무늬를 테두리대로 잘라 판지에 붙이고, 기준판 가운데 칸에 올립니다.
+3. 모서리 표식 4개가 모두 나오게 위에서 찍습니다. 조금 비스듬해도 됩니다.""")
+                st.download_button("기준판 · 지그 무늬 PDF", jig_sheet(), "jig_sheet.pdf", "application/pdf", key="jv_pdf")
+            c1, c2 = st.columns(2)
+            up = c1.file_uploader("사진 올리기", ["jpg", "jpeg", "png"], key="jv_up", disabled=locked())
+            cam = c2.camera_input("바로 찍기", key="jv_cam", disabled=locked()) if c2.toggle("카메라 켜기", key="jv_on", disabled=locked()) else None
+            f = cam or up
+            if f is not None and st.session_state.get("jv_id") != f.file_id:
+                import cv2
+                import numpy as np
+                st.session_state["jv_id"] = f.file_id
+                jig_measure(cv2.imdecode(np.frombuffer(f.getvalue(), np.uint8), cv2.IMREAD_COLOR), False)
+        m = st.session_state.get("jig_m")
+        if m and m["virtual"] == (how == ways[0]):
+            if "error" in m:
+                st.error("측정 실패 · " + m["error"])
+            else:
+                ok = m["result"] == "합격"
+                metric_row([("최대 틀어짐", f"{m['max_mm']:.2f} mm"), ("평균", f"{m['mean_mm']:.2f} mm"), ("가장 벗어난 자리", f"{m['worst'][0]}행 {m['worst'][1]}열"), ("판정", ("✅ " if ok else "⛔ ") + m["result"])])
+                if m["truth"] is not None:
+                    st.caption(f"정답 {m['truth']:.2f}mm → 사진으로 잰 값 {m['max_mm']:.2f}mm · 차이 {abs(m['max_mm'] - m['truth']):.2f}mm")
+                a, b = st.columns([2, 3])
+                a.image(m["jpg"], caption="초록 = 정상 · 주황 = 기준의 70% 초과 · 빨강 = 1.00mm 초과")
+                b.markdown("**자리별로 벗어난 거리 (mm)**")
+                b.markdown(seat_map(m["dev"]), unsafe_allow_html=True)
+                b.caption("기준판 표식 4개로 사진의 기울기를 펴서 재므로, 비스듬히 찍거나 지그가 조금 돌아가 있어도 틀어짐으로 보지 않습니다.")
+                with st.form("jig_photo"):
+                    c1, c2 = st.columns(2)
+                    j = c1.selectbox("▼ 이 사진의 지그", insp.carrier_id, format_func=lambda x: f"{x} | 사용 {int(ii.loc[x, 'use_count'])}회", disabled=locked())
+                    who = c2.selectbox("점검자 (품질)", list(qs), format_func=lambda w: qs[w], disabled=locked())
+                    if st.form_submit_button(f"{m['result']}으로 판정 저장", type="primary", disabled=locked()):
+                        if not j:
+                            st.error("🔒 검사 대기 지그가 없습니다")
+                        elif run("select fn_inspect_photo(%s, %s::real[], %s, %s)", (j, m["dev"], who, m["virtual"]), j + " 판정: {result}", rerun=False) is not None:
+                            st.session_state.pop("jig_m", None)
+                            st.rerun()
     st.divider()
     section("검사 실적")
-    show_df(query("""select inspected_at as 검사시각, carrier_id as 지그, skew_mm as "틀어짐(mm)", result as 결과
-                     from jig_inspection order by inspected_at desc limit 20"""))
+    h = query("""select id, inspected_at, carrier_id, skew_mm, mean_mm, result, method, seat_dev from jig_inspection order by inspected_at desc limit 20""")
+    show_df(h.rename(columns={"inspected_at": "검사시각", "carrier_id": "지그", "skew_mm": "틀어짐(mm)", "mean_mm": "평균(mm)", "result": "결과", "method": "측정 방법"}).drop(columns=["id", "seat_dev"]))
+    ph = query("select id, carrier_id, inspected_at, skew_mm, seat_dev from jig_inspection where seat_dev is not null order by id desc limit 30")
+    if len(ph):
+        pi = ph.set_index("id")
+        with st.expander("사진으로 잰 지그 · 자리별 편차 다시 보기"):
+            k = st.selectbox("검사", list(pi.index), format_func=lambda v: f"{pi.carrier_id[v]} | {pd.to_datetime(pi.inspected_at[v]).tz_convert('Asia/Seoul'):%m-%d %H:%M} | {pi.skew_mm[v]}mm", key="jv_hist")
+            st.markdown(seat_map([float(x) for x in pi.seat_dev[k]]), unsafe_allow_html=True)
 
 
 def page_work():
