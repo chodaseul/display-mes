@@ -348,6 +348,6 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 .jg{color:var(--mut);font-size:11px;font-weight:500;margin-left:4px}
 .md.jn{background:rgba(240,149,74,.16);color:#F0954A}
 .tsvg{display:block;width:100%;height:auto;margin:6px 0 2px}
-.mstrip{grid-template-columns:1.5fr repeat(6,1fr)}.mstrip .sb{cursor:pointer}.mstrip .sb span{display:block;font-size:12px;color:var(--mut);margin-top:3px}.mstrip .mhero b{font-size:28px}.mstrip .bad b{color:var(--bad)}
+.mstrip{grid-template-columns:1.5fr repeat(4,1fr)}.mstrip .sb{cursor:pointer}.mstrip .sb span{display:block;font-size:12px;color:var(--mut);margin-top:3px}.mstrip .mhero b{font-size:28px}.mstrip .bad b{color:var(--bad)}
 @media (max-width:1100px){.mstrip{grid-template-columns:repeat(3,1fr)}.mstrip .mhero{grid-column:1/-1}}@media (max-width:640px){.mstrip{grid-template-columns:repeat(2,1fr)}}
 .band-h h2{white-space:nowrap}

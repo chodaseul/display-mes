@@ -145,7 +145,7 @@ button[kind^="secondary"] {border-radius:10px !important; border-color:#2B3F57 !
 ROLES = ["작업자", "제조 반장", "생산관리", "품질", "생산기술", "보전", "안전", "MES 담당자"]
 ROLE_COLOR = {"작업자": "#F0954A", "제조 반장": "#E8B84A", "생산관리": "#6FA8FF", "품질": "#5FD39A", "생산기술": "#B79BFF", "보전": "#4CC9D9", "안전": "#C6D65B", "MES 담당자": "#F58FB4"}
 USE = {
-    "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "trace": ("조회", []), "analysis": ("조회", []), "match": ("조회", []),
+    "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "trace": ("조회", []), "analysis": ("조회", []),
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
@@ -156,6 +156,7 @@ USE = {
     "plan": ("생산관리", [("생산관리", "계획 변경, 생산 지연 전달", "입력"), ("제조 반장", "확정 구간 변경", "승인"), ("제조 반장", "현장 조절 기록", "입력")]),
     "order": ("생산관리", [("생산관리", "수주 등록, 보충 투입 계획", "입력"), ("생산관리", "출하 취소", "승인"), ("품질", "반품 입고", "승인")]),
     "claim": ("품질", [("품질", "클레임 접수, 원인 · 조치 입력, 종결", "입력"), ("품질", "HOLD 해제", "승인")]),
+    "match": ("품질", [("작업자", "수량이 다른 LOT 다시 세기", "입력"), ("품질", "수량 다름 HOLD 해제", "승인")]),
     "clean": ("품질", [("작업자", "청소 완료, 미루기 요청", "입력"), ("보전", "청소 완료", "입력"), ("품질", "미루기, 주기 변경", "승인")]),
     "alarm": ("생산기술 · 보전", [("작업자", "고장 접수", "입력"), ("보전", "알람 확인 → 조치 → 해제", "입력"), ("MES 담당자", "고장 분류 고치기", "입력")]),
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
@@ -166,7 +167,7 @@ USE = {
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
     "ai": ("MES 담당자", []),
 }
-LOOK = {"overview": "모두", "match": "모두, 특히 품질 · 생산관리 · MES 담당자", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장과 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
+LOOK = {"overview": "모두", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장과 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
         "line": "생산기술, 생산관리", "ai": "MES 담당자"}      # 입력이 없는 화면을 주로 보는 사람
 
 
@@ -291,33 +292,90 @@ def date_range(key):
 # 0. 생산 현황 (첫 화면)
 # =========================================================
 def match_row():
-    """전산 = 실물 (최근 7일)"""
+    """실물 = 전산 (최근 7일). 실물을 직접 본 것과 전산끼리 비교한 것을 나눠서 보여 준다"""
     m = query("select * from v_match order by ord")
     c = query("select * from v_match_caught").iloc[0]
-    n, bad = int(m.checked.sum()), int(m.bad.sum())
-    section("정합성 · 전산과 실물이 같은가", "최근 7일 · 다섯 곳에서 계속 맞춰 봅니다")
-    metric_row([("일치율", f"{100 * (n - bad) / n:.2f} %" if n else "-"), ("맞춰 본 것", f"{n:,} 건"), ("어긋난 것", f"{bad:,} 건"), ("잡아낸 실수", f"{int(c.wrong_cell + c.wrong_bin)} 셀")])
-    if bad:
-        st.error("전산과 실물이 어긋난 것이 있습니다: " + " · ".join(f"{x.name} {int(x.bad)}건 ({x.sample})" for x in m[m.bad > 0].itertuples(index=False)))
+    real, sysm = m[m.kind == "실물"], m[m.kind != "실물"]
+    rate = lambda d: f"{100 * (d.checked.sum() - d.bad.sum()) / d.checked.sum():.2f} %" if d.checked.sum() else "-"
+    section("정합성 · 실물과 전산이 같은가", "최근 7일 · 실물 = 설비가 직접 세거나 QR을 읽은 것")
+    metric_row([("실물 = 전산", rate(real)), ("실물을 직접 확인", f"{int(real.checked.sum()):,} LOT"), ("지금 어긋난 LOT", f"{int(real.bad.sum())} 개"), ("실물에서 잡아낸 것", f"{int(c.count_diff + c.wrong_cell + c.wrong_bin)} 건"), ("전산끼리 비교", rate(sysm))])
+    if real.bad.sum():
+        st.error("실물이 전산과 달라 HOLD 중입니다: " + " · ".join(f"{x.name} {x.sample}" for x in real[real.bad > 0].itertuples(index=False)))
+    if sysm.bad.sum():
+        st.error("전산끼리 수가 맞지 않습니다: " + " · ".join(f"{x.name} {int(x.bad)}건 ({x.sample})" for x in sysm[sysm.bad > 0].itertuples(index=False)))
     return m, c
 
 
 def page_match():
-    page_title("Match", "정합성", "전산의 수와 실제 수가 같은지 맞춰 보고, 어긋나면 어느 LOT인지 바로 보여 줍니다")
+    page_title("Match", "정합성", "설비가 실물을 직접 세고, 전산과 다르면 그 LOT을 바로 HOLD 합니다 · 지금은 가상 설비가 셉니다")
     m, c = match_row()
-    st.divider()
-    section("어디서 맞춰 보나")
-    show_df(m.assign(결과=["✅ 모두 같음" if b == 0 and n else "아직 비교할 것 없음" if not n else f"⛔ {b}건 다름" for b, n in zip(m.bad, m.checked)], 맞춰본=[f"{n:,} {u}" for n, u in zip(m.checked, m.unit)])
-            .rename(columns={"name": "곳", "rule": "맞춰 보는 것", "맞춰본": "맞춰 본 수", "sample": "어긋난 것 (최근 3건)"})[["곳", "맞춰 보는 것", "맞춰 본 수", "결과", "어긋난 것 (최근 3건)"]])
-    b = query("select * from v_match_bad order by at desc limit 200")
-    if len(b):
-        section("어긋난 것 자세히", "왼쪽은 있어야 하는 수, 오른쪽은 실제로 확인한 수")
-        nm = dict(zip(m.ord, m.name))
-        show_df(b.assign(곳=b.ord.map(nm), 차이=b.real_qty - b.sys_qty, at=pd.to_datetime(b["at"]).dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M"))
-                .rename(columns={"key": "LOT / 박스", "place": "공정", "sys_qty": "있어야 하는 수", "real_qty": "확인한 수", "at": "시각"})[["곳", "LOT / 박스", "공정", "있어야 하는 수", "확인한 수", "차이", "시각"]])
-    section("확인하다가 잡아낸 실수", "불량을 뺄 때 배출함에서 QR을 다시 읽어서 찾은 것 · 최근 7일")
-    metric_row([("엉뚱한 셀을 뺌", f"{int(c.wrong_cell)} 셀"), ("다른 함에 넣음", f"{int(c.wrong_bin)} 셀"), ("로봇이 못 집음", f"{int(c.robot_fail)} 셀")])
-    st.caption("잡아낸 실수는 제자리로 옮긴 뒤에만 LOT을 끝낼 수 있어서, 위의 일치율에는 영향을 주지 않습니다.")
+    d = query("select * from v_count where result = '다름' order by count_id desc limit 200")
+    todo, qa = d[d.state == "다시 세기 대기"], d[d.state == "품질 확인 대기"]
+    keys = ["now", "re", "ok", "log"]
+    names = {"now": "비교 현황", "re": f"① 다시 세기 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "ok": f"② HOLD 해제 [품질]{f' · {len(qa)}' if len(qa) else ''}", "log": "수량이 달랐던 기록"}
+    tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="mt_tab", label_visibility="collapsed") or "now"
+    t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
+    what = lambda x: " · ".join(([f"없음 {', '.join(x.missing[:3])}{' 외' if len(x.missing) > 3 else ''}"] if len(x.missing) else []) + ([f"섞임 {', '.join(x.extra[:3])}{' 외' if len(x.extra) > 3 else ''}"] if len(x.extra) else []))
+    lab = lambda g: (lambda k: f"#{k} | {g.lot_id[k]} | {g.process[k]} | 전산 {g.expected[k]} · 실물 {g.counted[k]} | {what(g.loc[k])}")
+    if tab == "now":
+        section("어떻게 실물을 아나")
+        st.markdown("""| 어디서 | 무엇으로 세나 |
+|---|---|
+| 외관검사, 필름포장에 들어갈 때 | 지그 사진으로 100자리 중 어디에 셀이 있는지 |
+| 포장검사, 포장·출하에 들어갈 때 | 셀 QR을 하나씩 읽음 |
+| 불량을 뺄 때 | 배출함에서 QR을 다시 읽음 |
+
+수만 세지 않고 **있어야 할 셀과 하나씩** 비교합니다. 그래서 수가 같아도 다른 LOT의 셀이 섞이면 잡아냅니다.""")
+        section("비교 결과", "최근 7일")
+        show_df(m.assign(결과=["✅ 모두 같음" if b == 0 and n else "아직 비교할 것 없음" if not n else f"⛔ {b}건 다름" for b, n in zip(m.bad, m.checked)], 맞춰본=[f"{n:,} {u}" for n, u in zip(m.checked, m.unit)], 방법=["👁️ 실물" if k == "실물" else "🖥️ 전산끼리" for k in m.kind])
+                .rename(columns={"name": "곳", "rule": "맞춰 보는 것", "맞춰본": "맞춰 본 수", "sample": "어긋난 것 (최근 3건)"})[["방법", "곳", "맞춰 보는 것", "맞춰 본 수", "결과", "어긋난 것 (최근 3건)"]])
+        b = query("select * from v_match_bad order by at desc limit 200")
+        if len(b):
+            nm = dict(zip(m.ord, m.name))
+            show_df(b.assign(곳=b.ord.map(nm), at=b["at"].map(t)).rename(columns={"key": "LOT / 박스", "place": "공정", "sys_qty": "전산", "real_qty": "확인한 수", "at": "시각"})[["곳", "LOT / 박스", "공정", "전산", "확인한 수", "시각"]])
+        section("실물에서 잡아낸 것", "최근 7일")
+        metric_row([("정말 없어진 셀", f"{int(c.lost)} 셀"), ("잘못 읽음 (다시 세니 있음)", f"{int(c.misread)} 건"), ("엉뚱한 셀을 뺌", f"{int(c.wrong_cell)} 셀"), ("다른 함에 넣음", f"{int(c.wrong_bin)} 셀")])
+    elif tab == "re":
+        if todo.empty:
+            st.success("다시 셀 LOT이 없습니다.")
+        else:
+            g = todo.set_index("count_id")
+            with st.form("mt_re"):
+                k = st.selectbox("다시 셀 LOT", list(g.index), format_func=lab(g), disabled=locked())
+                c1, c2, c3 = st.columns([1, 1, 2])
+                res = c1.selectbox("다시 센 결과", ["찾음", "없음"], format_func={"찾음": "찾음 (셀이 있음)", "없음": "없음 (정말 없어짐)"}.get, index=None, placeholder="선택하세요", disabled=locked())
+                ws = workers_of("제조")
+                who = c2.selectbox("다시 센 사람", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
+                note = c3.text_input("어디서 어떻게 확인했나 (필수)", placeholder="예: 지그와 설비 안, 바닥까지 찾았으나 없음", disabled=locked())
+                if st.form_submit_button("다시 센 결과 등록", type="primary", disabled=locked()):
+                    if not res or not who or not note.strip():
+                        st.error("🔒 결과, 사람, 확인한 내용을 모두 입력해야 합니다")
+                    else:
+                        run("select fn_count_recheck(%s, %s, %s, %s)", (int(k), who, res, note), "{result}")
+        st.caption("다른 LOT의 셀이 섞였으면 제자리로 돌려놓고 [찾음]으로 적습니다. 등록해도 HOLD는 품질이 풀 때까지 그대로입니다.")
+    elif tab == "ok":
+        if qa.empty:
+            st.success("해제를 기다리는 LOT이 없습니다.")
+        else:
+            g = qa.set_index("count_id")
+            k = st.selectbox("해제할 LOT", list(g.index), format_func=lab(g), key="mt_ok")
+            st.markdown(f"**다시 센 결과** {g.recheck[k]} · {html.escape(g.recheck_note[k])} · {g.recheck_by[k]}")
+            if g.recheck[k] == "없음":
+                st.warning(f"해제하면 전산에서도 {len(g.missing[k])}셀을 '분실'로 빼서 실물과 맞춥니다")
+            with st.form("mt_release"):
+                c1, c2 = st.columns([1, 2])
+                qs = workers_of("품질")
+                who = c1.selectbox("승인자 (품질)", list(qs), format_func=lambda x: qs[x], index=None, placeholder="선택하세요", disabled=locked())
+                why = c2.text_input("해제 사유 (필수)", placeholder="예: 분실 확인 · 전산에서 뺌", disabled=locked())
+                if st.form_submit_button("HOLD 해제", type="primary", disabled=locked()):
+                    if not who or not why.strip():
+                        st.error("🔒 승인자와 사유를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_count_release(%s, %s, %s)", (int(k), who, why), "{result}")
+    else:
+        show_df(d.assign(at=d["at"].map(t), closed_at=d.closed_at.map(t), 다른=[what(x) for x in d.itertuples()]).rename(columns={"count_id": "번호", "state": "상태", "lot_id": "LOT", "process": "공정", "method": "방법", "expected": "전산", "counted": "실물", "다른": "다른 셀", "at": "센 시각",
+                "recheck": "다시 셈", "recheck_by": "다시 센 사람", "recheck_note": "확인 내용", "released_by": "해제 승인자", "release_reason": "해제 사유", "closed_at": "해제 시각"})
+                [["번호", "상태", "LOT", "공정", "방법", "전산", "실물", "다른 셀", "센 시각", "다시 셈", "다시 센 사람", "확인 내용", "해제 승인자", "해제 사유", "해제 시각"]] if len(d) else d, "수량이 달랐던 LOT이 없습니다.")
 
 
 def page_overview():
@@ -1198,7 +1256,7 @@ def lot_process(proc):
     held = q[q.qhold]
     if not held.empty:
         st.error("🔒 품질 HOLD · 작업 시작 · 재개 · 출하가 막혀 있습니다: "
-                 + ", ".join(f"{h.lot_id} ({h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [품질] (클레임은 [클레임 · 백쉽], 온도 이탈은 [열처리 온도])")
+                 + ", ".join(f"{h.lot_id} ({h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [품질] (클레임은 [클레임 · 백쉽], 온도 이탈은 [열처리 온도], 수량 다름은 [정합성])")
     wait = q[(q.work_status == "대기") & ~q.qhold]
     if proc == "필름포장" and (q.film_wait.notna()).any():
         lim = int(q.film_limit.iloc[0])
