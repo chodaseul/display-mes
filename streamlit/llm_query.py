@@ -58,6 +58,8 @@ VIEWS = {
     "v_recheck": "로봇이 셀을 놓친 자리의 옆 셀 확인: lot_id, equipment_id 설비, process 공정, cell_id, jig_id 지그, row_no, col_no, missed_spot 깨진 자리, opened_at, result 결과(이상 없음/폐기/먼저 빠짐, 비어 있으면 확인 전), checked_by 확인한 사람",
     "v_work_time": "작업 중인 LOT의 시간: lot_id, process 공정, equipment_name 설비, cells 셀, std_min 표준(분), limit_min 기준(분), run_min 지난 시간(분, HOLD 제외), over_min 표준보다 넘은 분, state 정상/표준 넘음/초과/HOLD, cause 원인, next_dept 다음 부서",
     "v_over": "기준시간을 넘긴 작업 기록: found_at, lot_id, process 공정, equipment_name, std_min, limit_min, total_min 걸린 시간, over_min, cause 시스템 판단, reason 실제 이유(종료를 늦게 찍음/설비 정지/파편 · 재확인/자재 · 지그 대기/작업이 오래 걸림)",
+    "v_port": "설비 배출구에서 읽은 지그와 AMR에 보낸 정보: opened_at, equipment_name 설비, process 공정, lot_id, jig_id 지그, wrong_jig 다르게 읽힌 번호, status 일치/못 읽음/다름/사람 확인, wait_min 멈춘 시간(분), worker_name, reason, to_process 옮길 곳, cells 셀, due_date 납기",
+    "v_end_way": "최근 7일 종료를 누가 찍었나: process 공정, ends 종료 건수, machine 설비, scan 사람 스캔, hand 손 입력",
     "v_robot_miss": "로봇이 놓친 셀 하나씩: at 시각, equipment_id 설비, process 공정, lot_id, cell_id, spot 자리 또는 QR, cause 원인(떨어뜨림/흡착 실패)",
     "v_reject": "포장검사 로봇 자동 배출 한 셀씩: lot_id, equipment_id 설비, qr_code, defect_name 불량, bin 배출함(B급함/폐기함), status 결과(지시/배출 확인/실패/오배출/사람 처리), tries 집은 횟수, ordered_at 지시시각, done_at 확인시각, worker_name 처리한 사람",
     "v_sensor_status": "열처리기 온도 센서 지금 값: equipment_id 설비, dev 설정 온도와의 차이(℃), read_at 측정시각, state 상태(정상/주의/이탈/조치 대기/값 없음), lots 로 안의 LOT 수",
