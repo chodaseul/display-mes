@@ -145,7 +145,7 @@ button[kind^="secondary"] {border-radius:10px !important; border-color:#2B3F57 !
 ROLES = ["작업자", "제조 반장", "생산관리", "품질", "생산기술", "보전", "안전", "MES 담당자"]
 ROLE_COLOR = {"작업자": "#F0954A", "제조 반장": "#E8B84A", "생산관리": "#6FA8FF", "품질": "#5FD39A", "생산기술": "#B79BFF", "보전": "#4CC9D9", "안전": "#C6D65B", "MES 담당자": "#F58FB4"}
 USE = {
-    "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "trace": ("조회", []), "analysis": ("조회", []),
+    "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "trace": ("조회", []), "analysis": ("조회", []), "match": ("조회", []),
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
@@ -166,7 +166,7 @@ USE = {
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
     "ai": ("MES 담당자", []),
 }
-LOOK = {"overview": "모두", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장과 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
+LOOK = {"overview": "모두", "match": "모두, 특히 품질 · 생산관리 · MES 담당자", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장과 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
         "line": "생산기술, 생산관리", "ai": "MES 담당자"}      # 입력이 없는 화면을 주로 보는 사람
 
 
@@ -290,8 +290,39 @@ def date_range(key):
 # =========================================================
 # 0. 생산 현황 (첫 화면)
 # =========================================================
+def match_row():
+    """전산 = 실물 (최근 7일)"""
+    m = query("select * from v_match order by ord")
+    c = query("select * from v_match_caught").iloc[0]
+    n, bad = int(m.checked.sum()), int(m.bad.sum())
+    section("정합성 · 전산과 실물이 같은가", "최근 7일 · 다섯 곳에서 계속 맞춰 봅니다")
+    metric_row([("일치율", f"{100 * (n - bad) / n:.2f} %" if n else "-"), ("맞춰 본 것", f"{n:,} 건"), ("어긋난 것", f"{bad:,} 건"), ("잡아낸 실수", f"{int(c.wrong_cell + c.wrong_bin)} 셀")])
+    if bad:
+        st.error("전산과 실물이 어긋난 것이 있습니다: " + " · ".join(f"{x.name} {int(x.bad)}건 ({x.sample})" for x in m[m.bad > 0].itertuples(index=False)))
+    return m, c
+
+
+def page_match():
+    page_title("Match", "정합성", "전산의 수와 실제 수가 같은지 맞춰 보고, 어긋나면 어느 LOT인지 바로 보여 줍니다")
+    m, c = match_row()
+    st.divider()
+    section("어디서 맞춰 보나")
+    show_df(m.assign(결과=["✅ 모두 같음" if b == 0 and n else "아직 비교할 것 없음" if not n else f"⛔ {b}건 다름" for b, n in zip(m.bad, m.checked)], 맞춰본=[f"{n:,} {u}" for n, u in zip(m.checked, m.unit)])
+            .rename(columns={"name": "곳", "rule": "맞춰 보는 것", "맞춰본": "맞춰 본 수", "sample": "어긋난 것 (최근 3건)"})[["곳", "맞춰 보는 것", "맞춰 본 수", "결과", "어긋난 것 (최근 3건)"]])
+    b = query("select * from v_match_bad order by at desc limit 200")
+    if len(b):
+        section("어긋난 것 자세히", "왼쪽은 있어야 하는 수, 오른쪽은 실제로 확인한 수")
+        nm = dict(zip(m.ord, m.name))
+        show_df(b.assign(곳=b.ord.map(nm), 차이=b.real_qty - b.sys_qty, at=pd.to_datetime(b["at"]).dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M"))
+                .rename(columns={"key": "LOT / 박스", "place": "공정", "sys_qty": "있어야 하는 수", "real_qty": "확인한 수", "at": "시각"})[["곳", "LOT / 박스", "공정", "있어야 하는 수", "확인한 수", "차이", "시각"]])
+    section("확인하다가 잡아낸 실수", "불량을 뺄 때 배출함에서 QR을 다시 읽어서 찾은 것 · 최근 7일")
+    metric_row([("엉뚱한 셀을 뺌", f"{int(c.wrong_cell)} 셀"), ("다른 함에 넣음", f"{int(c.wrong_bin)} 셀"), ("로봇이 못 집음", f"{int(c.robot_fail)} 셀")])
+    st.caption("잡아낸 실수는 제자리로 옮긴 뒤에만 LOT을 끝낼 수 있어서, 위의 일치율에는 영향을 주지 않습니다.")
+
+
 def page_overview():
     page_title("Production Overview", "생산 현황", "기간별 투입 · 출하 · Loss, 모델 · 열처리 호기별 실적, 현재 재공")
+    match_row()
     d_from, d_to = date_range("ov")
     st.caption(f"조회 기준: {d_from} ~ {d_to} | 열처리 투입일 기준")
 
@@ -566,7 +597,9 @@ def page_reject():
     lg = query("select * from v_reject order by reject_id desc limit 300")
     todo = lg[lg.status.isin(["실패", "오배출"])]
     n = int(rb.orders.sum())
-    metric_row([("오늘 뺀 불량", f"{int((rb.robot + rb.hand).sum())} 셀"), ("로봇이 처리", f"{100 * rb.robot.sum() / n:.1f} %" if n else "-"), ("사람이 꺼낸 셀", f"{int(rb.hand.sum())} 셀"), ("지금 사람을 부르는 셀", f"{len(todo)} 셀")])
+    mt, ct = query("select * from v_match where ord = 1").iloc[0], query("select * from v_match_caught").iloc[0]
+    metric_row([("전산 = 배출함 (7일)", f"{100 * (mt.checked - mt.bad) / mt.checked:.2f} %" if mt.checked else "-"), ("엉뚱한 셀 잡아냄 (7일)", f"{int(ct.wrong_cell + ct.wrong_bin)} 셀"),
+                ("오늘 뺀 불량", f"{int((rb.robot + rb.hand).sum())} 셀"), ("로봇이 처리", f"{100 * rb.robot.sum() / n:.1f} %" if n else "-"), ("지금 사람을 부르는 셀", f"{len(todo)} 셀")])
     if len(todo):
         st.error("로봇이 못 뺀 셀이 있습니다: " + ", ".join(f"{x.lot_id} {x.qr_code}" for x in todo.head(3).itertuples()) + " · 처리하기 전에는 그 LOT을 끝낼 수 없습니다")
     keys = ["view", "hand", "log"]
@@ -3141,6 +3174,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_history, title="작업 실적 · 불량 집계", icon="📋", url_path="history"),
     st.Page(page_trace, title="LOT 역추적", icon="🔍", url_path="trace"),
     st.Page(page_analysis, title="분석", icon="📊", url_path="analysis"),
+    st.Page(page_match, title="정합성", icon="⚖️", url_path="match"),
     st.Page(page_guide, title="화면 안내", icon="🧭", url_path="guide"),
     st.Page(page_gate, title="안전복 · 작업 전 점검", icon="🥽", url_path="gate"),
     st.Page(page_receive, title="원장 입고", icon="📥", url_path="receive"),

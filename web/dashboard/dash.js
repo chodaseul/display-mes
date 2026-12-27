@@ -99,7 +99,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
@@ -125,6 +125,8 @@
       stopl: "v_stop_lot?select=process_id,lot_id,model_id,process,equipment_id,equipment_name,stop_at,cells,state,next_dept,reason&order=stop_at",
       makeup: "v_makeup?select=id,order_no,model_id,scrap_lot_id,cells,status,plan_date,due_date,remaining,wip&status=in.(" + enc("계획 대기") + "," + enc("계획됨") + ")&order=id",
       repack: "v_repack?select=repack_id,order_no,model_id,new_qty,reason,requested_at,requested_by,old_n,cells,old_boxes&status=eq." + enc("지시") + "&order=requested_at",
+      match: "v_match?select=ord,name,rule,checked,bad,unit,sample&order=ord",
+      caught: "v_match_caught?select=wrong_cell,wrong_bin,robot_fail",
       rejo: "v_reject?select=lot_id,equipment_id,equipment_name,qr_code,defect_name,bin,status,ordered_at&status=in.(" + enc("실패") + "," + enc("오배출") + ")&order=ordered_at",
       safety: "v_safety_open?select=kind,title,detail,next_dept,at&order=at",
       erpdiff: "v_erp_diff?select=item,model_id,mes_qty,erp_qty,diff,failed_tx,checked_at&order=item",
@@ -178,7 +180,7 @@
     if (extra && !(S.loaded || {})[tab]) return;                         // 이 화면 데이터가 아직 안 왔다 (곧 온다)
     if (tab === "home") {
       if (S.fail.done) $("trendNote").innerHTML = "";
-      part("kpis", [], renderKpis); part("flow", ["eq", "queue"], renderFlow); part("plan", ["plan", "planh", "late"], renderPlan); part("trend", ["done", "planh"], renderTrend); part("daily", ["daily"], renderDaily);
+      part("kpis", [], renderKpis); part("match", ["match", "caught"], renderMatch); part("flow", ["eq", "queue"], renderFlow); part("plan", ["plan", "planh", "late"], renderPlan); part("trend", ["done", "planh"], renderTrend); part("daily", ["daily"], renderDaily);
     } else if (tab === "line") {
       part("line", ["eq", "queue"], renderLine); part("loops", [], renderLoops);
     } else if (tab === "quality") {
@@ -383,6 +385,23 @@
   const dayPlan = () => planOf("포장·출하", "plan_cells");
   const planByNow = () => planOf("포장·출하", "target_now");
 
+  // 정합성: 전산의 수 = 실제 수 (최근 7일, 다섯 곳)
+  function renderMatch() {
+    const n = sum(S.match, (m) => m.checked), bad = sum(S.match, (m) => m.bad), c = S.caught[0] || {};
+    const pct = n ? (Math.floor(((n - bad) / n) * 1e4) / 100).toFixed(2) + "%" : "-";
+    $("match").innerHTML = `<div class="sb mhero ${bad ? "bad" : "ok"}"><small>전산 = 실물</small><b>${pct}</b><span>${fmt(n)}건 중 ${bad ? `${fmt(bad)}건 다름` : "어긋난 것 0"}</span></div>`
+      + S.match.map((m) => `<div class="sb ${m.bad ? "bad" : m.checked ? "ok" : ""}" title="${esc(m.rule)}"><small>${m.name}</small><b>${m.bad ? `${fmt(m.bad)}건 다름` : m.checked ? "일치" : "-"}</b><span>${m.checked ? `${fmt(m.checked)} ${m.unit}` : "비교할 것 없음"}</span></div>`).join("")
+      + `<div class="sb"><small>잡아낸 실수</small><b>${fmt((c.wrong_cell || 0) + (c.wrong_bin || 0))}셀</b><span>엉뚱한 셀 · 다른 함</span></div>`;
+    $("match").querySelectorAll(".sb").forEach((el) => (el.onclick = openMatch));
+  }
+  async function openMatch() {
+    loading("Match", "정합성 · 전산 = 실물");
+    const rows = await rest("v_match_bad?select=*&order=at.desc&limit=50"), nm = Object.fromEntries(S.match.map((m) => [m.ord, m.name])), c = S.caught[0] || {};
+    drawer("Match", "정합성 · 전산 = 실물", `<div class="note">최근 7일 동안 다섯 곳에서 전산의 수와 실제 수를 맞춰 봅니다. 어긋나면 어느 LOT인지 아래에 나옵니다.</div>
+      <div><h3>맞춰 보는 것</h3><table class="t"><tr><th>곳</th><th>규칙</th><th>맞춰 본 수</th><th>결과</th></tr>${S.match.map((m) => `<tr><td class="nw">${m.name}</td><td>${esc(m.rule)}</td><td class="nw">${fmt(m.checked)} ${m.unit}</td><td class="nw" style="color:var(--${m.bad ? "bad" : m.checked ? "ok" : "mut"})">${m.bad ? m.bad + "건 다름" : m.checked ? "일치" : "-"}</td></tr>`).join("")}</table></div>
+      <div><h3>어긋난 것</h3>${rows.length ? `<table class="t"><tr><th>곳</th><th>LOT / 박스</th><th>공정</th><th>있어야 하는 수</th><th>확인한 수</th><th>시각</th></tr>${rows.map((x) => `<tr><td class="nw">${nm[x.ord]}</td><td class="nw">${esc(x.key)}</td><td>${esc(x.place)}</td><td>${fmt(x.sys_qty)}</td><td>${fmt(x.real_qty)}</td><td class="nw">${t(x.at)}</td></tr>`).join("")}</table>` : '<div class="note">어긋난 것이 없습니다 ✓</div>'}</div>
+      ${kv([["엉뚱한 셀 잡아냄", (c.wrong_cell || 0) + "셀"], ["다른 함 잡아냄", (c.wrong_bin || 0) + "셀"], ["로봇이 못 집음", (c.robot_fail || 0) + "셀"]])}`);
+  }
   function renderKpis() {
     const out = shipped(S.doneToday), plan = planByNow();
     const rate = plan ? Math.round((out / plan) * 100) : null;
@@ -628,6 +647,7 @@
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: 1 }));
+    S.match.filter((m) => m.bad && m.ord !== 5).forEach((m) => ex.push({ g: "상", tag: "정합성", t: `${m.name} · ${fmt(m.bad)}건 다름`, d: `${m.rule} · ${m.sample}`, go: () => openMatch(), rank: 0 }));
     S.rejo.forEach((r) => ex.push({ g: "중", tag: "자동 배출", t: `${r.lot_id} · ${r.status === "실패" ? "로봇이 못 뺀 셀" : "잘못 뺀 셀"} ${r.qr_code}`, d: `${r.equipment_name} · ${r.defect_name} → ${r.bin} · 다음은 [제조] 꺼내고 스캔 · ${t(r.ordered_at)}`, go: () => openLot(r.lot_id), rank: 1 }));
     S.repack.forEach((r) => ex.push({ g: "중", tag: "재포장", t: `${r.order_no} · ${r.old_n}박스 ${fmt(r.cells)}셀 → 박스당 ${r.new_qty}셀`, d: `상차 막힘 · 다음은 [제조] 이전 박스 스캔 · ${t(r.requested_at)} 지시`, go: () => openRepack(r), rank: 2 }));
     S.erpdiff.forEach((r) => ex.push({ g: "중", tag: "ERP 차이", t: `${r.item} ${mshort(r.model_id)} · MES ${fmt(r.mes_qty)} / ERP ${fmt(r.erp_qty)}`,
