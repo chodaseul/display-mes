@@ -50,6 +50,8 @@ VIEWS = {
     "v_ship_box": "출하 박스 한 개씩: box_no 박스번호, order_no 수주, model_id 모델, qty 셀 수, status 상태(포장됨=상차 대기/상차됨/해체됨), packed_at 포장시각, loaded_at 상차시각, lot_ids 담긴 LOT, block 상차 막힘 이유",
     "v_repack": "재포장 지시: repack_id, status 상태(지시/완료/취소), order_no 수주, new_qty 새 박스당 수량, reason 고객 요청, old_n 이전 박스 수, new_n 새 박스 수, cells 셀, requested_at 지시시각",
     "jig_inspection": "지그 틀어짐 검사: carrier_id 지그, skew_mm 최대 틀어짐(mm, 1.00 초과면 불합격), result 결과(합격/불합격), method 측정 방법, inspected_at 검사시각",
+    "v_near_miss": "아차사고: nm_id 번호, status 단계(접수/조치 중/확인 대기/완료), at 발생, place 장소, kind 종류(베임/화상/끼임/넘어짐/부딪힘/떨어짐/기타), what 내용, risk 위험도, owner_dept 조치 부서, due_date 기한, overdue 기한 지남(true/false), action 개선 조치",
+    "v_safety_equipment": "이번 교대 설비 작업 전 점검: equipment_id 설비, process 공정, state 상태(점검 전/정상/조치 대기/재점검 대기), at 점검시각, checked_by 점검자",
     "fault_report": "고장 접수 한 건씩: equipment_id 설비, comment 내용, category 분류, team 담당, urgency 긴급도(0~1), status 상태(접수/조치 중/완료), safety 위험신호 여부, reported_at",
 }
 

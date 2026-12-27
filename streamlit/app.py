@@ -97,10 +97,20 @@ button[kind^="secondary"] {border-radius:10px !important; border-color:#2B3F57 !
 .wk b {color:#0F1822; background:var(--c); border-radius:5px; padding:1px 7px; margin-right:7px; font-size:.76rem}
 .wk.see {padding-left:11px}
 .wt {font-size:.8rem; color:#8FA1B3}
+.door {position:relative; height:250px; border-radius:12px; overflow:hidden; border:6px solid #33465C; background:radial-gradient(circle at 50% 60%,#DFF6EA,#7FC9A4)}
+.door i {position:absolute; top:0; bottom:0; width:50%; background:linear-gradient(90deg,#4A5E75,#6B8199 60%,#4A5E75); border:1px solid #2A3A4D; transition:transform 1.1s ease}
+.door i:nth-child(1) {left:0} .door i:nth-child(2) {right:0}
+.door.open i:nth-child(1) {transform:translateX(-86%)} .door.open i:nth-child(2) {transform:translateX(86%)}
+.door b {position:absolute; left:50%; top:16px; transform:translateX(-50%); padding:5px 16px; border-radius:20px; font-size:1rem; white-space:nowrap; color:#fff; background:#C0392B}
+.door.open b {background:#1E8E5A}
+@media (prefers-reduced-motion:reduce) {.door i {transition:none}}
+.ppe {display:grid; grid-template-columns:repeat(2,1fr); gap:7px; margin-top:10px}
+.ppe span {padding:8px 11px; border-radius:8px; font-size:.9rem; background:#1E6B4A; color:#fff}
+.ppe span.x {background:#8E2F25}
 .sm {border-collapse:separate; border-spacing:3px; font-size:.78rem}
 .sm td {color:#fff; text-align:center; padding:5px 6px; border-radius:4px; min-width:42px}
 .sm th {color:#8FA1B3; font-weight:500; padding:2px 4px; white-space:nowrap}
-.rt {width:100%; border-collapse:collapse; font-size:.86rem; min-width:860px}
+.rt {width:100%; border-collapse:collapse; font-size:.86rem; min-width:980px}
 .rt th, .rt td {border-bottom:1px solid #1E2E42; padding:8px 9px; text-align:left; vertical-align:top; color:#C9D4DF}
 .rt th {color:#8FA1B3; font-weight:600; white-space:nowrap}
 .rt td:first-child {white-space:nowrap; font-weight:600; color:#F2F5F8; position:sticky; left:0; background:#0F1822}
@@ -132,10 +142,11 @@ button[kind^="secondary"] {border-radius:10px !important; border-color:#2B3F57 !
 
 
 # 화면 하나 = (주로 쓰는 곳, [(역할, 할 일, 종류)]) · 종류: 입력 / 승인 · 부서 권한은 DB 함수(fn_need_dept)와 같다
-ROLES = ["작업자", "제조 반장", "생산관리", "품질", "생산기술", "보전", "MES 담당자"]
-ROLE_COLOR = {"작업자": "#F0954A", "제조 반장": "#E8B84A", "생산관리": "#6FA8FF", "품질": "#5FD39A", "생산기술": "#B79BFF", "보전": "#4CC9D9", "MES 담당자": "#F58FB4"}
+ROLES = ["작업자", "제조 반장", "생산관리", "품질", "생산기술", "보전", "안전", "MES 담당자"]
+ROLE_COLOR = {"작업자": "#F0954A", "제조 반장": "#E8B84A", "생산관리": "#6FA8FF", "품질": "#5FD39A", "생산기술": "#B79BFF", "보전": "#4CC9D9", "안전": "#C6D65B", "MES 담당자": "#F58FB4"}
 USE = {
     "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "trace": ("조회", []), "analysis": ("조회", []),
+    "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
@@ -149,6 +160,7 @@ USE = {
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
     "jig": ("생산기술 · 보전", [("품질", "틀어짐 판정", "입력"), ("생산기술", "수리 / 폐기 결정", "입력"), ("보전", "수리 완료", "입력"), ("생산관리", "지그 폐기", "승인")]),
     "line": ("생산기술 · 보전", []),
+    "safety": ("안전", [("작업자", "아차사고 등록 (누구나)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "맡은 개선 조치", "입력"), ("생산기술", "맡은 개선 조치", "입력"), ("제조 반장", "맡은 개선 조치", "입력")]),
     "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
     "ai": ("MES 담당자", []),
 }
@@ -394,6 +406,240 @@ def shipment_section():
                     run("select fn_ship_return(%s, %s, %s)", (qrs.split(), w, why), "{result}")
         show_df(query("""select r.at as 입고시각, r.qr_code as "QR", c.lot_id as "원래 LOT", r.ship_id as 출하번호, r.reason as 사유, w.name as 승인자
                          from ship_return r join cell c using (cell_id) join worker w on w.worker_id = r.approved_by order by r.id desc limit 40"""), "반품 입고 기록이 없습니다.")
+
+
+# =========================================================
+# 안전: 입구 안전복 · 작업 전 점검 · 아차사고
+# =========================================================
+def door(ok, found, wrong=()) -> str:
+    import gate_vision as G
+    tag = lambda n: "✓ " + n if n in found else ("✕ " + n + (" · 들고만 있음" if n in wrong else " · 없음"))
+    return (f'<div class="door {"open" if ok else ""}"><i></i><i></i><b>{"문 열림" if ok else "문 닫힘"}</b></div>'
+            + '<div class="ppe">' + "".join(f'<span class="{"" if n in found else "x"}">{tag(n)}</span>' for n in G.ITEMS) + "</div>")
+
+
+def gate_measure(img, virtual):
+    import cv2
+    import gate_vision as G
+    m = G.check(img)
+    if "error" not in m:
+        v = m.pop("view")
+        f = min(1, 900 / max(v.shape[:2]))
+        m["jpg"] = cv2.imencode(".jpg", cv2.resize(v, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+    st.session_state["gate_m"] = {**m, "virtual": virtual}
+
+
+def page_gate():
+    page_title("Gate check", "안전복 · 작업 전 점검", "안전복을 확인해야 문이 열리고, 설비를 점검해야 작업을 시작할 수 있습니다 · 교대(08시 · 20시)마다 다시 확인")
+    gates = query("""select w.worker_id, w.name, g.at, g.method, g.approved_by, t.n as tries, t.missing from worker w
+                     left join lateral (select * from safety_gate x where x.worker_id = w.worker_id and x.shift_at = fn_shift_start(now()) and x.result = '통과' order by x.at limit 1) g on true
+                     left join lateral (select count(*)::int as n, (array_agg(array_to_string(x.missing, ', ') order by x.at desc) filter (where x.result = '막힘'))[1] as missing from safety_gate x where x.worker_id = w.worker_id and x.shift_at = fn_shift_start(now())) t on true
+                     where w.active and w.dept = '제조' order by 1""")
+    eq = query("select * from v_safety_equipment order by equipment_id")
+    bad = eq[eq.state.isin(["조치 대기", "재점검 대기"])]
+    metric_row([("안전복 통과", f"{int(gates['at'].notna().sum())} / {len(gates)} 명"), ("설비 점검 완료", f"{int((eq.state == '정상').sum())} / {len(eq)} 대"), ("점검 이상", f"{len(bad)} 대"), ("이번 교대", "주간 08~20시" if 8 <= datetime.now(ZoneInfo("Asia/Seoul")).hour < 20 else "야간 20~08시")])
+    tabs = ["① 입구 안전복 [작업자]", "② 작업 전 점검 [작업자]", "③ 점검 이상 조치 [보전]", "기록"]
+    tab = st.segmented_control("할 일", tabs, default=tabs[0], key="gate_tab", label_visibility="collapsed") or tabs[0]
+    ws = workers_of("제조")
+    if tab == tabs[0]:
+        import gate_vision as G
+        section("입구 카메라", "안전복에 붙은 표식 6개를 읽고, 몸의 제자리에 있는지까지 봅니다 (OpenCV)")
+        ways = ["🧪 가상 작업자로 해보기", "📷 카메라로 확인", "카메라 고장 · 반장이 확인"]
+        how = st.segmented_control("확인 방법", ways, default=ways[0], key="gate_how", label_visibility="collapsed") or ways[0]
+        if how == ways[2]:
+            st.caption("카메라를 쓸 수 없을 때만 씁니다. 반장이 눈으로 확인하고 사유를 남깁니다.")
+            with st.form("gate_leader"):
+                c1, c2 = st.columns(2)
+                who = c1.selectbox("들어갈 사람", list(ws), format_func=lambda w: ws[w], index=None, placeholder="선택하세요", disabled=locked())
+                ld = {k: v for k, v in ws.items() if "반장" in v}
+                l_ = c2.selectbox("확인한 반장", list(ld), format_func=lambda w: ld[w], index=None, placeholder="선택하세요", disabled=locked())
+                why = st.text_input("카메라를 못 쓰는 사유 (필수)", placeholder="예: 카메라 화면이 안 나옴", disabled=locked())
+                if st.form_submit_button("확인 · 문 열기", type="primary", disabled=locked()):
+                    if not who or not l_ or not why.strip():
+                        st.error("🔒 사람, 반장, 사유를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_gate_leader(%s, %s, %s)", (who, l_, why), "{result}")
+        else:
+            if how == ways[0]:
+                c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
+                wear = c1.multiselect("입은 것", G.ITEMS, default=[n for n in G.ITEMS if n != "왼손 장갑"], key="gv_wear", placeholder="없음")
+                hold = c2.multiselect("안 입고 손에 들고만 있는 것", [n for n in G.ITEMS if n not in wear and n != "방진복"], key="gv_hold", max_selections=2, placeholder="없음")
+                if c3.button("입구에 서기", type="primary", key="gv_go"):
+                    n = st.session_state["gv_n"] = st.session_state.get("gv_n", 0) + 1
+                    gate_measure(G.virtual_worker(wear, hold, n), True)
+            else:
+                with st.expander("준비 · 인쇄용 표식"):
+                    st.markdown("""1. PDF를 **실제 크기(100%)** 로 인쇄해 표식 6개를 자릅니다.
+2. 후드 이마, 방진복 가슴, 장갑 손등(좌우), 방진화 발등(좌우)에 붙입니다. 시험할 때는 평소 옷에 붙여도 됩니다.
+3. 정면에서 머리부터 발까지 나오게 찍습니다. 세로로 찍으면 더 잘 읽힙니다.
+
+사진은 확인에만 쓰고 저장하지 않습니다. 얼굴도 읽지 않습니다.""")
+                    st.download_button("안전복 표식 PDF", G.tag_pdf(), "gate_tags.pdf", "application/pdf", key="gv_pdf")
+                c1, c2 = st.columns(2)
+                up = c1.file_uploader("사진 올리기", ["jpg", "jpeg", "png"], key="gv_up", disabled=locked())
+                cam = c2.camera_input("바로 찍기", key="gv_cam", disabled=locked()) if c2.toggle("카메라 켜기", key="gv_on", disabled=locked()) else None
+                f = cam or up
+                if f is not None and st.session_state.get("gv_id") != f.file_id:
+                    import cv2
+                    import numpy as np
+                    st.session_state["gv_id"] = f.file_id
+                    gate_measure(cv2.imdecode(np.frombuffer(f.getvalue(), np.uint8), cv2.IMREAD_COLOR), False)
+            m = st.session_state.get("gate_m")
+            if m and m["virtual"] == (how == ways[0]):
+                if "error" in m:
+                    st.error("확인 실패 · " + m["error"])
+                else:
+                    a, b = st.columns([2, 3])
+                    a.image(m["jpg"], caption="초록 = 제자리에 입음 · 빨강 = 제자리가 아님")
+                    b.markdown(door(m["ok"], m["found"], m["wrong"]), unsafe_allow_html=True)
+                    if "방진복" not in m["seen"]:
+                        b.caption("방진복 표식이 기준이라, 방진복이 안 보이면 나머지도 입은 것으로 보지 않습니다.")
+                    with b.form("gate_save"):
+                        who = st.selectbox("들어갈 사람 (사원증)", list(ws), format_func=lambda w: ws[w], index=None, placeholder="선택하세요", disabled=locked())
+                        if st.form_submit_button("이 결과로 기록 · " + ("문 열기" if m["ok"] else "문 닫힘"), type="primary", disabled=locked()):
+                            if not who:
+                                st.error("🔒 들어갈 사람을 선택하세요")
+                            elif run("select fn_gate_camera(%s, %s, %s)", (who, m["found"], m["virtual"]), "{result}", rerun=False) is not None:
+                                st.session_state.pop("gate_m", None)
+                                st.rerun()
+        section("이번 교대 출입")
+        g = gates.copy()
+        g["상태"] = ["🟢 통과" if pd.notna(a) else "🔴 막힘" if t else "⚪ 아직" for a, t in zip(g["at"], g.tries)]
+        show_df(g.rename(columns={"name": "작업자", "at": "통과 시각", "method": "방법", "tries": "시도", "missing": "막혔을 때 빠진 것"})[["작업자", "상태", "통과 시각", "방법", "시도", "막혔을 때 빠진 것"]])
+    elif tab == tabs[1]:
+        section("설비 작업 전 점검", "이상이 하나라도 있으면 그 설비는 작업을 시작할 수 없습니다")
+        need = eq[eq.state.isin(["점검 전", "재점검 대기"])]
+        if need.empty:
+            st.success("이번 교대에 점검할 설비가 남아 있지 않습니다.")
+        else:
+            ni = need.set_index("equipment_id")
+            e = st.selectbox("설비", list(ni.index), format_func=lambda k: f"{k} | {ni.name[k]} | {ni.state[k]}", key="sc_eq")
+            it = query("select name from safety_item where process is null or process = %s order by item_id", (ni.process[e],)).name.tolist()
+            with st.form(f"sc_{e}"):
+                st.caption("확인한 항목에 체크하세요. 체크하지 않은 항목은 이상으로 기록됩니다.")
+                cs = st.columns(len(it))
+                ok = [c.checkbox(n, key=f"sc_{e}_{n}", disabled=locked()) for c, n in zip(cs, it)]
+                c1, c2 = st.columns([1, 2])
+                ck = workers_of("제조", "보전")
+                who = c1.selectbox("점검자", list(ck), format_func=lambda w: ck[w], index=None, placeholder="선택하세요", disabled=locked())
+                note = c2.text_input("이상 내용 (있으면)", disabled=locked())
+                if st.form_submit_button("점검 저장", type="primary", disabled=locked()):
+                    if not who:
+                        st.error("🔒 점검자를 선택하세요")
+                    else:
+                        run("select fn_safety_check(%s, %s, %s, %s)", (e, who, [n for n, o in zip(it, ok) if not o], note), e + " {result}")
+        show_df(eq.assign(ng=[", ".join(x) if isinstance(x, list) else "" for x in eq.ng]).rename(columns={"equipment_id": "설비", "name": "설비명", "process": "공정", "state": "상태", "at": "점검시각", "checked_by": "점검자", "ng": "이상 항목"})[["설비", "설비명", "공정", "상태", "점검시각", "점검자", "이상 항목"]])
+    elif tab == tabs[2]:
+        fx = eq[eq.state == "조치 대기"].set_index("equipment_id")
+        if fx.empty:
+            st.success("조치를 기다리는 점검 이상이 없습니다.")
+        else:
+            with st.form("sc_fix"):
+                e = st.selectbox("설비", list(fx.index), format_func=lambda k: f"{k} | {', '.join(fx.ng[k])}" + (f" | {fx.note[k]}" if fx.note[k] else ""), disabled=locked())
+                c1, c2 = st.columns([1, 2])
+                mt = workers_of("보전")
+                who = c1.selectbox("조치자 (보전)", list(mt), format_func=lambda w: mt[w], index=None, placeholder="선택하세요", disabled=locked())
+                note = c2.text_input("조치 내용 (필수)", placeholder="예: 비상정지 스위치 교체", disabled=locked())
+                if st.form_submit_button("조치 완료", type="primary", disabled=locked()):
+                    if not who or not note.strip():
+                        st.error("🔒 조치자와 조치 내용을 모두 입력해야 합니다")
+                    else:
+                        run("select fn_safety_fix(%s, %s, %s)", (int(fx.check_id[e]), who, note), "{result}")
+            st.caption("조치한 뒤 [② 작업 전 점검]에서 다시 점검해야 작업을 시작할 수 있습니다.")
+    else:
+        section("입구 기록")
+        show_df(query("""select g.at as 시각, w.name as 작업자, g.method as 방법, g.result as 결과, array_to_string(g.missing, ', ') as "빠진 것", l.name as "확인한 반장", g.reason as 사유
+                         from safety_gate g join worker w using (worker_id) left join worker l on l.worker_id = g.approved_by order by g.at desc limit 60"""))
+        section("점검 이상 기록")
+        show_df(query("""select c.at as 점검시각, c.equipment_id as 설비, array_to_string(c.ng, ', ') as "이상 항목", c.note as 내용, w.name as 점검자, f.name as 조치자, c.fixed_at as 조치시각, c.fix_note as "조치 내용"
+                         from safety_check c join worker w using (worker_id) left join worker f on f.worker_id = c.fixed_by where c.result = '이상' order by c.at desc limit 60"""))
+
+
+def page_safety():
+    page_title("Near miss", "아차사고 · 개선 조치", "다칠 뻔한 일을 등록하고, 고칠 때까지 담당과 기한을 따라갑니다")
+    n = query("select * from v_near_miss order by nm_id desc limit 300")
+    op = n[n.status != "완료"]
+    metric_row([("담당 지정 대기", f"{int((n.status == '접수').sum())} 건"), ("조치 중", f"{int((n.status == '조치 중').sum())} 건"), ("확인 대기", f"{int((n.status == '확인 대기').sum())} 건"), ("기한 지남", f"{int(op.overdue.fillna(False).sum())} 건"), ("완료", f"{int((n.status == '완료').sum())} 건")])
+    tabs = ["진행 현황", "① 등록 [누구나]", "② 위험도 · 담당 [안전]", "③ 개선 조치 [담당 부서]", "④ 완료 확인 [안전]"]
+    tab = st.segmented_control("할 일", tabs, default=tabs[0], key="nm_tab", label_visibility="collapsed") or tabs[0]
+    lab = lambda d: (lambda k: f"#{k} | {d.place[k]} | {d.kind[k]} | {d.what[k][:40]}")
+    pick = lambda stt: n[n.status == stt].sort_values("nm_id").set_index("nm_id")
+    if tab == tabs[0]:
+        if n.empty:
+            st.info("등록된 아차사고가 없습니다.")
+        else:
+            v = n.assign(risk=n.risk.fillna("-"), 다음=[f"[{d}]" if pd.notna(d) else "" for d in n.next_dept], 기한=[f"{pd.to_datetime(d):%m-%d}{' ⏰' if o else ''}" if pd.notna(d) else "" for d, o in zip(n.due_date, n.overdue)])
+            show_df(v.rename(columns={"nm_id": "번호", "status": "단계", "at": "발생", "place": "장소", "kind": "종류", "what": "내용", "risk": "위험도", "action": "개선 조치", "reporter": "등록자"})[["번호", "단계", "다음", "기한", "위험도", "장소", "종류", "내용", "개선 조치", "등록자", "발생"]])
+            c1, c2 = st.columns(2)
+            c1.markdown("**장소별 건수**")
+            c1.bar_chart(n.place.value_counts(), horizontal=True, color="#F0954A", height=230)
+            c2.markdown("**종류별 건수**")
+            c2.bar_chart(n.kind.value_counts(), horizontal=True, color="#6FA8FF", height=230)
+    elif tab == tabs[1]:
+        aw = query("select worker_id, name from worker where active order by worker_id")
+        aw = dict(zip(aw.worker_id, aw.name))
+        eqs = query("select equipment_id, name from equipment where active order by 1").set_index("equipment_id").name
+        with st.form("nm_new"):
+            c1, c2, c3 = st.columns(3)
+            place = c1.text_input("장소 (필수)", placeholder="예: 가공실, AMR 통로", disabled=locked())
+            kind = c2.selectbox("종류", ["베임", "화상", "끼임", "넘어짐", "부딪힘", "떨어짐", "기타"], disabled=locked())
+            e = c3.selectbox("관련 설비 (있으면)", list(eqs.index), format_func=lambda k: f"{k} {eqs[k]}", index=None, placeholder="없음", disabled=locked())
+            what = st.text_area("무슨 일이 있을 뻔했나요 (필수)", height=80, placeholder="예: 파편 담는 통이 넘쳐 손에 닿을 뻔함", disabled=locked())
+            who = st.selectbox("등록자", list(aw), format_func=lambda k: aw[k], index=None, placeholder="선택하세요", disabled=locked())
+            if st.form_submit_button("등록", type="primary", disabled=locked()):
+                if not who or not place.strip() or not what.strip():
+                    st.error("🔒 장소, 내용, 등록자를 모두 입력해야 합니다")
+                else:
+                    run("select fn_near_report(%s, %s, %s, %s, %s)", (place, e, kind, what, who), "아차사고 #{result} 등록 · [안전]이 담당을 정합니다")
+    elif tab == tabs[2]:
+        d = pick("접수")
+        if d.empty:
+            st.success("담당을 정할 아차사고가 없습니다.")
+        else:
+            with st.form("nm_assign"):
+                k = st.selectbox("아차사고", list(d.index), format_func=lab(d), disabled=locked())
+                c1, c2, c3, c4 = st.columns(4)
+                risk = c1.selectbox("위험도", ["상", "중", "하"], index=1, disabled=locked())
+                dept = c2.selectbox("조치할 부서", ["보전", "제조", "생산기술", "품질", "생산관리"], disabled=locked())
+                due = c3.date_input("기한", today_kst() + timedelta(days=3), disabled=locked())
+                sw = workers_of("안전")
+                who = c4.selectbox("담당자 (안전)", list(sw), format_func=lambda w: sw[w], disabled=locked())
+                if st.form_submit_button("담당 지정", type="primary", disabled=locked()):
+                    run("select fn_near_assign(%s, %s, %s, %s, %s)", (int(k), who, risk, dept, due), "{result}")
+    elif tab == tabs[3]:
+        d = pick("조치 중")
+        if d.empty:
+            st.success("조치할 아차사고가 없습니다.")
+        else:
+            k = st.selectbox("아차사고", list(d.index), format_func=lambda x: f"[{d.owner_dept[x]}] " + lab(d)(x), key="nm_act")
+            if d.return_note[k]:
+                st.warning(f"돌아온 조치입니다 · {d.return_note[k]}")
+            with st.form("nm_action"):
+                ow = workers_of(d.owner_dept[k])
+                act = st.text_area("개선 조치 내용 (필수)", height=80, placeholder="예: 모퉁이에 거울을 달고 AMR 속도를 낮춤", disabled=locked())
+                who = st.selectbox(f"조치자 ({d.owner_dept[k]})", list(ow), format_func=lambda w: ow[w], index=None, placeholder="선택하세요", disabled=locked())
+                if st.form_submit_button("조치 등록", type="primary", disabled=locked()):
+                    if not who or not act.strip():
+                        st.error("🔒 조치 내용과 조치자를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_near_action(%s, %s, %s)", (int(k), who, act), "{result}")
+    else:
+        d = pick("확인 대기")
+        if d.empty:
+            st.success("확인할 개선 조치가 없습니다.")
+        else:
+            k = st.selectbox("개선 조치", list(d.index), format_func=lab(d), key="nm_conf")
+            st.markdown(f"**조치** {html.escape(d.action[k])} · {d.action_by[k]}")
+            with st.form("nm_confirm"):
+                c1, c2 = st.columns([1, 2])
+                sw = workers_of("안전")
+                who = c1.selectbox("확인자 (안전)", list(sw), format_func=lambda w: sw[w], disabled=locked())
+                note = c2.text_input("돌려보낼 때 이유", disabled=locked())
+                a, b = st.columns(2)
+                y = a.form_submit_button("완료 확인", type="primary", width="stretch", disabled=locked())
+                x = b.form_submit_button("다시 조치", width="stretch", disabled=locked())
+                if y or x:
+                    run("select fn_near_confirm(%s, %s, %s, %s)", (int(k), who, bool(y), note), "{result}")
 
 
 # =========================================================
@@ -2740,6 +2986,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_trace, title="LOT 역추적", icon="🔍", url_path="trace"),
     st.Page(page_analysis, title="분석", icon="📊", url_path="analysis"),
     st.Page(page_guide, title="화면 안내", icon="🧭", url_path="guide"),
+    st.Page(page_gate, title="안전복 · 작업 전 점검", icon="🥽", url_path="gate"),
     st.Page(page_receive, title="원장 입고", icon="📥", url_path="receive"),
     st.Page(page_work, title="공정 작업", icon="🛠️", url_path="work"),
     st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),
@@ -2752,13 +2999,14 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm"),
     st.Page(page_spare, title="설비 정지 대응", icon="🛑", url_path="spare"),
     st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig"),
+    st.Page(page_safety, title="아차사고 · 개선 조치", icon="⚠️", url_path="safety"),
     st.Page(page_line, title="설비 대수", icon="🏭", url_path="line"),
     st.Page(page_stock, title="재고 · ERP 대조", icon="🔁", url_path="stock"),
     st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),
 ]}
 if locked():
     _P.pop("ai")                                      # 내 PC의 Ollama를 쓰는 화면이라 배포 사이트에서는 뺀다
-_G = {"조회": "👀 조회 · 모두", "작업자": "✋ 작업자 · 스캔과 입력", "생산관리": "📋 관리자 · 생산관리", "품질": "🔬 관리자 · 품질", "생산기술 · 보전": "🔧 관리자 · 생산기술, 보전", "MES 담당자": "💻 MES 담당자"}
+_G = {"조회": "👀 조회 · 모두", "작업자": "✋ 작업자 · 스캔과 입력", "생산관리": "📋 관리자 · 생산관리", "품질": "🔬 관리자 · 품질", "생산기술 · 보전": "🔧 관리자 · 생산기술, 보전", "안전": "🦺 관리자 · 안전", "MES 담당자": "💻 MES 담당자"}
 PAGES = {t: [_P[k] for k in USE if USE[k][0] == g and k in _P] for g, t in _G.items()}      # 쓰는 사람 기준
 _role = st.session_state.get("role_pick", "전체")
 if _role == "전체":
