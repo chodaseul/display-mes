@@ -80,6 +80,7 @@
     quality: {
       insp: () => "inspection?select=defect_code&defect_code=not.is.null&inspected_at=gte." + enc(kstStart(-5)) + "&limit=1000",
       codes: () => "defect_code?select=defect_code,name",
+      rejr: () => "v_reject_robot?select=*&order=equipment_id",
       claimv: () => "v_claim_summary?select=claim_id,received_at,lot_id,customer_id,defect_name,status,suspect_cells,in_house,open_holds&status=neq." + enc("종결") + "&order=received_at.desc&limit=20",
     },
     env: {
@@ -98,7 +99,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
@@ -124,6 +125,7 @@
       stopl: "v_stop_lot?select=process_id,lot_id,model_id,process,equipment_id,equipment_name,stop_at,cells,state,next_dept,reason&order=stop_at",
       makeup: "v_makeup?select=id,order_no,model_id,scrap_lot_id,cells,status,plan_date,due_date,remaining,wip&status=in.(" + enc("계획 대기") + "," + enc("계획됨") + ")&order=id",
       repack: "v_repack?select=repack_id,order_no,model_id,new_qty,reason,requested_at,requested_by,old_n,cells,old_boxes&status=eq." + enc("지시") + "&order=requested_at",
+      rejo: "v_reject?select=lot_id,equipment_id,equipment_name,qr_code,defect_name,bin,status,ordered_at&status=in.(" + enc("실패") + "," + enc("오배출") + ")&order=ordered_at",
       safety: "v_safety_open?select=kind,title,detail,next_dept,at&order=at",
       erpdiff: "v_erp_diff?select=item,model_id,mes_qty,erp_qty,diff,failed_tx,checked_at&order=item",
       ysplit: "v_yield_split?select=day,cell_yield,pack_yield,cell_in,cell_ok,pack_in,pack_ok&day=gte." + kstDate(-8) + "&order=day",
@@ -181,7 +183,7 @@
       part("line", ["eq", "queue"], renderLine); part("loops", [], renderLoops);
     } else if (tab === "quality") {
       part("quality", ["furnace"], renderQuality); part("defects", ["insp"], renderDefects); part("yield", ["ysplit"], renderYield);
-      part("claims", ["claimv"], renderClaims); part("loopsB", [], renderLoopB);
+      part("claims", ["claimv"], renderClaims); part("rejr", ["rejr"], renderReject); part("loopsB", [], renderLoopB);
     } else if (tab === "env") {
       part("temps", ["temps", "tstat"], renderTemps); part("tev", ["tev"], renderTempEvents); part("gauge", ["envr"], renderGauge); part("humid", ["envr"], renderHumid); part("cleans", ["clean"], renderCleans);
       part("dotage", ["dotage"], renderDotAge); part("film", ["envd"], renderFilm);
@@ -204,7 +206,7 @@
     if (EXTRA[v]) { if (busy) again = true; else tick(); }                // 그 화면 데이터를 바로 부른다
   }
   // 탭 옆 숫자 = 그 화면에서 지금 봐야 할 것
-  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
+  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
     "지그 부족": "line", "지그 병목": "line", "노후 지그": "line" };
   const areaOf = (x) => AREA[x.tag] || (/알람|접수/.test(x.tag) ? "alarm" : "home");
   function renderTabs() {
@@ -555,6 +557,14 @@
     $("loopJ").onclick = () => { if (!fJ.length) openJigFleet(); };
     $("loopJ").querySelectorAll(".nd.clk").forEach((el) => (el.onclick = (ev) => { ev.stopPropagation(); openJigList(el.dataset.s); }));
   }
+  // 포장검사 자동 배출: 로봇마다 오늘 (08시부터)
+  function renderReject() {
+    $("rejr").innerHTML = S.rejr.map((r) => { const st = r.open ? "warn" : "ok", done = r.robot + r.hand;
+      return `<div class="cl ${st}" data-eq="${r.equipment_id}"><div class="cl-h"><b>${esc(r.name)}</b><span style="color:var(--${st})">${r.open ? `사람 확인 ${r.open}셀` : "정상"}</span></div>
+        <div class="v">${fmt(done)}<small>셀 배출 확인</small></div><div class="prog"><i style="width:${r.orders ? (r.robot / r.orders) * 100 : 0}%;background:var(--ok)"></i></div>
+        <div class="s">로봇 ${r.robot} · 사람 ${r.hand} · 다시 집음 ${r.retried}<br>B급함 ${r.bgrade} · 폐기함 ${r.scrap}${r.lot_id ? ` · 검사 중 ${r.lot_id}` : ""}</div></div>`; }).join("");
+    $("rejr").querySelectorAll(".cl").forEach((el) => (el.onclick = () => openEquip(el.dataset.eq)));
+  }
   function renderLoopB() {
     const cl = S.eq.find((e) => e.equipment_id === "CL-01") || { status: "가동" };
     const bw = sum(S.bwait, (x) => x.cells), ready = S.bwait.filter((x) => x.ready || x.overdue);
@@ -607,7 +617,7 @@
     const lost = failed("alarms", "eq", "queue", "faults", "bwait", "jigs", "holds", "furnace", "clean");
     if (lost.length) ex.push({ g: "중", tag: "불러오기 실패", t: lost.map((k) => SRC_NAME[k]).join(" · "), d: "이 항목은 지금 목록에 빠져 있습니다 · 다음 갱신 때 다시 시도", go: () => {}, rank: -1 });
     S.alarms.filter((a) => a.source_module === "생산계획").forEach((a) => ex.push({ g: a.grade, tag: "생산 지연", t: a.message.replace("생산 지연 · ", ""), d: ((x) => x && x.next_dept ? `${x.next_dept === "[생산관리]" ? `다음 [생산관리] · ${x.process || "공정"} 파트장에게 전달` : `${x.passed_by} 전달 → 다음 [제조] 반장 현장 조절`}` : x && x.action ? `${x.acted_by} 조절: ${x.action} · 따라잡는 중` : `${t(a.occurred_at)}부터 · 따라잡으면 자동 해제`)(S.delay.find((x) => x.alarm_id === a.alarm_id)), go: () => openLot(a.lot_id), rank: 2 }));
-    S.alarms.filter((a) => a.source_module !== "생산계획").forEach((a) => ex.push({ g: a.grade, tag: a.grade + " 알람", t: a.message,
+    S.alarms.filter((a) => a.source_module !== "생산계획" && !S.rejo.some((r) => a.message.endsWith(r.qr_code))).forEach((a) => ex.push({ g: a.grade, tag: a.grade + " 알람", t: a.message,
       d: `${a.equipment_id || a.carrier_id || a.source_module} · ${t(a.occurred_at)} · ${a.acked_at ? "확인됨 · 조치 중" : a.call_level ? a.call_level + "차 호출 · 응답 대기 " + mins(a.occurred_at) + "분" : mins(a.occurred_at) + "분째"}`,
       go: () => openAlarm(a.alarm_id), rank: a.message.startsWith("[인명]") ? -2 : a.grade === "상" ? 0 : a.grade === "중" ? 2 : 5 }));
     S.spare.forEach((r) => {
@@ -618,6 +628,7 @@
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: 1 }));
+    S.rejo.forEach((r) => ex.push({ g: "중", tag: "자동 배출", t: `${r.lot_id} · ${r.status === "실패" ? "로봇이 못 뺀 셀" : "잘못 뺀 셀"} ${r.qr_code}`, d: `${r.equipment_name} · ${r.defect_name} → ${r.bin} · 다음은 [제조] 꺼내고 스캔 · ${t(r.ordered_at)}`, go: () => openLot(r.lot_id), rank: 1 }));
     S.repack.forEach((r) => ex.push({ g: "중", tag: "재포장", t: `${r.order_no} · ${r.old_n}박스 ${fmt(r.cells)}셀 → 박스당 ${r.new_qty}셀`, d: `상차 막힘 · 다음은 [제조] 이전 박스 스캔 · ${t(r.requested_at)} 지시`, go: () => openRepack(r), rank: 2 }));
     S.erpdiff.forEach((r) => ex.push({ g: "중", tag: "ERP 차이", t: `${r.item} ${mshort(r.model_id)} · MES ${fmt(r.mes_qty)} / ERP ${fmt(r.erp_qty)}`,
       d: `차이 ${r.diff > 0 ? "+" : ""}${fmt(r.diff)}${r.failed_tx ? ` · 전송 실패 ${r.failed_tx}건 → [재고 · ERP 대조]에서 재전송` : " · 원인 확인 필요"} · ${t(r.checked_at)} 대조`, go: () => openErp(), rank: 1 }));

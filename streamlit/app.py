@@ -152,6 +152,7 @@ USE = {
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
     "box": ("작업자", [("생산관리", "재포장 지시", "입력"), ("작업자", "박스 스캔 → 재포장 · 상차", "입력")]),
+    "reject": ("작업자", [("작업자", "로봇이 못 뺀 셀만 꺼내고 QR 스캔", "입력"), ("보전", "로봇이 못 뺀 셀 처리", "입력")]),
     "plan": ("생산관리", [("생산관리", "계획 변경, 생산 지연 전달", "입력"), ("제조 반장", "확정 구간 변경", "승인"), ("제조 반장", "현장 조절 기록", "입력")]),
     "order": ("생산관리", [("생산관리", "수주 등록, 보충 투입 계획", "입력"), ("생산관리", "출하 취소", "승인"), ("품질", "반품 입고", "승인")]),
     "claim": ("품질", [("품질", "클레임 접수, 원인 · 조치 입력, 종결", "입력"), ("품질", "HOLD 해제", "승인")]),
@@ -249,8 +250,8 @@ def run(sql, params, ok_msg, rerun=True):
     except DbError as e:
         st.error(f"🔒 {e}")
         return None
-    if isinstance(result, str) and result.startswith("폐기"):
-        st.session_state["flash"] = ("warning", f"⚠️ {result}")
+    if isinstance(result, str) and result.startswith(("폐기", "⚠")):
+        st.session_state["flash"] = ("warning", f"⚠️ {result.lstrip('⚠ ')}")
     else:
         st.session_state["flash"] = ("success", ok_msg.format(result=result))
     if rerun:
@@ -554,6 +555,68 @@ def page_gate():
         section("점검 이상 기록")
         show_df(query("""select c.at as 점검시각, c.equipment_id as 설비, array_to_string(c.ng, ', ') as "이상 항목", c.note as 내용, w.name as 점검자, f.name as 조치자, c.fixed_at as 조치시각, c.fix_note as "조치 내용"
                          from safety_check c join worker w using (worker_id) left join worker f on f.worker_id = c.fixed_by where c.result = '이상' order by c.at desc limit 60"""))
+
+
+# =========================================================
+# 포장검사 자동 배출 (검사기에 달린 로봇)
+# =========================================================
+def page_reject():
+    page_title("Auto reject", "자동 배출", "포장검사 불량은 로봇이 골라 빼고, 배출함에서 QR을 다시 읽어 확인합니다 · 지금은 가상 로봇")
+    rb = query("select * from v_reject_robot order by equipment_id")
+    lg = query("select * from v_reject order by reject_id desc limit 300")
+    todo = lg[lg.status.isin(["실패", "오배출"])]
+    n = int(rb.orders.sum())
+    metric_row([("오늘 뺀 불량", f"{int((rb.robot + rb.hand).sum())} 셀"), ("로봇이 처리", f"{100 * rb.robot.sum() / n:.1f} %" if n else "-"), ("사람이 꺼낸 셀", f"{int(rb.hand.sum())} 셀"), ("지금 사람을 부르는 셀", f"{len(todo)} 셀")])
+    if len(todo):
+        st.error("로봇이 못 뺀 셀이 있습니다: " + ", ".join(f"{x.lot_id} {x.qr_code}" for x in todo.head(3).itertuples()) + " · 처리하기 전에는 그 LOT을 끝낼 수 없습니다")
+    keys = ["view", "hand", "log"]
+    names = {"view": "로봇이 빼는 모습", "hand": f"① 못 뺀 셀 처리 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "log": "배출 기록"}
+    tab = st.segmented_control("할 일", keys, default="view", format_func=names.get, key="rj_tab", label_visibility="collapsed") or "view"
+    if tab == "view":
+        if lg.empty:
+            st.info("아직 배출 기록이 없습니다. 포장검사에서 불량이 나오면 자동으로 생깁니다.")
+            return
+        lots = lg.drop_duplicates("process_id")
+        cnt = lg.process_id.value_counts()
+        li = lots.set_index("process_id")
+        k = st.selectbox("LOT", list(li.index), format_func=lambda i: f"{li.lot_id[i]} | {li.equipment_name[i]} | 불량 {cnt[i]}셀 | {pd.to_datetime(li.ordered_at[i]).tz_convert('Asia/Seoul'):%m-%d %H:%M}", key="rj_lot")
+        import reject_view as R
+        d = lg[(lg.process_id == k) & lg.defect_code.notna()].sort_values("reject_id")
+        q = query("select in_qty from process_history where id = %s", (int(k),))
+        doc = R.replay(li.lot_id[k], int(q.in_qty[0] or 0), [{"qr": x.qr_code, "cell_id": x.cell_id, "name": x.defect_name, "bin": x.bin, "status": x.status, "tries": x.tries, "who": x.worker_name if isinstance(x.worker_name, str) else None} for x in d.itertuples()],
+                       query("select cell_id from cell where lot_id = %s and exists (select 1 from qr_history h where h.cell_id = cell.cell_id)", (li.lot_id[k],)).cell_id)
+        if hasattr(st, "iframe"):
+            st.iframe(doc)                                     # 높이는 내용에 맞춘다
+        else:
+            import streamlit.components.v1 as components
+            components.html(doc, height=440)
+        st.caption("기록을 순서대로 다시 보여 주는 그림입니다. 파란 신호는 MES가 보낸 것, 초록 신호는 로봇(PLC)이 답한 것입니다. 주소는 LS PLC 표기로 정해 두었습니다.")
+        with st.expander("주고받은 신호 보기"):
+            sg = query("""select s.at as 시각, r.qr_code as "QR", s.dir as 방향, s.device as 주소, s.name as 신호, s.value as 값
+                          from plc_signal s join reject_log r using (reject_id) where r.process_id = %s order by s.id""", (int(k),))
+            show_df(sg.assign(시각=pd.to_datetime(sg["시각"]).dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M:%S")) if len(sg) else sg)
+    elif tab == "hand":
+        if todo.empty:
+            st.success("로봇이 못 뺀 셀이 없습니다. 사람이 할 일은 없습니다.")
+        else:
+            d = todo.set_index("reject_id")
+            with st.form("rj_hand"):
+                k = st.selectbox("꺼낼 셀", list(d.index), format_func=lambda i: f"{d.qr_code[i]} | {d.lot_id[i]} | {d.equipment_id[i]} | " + (f"{d.defect_name[i]} → {d.bin[i]}" if pd.notna(d.defect_code[i]) else "양품 → 트레이로 되돌리기"), disabled=locked())
+                c1, c2, c3 = st.columns([1, 1, 2])
+                qr = c1.text_input("꺼낸 셀 QR 스캔 (필수)", disabled=locked())
+                ws = workers_of("제조", "보전")
+                who = c2.selectbox("처리한 사람", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
+                why = c3.text_input("사유 (필수)", placeholder="예: 필름이 들떠 흡착이 안 됨", disabled=locked())
+                if st.form_submit_button("처리 완료", type="primary", disabled=locked()):
+                    if not who or not qr.strip() or not why.strip():
+                        st.error("🔒 QR, 처리한 사람, 사유를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_reject_hand(%s, %s, %s, %s)", (int(k), who, qr, why), "{result}")
+        st.caption("로봇이 3번 못 집었거나 엉뚱한 셀을 뺐을 때만 사람을 부릅니다. 찍은 QR이 꺼내야 할 셀과 다르면 저장되지 않습니다.")
+    else:
+        t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
+        show_df(lg.assign(ordered_at=lg.ordered_at.map(t), done_at=lg.done_at.map(t)).rename(columns={"ordered_at": "지시", "equipment_id": "설비", "lot_id": "LOT", "qr_code": "QR", "defect_name": "불량", "bin": "배출함", "status": "결과", "tries": "집은 횟수", "done_at": "확인", "worker_name": "사람", "reason": "사유"})
+                [["지시", "설비", "LOT", "QR", "불량", "배출함", "결과", "집은 횟수", "확인", "사람", "사유"]], "배출 기록이 없습니다.")
 
 
 # =========================================================
@@ -3085,6 +3148,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),
     st.Page(page_rework, title="B급 · REWORK LOT", icon="🏷️", url_path="rework"),
     st.Page(page_box, title="출하 박스 · 재포장", icon="📦", url_path="box"),
+    st.Page(page_reject, title="자동 배출", icon="🦾", url_path="reject"),
     st.Page(page_plan, title="생산계획", icon="🗓️", url_path="plan"),
     st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order"),
     st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),

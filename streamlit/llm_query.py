@@ -52,6 +52,7 @@ VIEWS = {
     "jig_inspection": "지그 틀어짐 검사: carrier_id 지그, skew_mm 최대 틀어짐(mm, 1.00 초과면 불합격), result 결과(합격/불합격), method 측정 방법, inspected_at 검사시각",
     "v_near_miss": "아차사고: nm_id 번호, status 단계(접수/조치 중/확인 대기/완료), at 발생, place 장소, kind 종류(베임/화상/끼임/넘어짐/부딪힘/떨어짐/기타), what 내용, risk 위험도, owner_dept 조치 부서, due_date 기한, overdue 기한 지남(true/false), action 개선 조치",
     "v_safety_equipment": "이번 교대 설비 작업 전 점검: equipment_id 설비, process 공정, state 상태(점검 전/정상/조치 대기/재점검 대기), at 점검시각, checked_by 점검자",
+    "v_reject": "포장검사 로봇 자동 배출 한 셀씩: lot_id, equipment_id 설비, qr_code, defect_name 불량, bin 배출함(B급함/폐기함), status 결과(지시/배출 확인/실패/오배출/사람 처리), tries 집은 횟수, ordered_at 지시시각, done_at 확인시각, worker_name 처리한 사람",
     "v_sensor_status": "열처리기 온도 센서 지금 값: equipment_id 설비, dev 설정 온도와의 차이(℃), read_at 측정시각, state 상태(정상/주의/이탈/조치 대기/값 없음), lots 로 안의 LOT 수",
     "v_sensor_event": "열처리 온도 이탈 한 건씩: event_id 번호, equipment_id 설비, opened_at 이탈 판정시각, peak_dev 최대 차이(℃), lots HOLD한 LOT 수, open_lots 아직 HOLD인 LOT 수, state 상태(이탈 중/조치 · 판정 대기/조치 대기/판정 대기/완료), fix_note 조치 내용",
     "fault_report": "고장 접수 한 건씩: equipment_id 설비, comment 내용, category 분류, team 담당, urgency 긴급도(0~1), status 상태(접수/조치 중/완료), safety 위험신호 여부, reported_at",
