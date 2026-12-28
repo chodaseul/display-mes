@@ -1,0 +1,19 @@
+# Ollama 도 함께 켜기 (내 PC에 Ollama 를 깔지 않았을 때) · 처음 한 번 모델 약 2.2GB를 받는다
+#   docker compose -f docker-compose.yml -f docker-compose.ai.yml up --build
+services:
+  mes:
+    environment:
+      OLLAMA_URL: http://ollama:11434
+  ollama:
+    image: ollama/ollama
+    volumes: ["ollama:/root/.ollama"]
+    healthcheck: { test: ["CMD", "ollama", "list"], interval: 10s, timeout: 5s, retries: 12 }
+    restart: unless-stopped
+  models:
+    image: ollama/ollama
+    depends_on: { ollama: { condition: service_healthy } }
+    environment: { OLLAMA_HOST: "http://ollama:11434" }
+    entrypoint: ["/bin/sh", "-c", "ollama pull qwen2.5:3b && ollama pull nomic-embed-text"]
+    restart: "no"
+volumes:
+  ollama:

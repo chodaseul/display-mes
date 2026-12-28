@@ -1,0 +1,25 @@
+# Display MES 한 번에 켜기: 현장 화면 + 관제 화면 (데이터는 .env 의 Supabase 를 쓴다)
+#   docker compose up --build
+#   이 PC에서만 열린다 (127.0.0.1). 내 PC에서 켠 현장 화면은 바로 입력할 수 있기 때문이다.
+services:
+  mes:
+    build: .
+    image: display-mes
+    ports: ["127.0.0.1:8501:8501"]
+    volumes:
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        read_only: true
+        bind: { create_host_path: false }          # .env 가 없으면 이유를 말하고 멈춘다
+    environment:
+      OLLAMA_URL: http://host.docker.internal:11434      # AI 조회: 내 PC에 깔린 Ollama
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+  dashboard:
+    image: display-mes
+    depends_on: { mes: { condition: service_healthy } }
+    command: ["python", "-m", "http.server", "8080", "--directory", "web/dashboard"]
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/', timeout=3)"], interval: 15s, timeout: 4s }
+    ports: ["127.0.0.1:8080:8080"]
+    restart: unless-stopped

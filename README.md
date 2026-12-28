@@ -13,7 +13,7 @@
 | 관제 화면 (Vercel · 읽기 전용) | https://display-mes.vercel.app |
 | 현장 화면 (Streamlit · 보기 전용) | https://display-mes.streamlit.app |
 | 설비 알람 (Telegram 봇) | `@display_mes_alarm_bot` |
-| 시스템 구성도 · 사용 매뉴얼 (PDF 7쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
+| 시스템 구성도 · 사용 매뉴얼 (PDF 9쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
 
 > 두 화면 모두 누구나 볼 수 있는 **보기 전용**입니다. 현황, 조회, 역추적, 분석은 자유롭게 눌러 볼 수 있습니다. 바코드 스캔, 승인, HOLD 같은 현장 입력 화면도 그대로 보이지만, 입력칸과 버튼은 편집 키가 있어야 열립니다.
 
@@ -53,10 +53,11 @@
 | No | 구성 요소 | 기술 | 역할 | 상태 |
 |---|---|---|---|---|
 | 1 | 사용자 | 웹 브라우저 | 작업자 · 반장: LOT 바코드 스캔 / 관리자: 분석 · 결정 | - |
-| 2 | 현장 작업 · 분석 화면 | Python · Streamlit | 공정 작업, 지그 세척 · 검사, QR 리워크, 실적 조회, 역추적, 분석 | ✅ |
-| 3 | 관제 화면 | HTML · JS · Vercel | LOT · 열처리 · 재공 · 지그 상태를 10초마다 표시 (읽기 전용) | ✅ |
+| 2 | 현장 화면 | Python · Streamlit | 바코드 찍기, 부서별 판정과 승인, 계획, 클레임, 조회, 역추적, 분석 | ✅ |
+| 3 | 관제 화면 | HTML · JS · three.js · Vercel | 지금 봐야 할 것, 계획 대비 실적, 3D 라인을 10초마다 표시 (읽기 전용) | ✅ |
 | 4 | 데이터 저장소 | Supabase · PostgreSQL | 테이블 · 인터락 함수 · 분석 뷰 · 행 단위 보안 | ✅ |
 | 5 | 텔레그램 알람 | Telegram Bot API | 상 알람 → 1차 당직, 10분 무응답 → 2차 · 3차 | ✅ |
+| 6 | 설비 · 로봇 · AMR · 센서 | DB 함수 | 바코드, 실물 세기, 불량 배출, 운반, 온도. 지금은 가상 장비이고, 진짜 장비는 같은 함수를 부르면 됩니다 | 가상 |
 
 ## LOT 하나가 흘러가는 길
 
@@ -371,7 +372,7 @@ B급은 그 자리에서 새 QR을 내지 않고 **'B급 대기'로 분리**합�
 | 원칙 | 내용 |
 |---|---|
 | 원래 LOT은 안 바뀜 | 셀의 원래 LOT(`cell.lot_id`)은 그대로 두고, 현재 LOT(`cell.current_lot_id`)을 따로 둡니다. 작업 시작 · 종료 · 출하 · 수량 집계는 현재 LOT 기준입니다 |
-| 수량 마감 | 원래 LOT: **투입 = 출하 + 폐기·파손 + B급 분리** (예: 500 = 495 + 4 + 1) |
+| 수량 마감 | 원래 LOT: **투입 = 출하 + 폐기·파손 + B급 분리** (예: 100 = 97 + 2 + 1) |
 | 100셀 원칙 | 지그 1개를 채워서 돌립니다. 3일 넘게 기다린 셀이 있으면 "지금 봐야 할 것"에 모델 · N/100셀 · 경과일을 띄웁니다. 100셀 전 구성은 예외로, [생산관리] 승인자와 사유를 입력해야 하고 이력(`rework_early`)에 남습니다 |
 | 추적 | LOT 역추적에서 원래 LOT과 REWORK LOT을 함께 보여주고, 백쉽 기준에 "REWORK LOT"(같은 재작업 묶음)이 있습니다 |
 
@@ -789,7 +790,7 @@ ollama pull nomic-embed-text
 ### 1. 데이터베이스 (Supabase)
 SQL Editor에서 순서대로 실행합니다. 모두 다시 실행해도 안전합니다.
 ```
-001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012 → 013 → 014 → 015 → 016 → 017 → select fn_sim_catchup(); → 018 → 019 → 020 → 021 → 022 → 023 → 024 → 025 → 026 → 027 → 028 → 029 → 030 → 031 → 032 → 033 → 034 → 035 → 036 → 037 → 038 → 039
+001 → 002 → 003 → 004 → 005 → select fn_simulate(); → 006 → 007 → 008 → 009 → 010 → 011 → 012 → 013 → 014 → 015 → 016 → 017 → select fn_sim_catchup(); → 018 → 019 → 020 → 021 → 022 → 023 → 024 → 025 → 026 → 027 → 028 → 029 → 030 → 031 → 032 → 033 → 034 → 035 → 036 → 037 → 038 → 039 → … → 061 (018부터는 번호 순서대로)
 ```
 
 ### 2. 현장 작업 화면 (내 PC)
@@ -799,6 +800,16 @@ py -3.12 -m venv .venv
 .venv\Scripts\pip install -r streamlit\requirements.txt
 ```
 그다음 `run_streamlit.bat`을 더블클릭합니다.
+
+**Docker로 켜기 (선택)**: 파이썬을 따로 깔지 않아도 현장 화면과 관제 화면이 한 번에 켜집니다. Docker Desktop을 켜고 `.env`를 채운 뒤 `run_docker.bat`을 더블클릭하거나 아래를 실행합니다.
+
+```bash
+docker compose up --build                                                      # 현장 http://localhost:8501 · 관제 http://localhost:8080
+docker compose -f docker-compose.yml -f docker-compose.ai.yml up --build       # AI 조회용 Ollama까지 (모델 약 2.2GB)
+```
+
+- 비밀값은 이미지에 넣지 않고, 실행할 때 `.env`를 읽기 전용으로 붙입니다. `.env`가 없으면 이유를 말하고 멈춥니다.
+- 내 PC에서 켠 현장 화면은 바로 입력할 수 있으므로, 이 PC에서만 열리게(127.0.0.1) 했습니다.
 
 ### 3. 관제 화면
 `web/dashboard/config.example.js` 를 `config.js` 로 복사해서 Supabase 주소와 공개 키(publishable)를 넣고 `index.html` 을 엽니다.
@@ -819,6 +830,7 @@ GitHub에 push하면 두 곳 모두 자동으로 다시 배포됩니다.
 | `streamlit/` | 현장 작업 · 분석 화면 |
 | `web/dashboard/` | 관제 화면 |
 | `docs/` | 구성도 · 매뉴얼 · 화면 캡처 |
+| `Dockerfile` · `docker-compose.yml` | 현장 화면과 관제 화면을 한 번에 켜기 (`docker-compose.ai.yml`은 Ollama까지) |
 
 ## 기술 스택
 
