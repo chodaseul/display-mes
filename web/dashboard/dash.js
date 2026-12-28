@@ -670,7 +670,7 @@
     });
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
-    S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: 1 }));
+    S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: r.kind === "횡단보도" ? "하" : "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: 1 }));
     S.match.filter((m) => m.bad && m.kind !== "실물" && m.name !== "ERP").forEach((m) => ex.push({ g: "상", tag: "정합성", t: `${m.name} · ${fmt(m.bad)}건 다름`, d: `${m.rule} · ${m.sample}`, go: () => openMatch(), rank: 0 }));
     S.shard.forEach((r) => ex.push({ g: "상", tag: "설비 세움", t: `${r.name} · 파편 치우기 ${r.stop_min}분째`, d: `${r.lot_id} · ${r.missed} · 다음은 [제조] 치우고 확인`, go: () => openEquip(r.equipment_id), rank: 0 }));
     S.move.forEach((r) => ex.push({ g: r.wrong_name ? "하" : "중", tag: "투입구", t: r.wrong_name ? `${r.code} · 다른 설비에 내려놓음 (${r.wrong_name})` : `${r.to_name} · ${r.code} 바코드를 못 읽음`, d: r.wrong_name ? `AMR ${r.amr_no}이 다시 실어 ${r.to_name}로 가는 중` : `${r.lot_id} · 다음은 [제조] 바코드 직접 찍기`, go: () => openEquip(r.to_equipment), rank: r.wrong_name ? 2 : 1 }));
@@ -996,7 +996,7 @@
   }
   function openSafety(r) {
     drawer("Safety", r.kind, `${kv([["내용", esc(r.title)], ["다음 담당", "[" + esc(r.next_dept) + "]"], ["시각", t(r.at)]])}<div class="note">${esc(r.detail)}</div>
-      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : "[아차사고 · 개선 조치]에서 진행합니다"}</div>`);
+      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[AMR · 설비 출입구] → 사람 먼저에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치]에서 진행합니다"}</div>`);
   }
   function openRepack(r) {
     drawer("Repack", `${r.order_no} 재포장`, `${kv([["지금", r.old_n + "박스"], ["바뀐 뒤", Math.ceil(r.cells / r.new_qty) + "박스"], ["셀", fmt(r.cells)]])}

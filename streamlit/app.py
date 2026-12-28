@@ -149,7 +149,7 @@ USE = {
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
-    "port": ("작업자", [("작업자", "설비가 못 읽은 바코드만 직접 찍기 · AMR 고장 접수", "입력"), ("보전", "AMR 수리", "입력")]),
+    "port": ("작업자", [("작업자", "설비가 못 읽은 바코드만 직접 찍기 · AMR 고장 접수", "입력"), ("보전", "AMR 수리", "입력"), ("안전", "자주 멈추는 횡단보도 정하기", "입력")]),
     "worktime": ("작업자", [("작업자", "시간을 넘긴 작업의 이유 고르기", "입력"), ("생산기술", "공정별 여유 바꾸기", "입력")]),
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
@@ -1003,8 +1003,10 @@ def page_port():
         st.warning(f"🛠️ AMR {x.amr_no} 멈춤 · {x.what} · {x.stop_min}분째" + (f" · 싣고 있던 것은 AMR {int(x.taken_by)}이(가) 이어받음" if pd.notna(x.taken_by) else " · 싣고 있던 것은 사람이 대차로" if pd.notna(x.lot_id) else ""))
     if len(u) and not ((u.state != "고장") & ~u.must & (u.battery >= 30)).any():
         st.error("🚧 일을 받을 수 있는 AMR이 없습니다 (충전 · 고장) · 사람이 대차로 옮기고 [공정 작업]에서 찍으세요")
+    rv = soft("select * from v_cross_review order by rv_id desc")
+    look = rv[rv.state.isin(["검토 대기", "다시 검토"])] if len(rv) else rv
     keys = ["now", "amr", "walk", "hand", "fix", "log"]
-    names = {"now": "흐름", "amr": "AMR · 충전", "walk": "사람 먼저", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "기록"}
+    names = {"now": "흐름", "amr": "AMR · 충전", "walk": f"사람 먼저{f' · {len(look)}' if len(look) else ''}", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "기록"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="pt_tab", label_visibility="collapsed") or "now"
     if tab == "now":
         z = v[(v.status == "도착") & v.lot_id.notna() & v.from_place.isin(d.equipment_id if len(d) else [])]
@@ -1044,9 +1046,35 @@ def page_port():
         lane = s[s.kind == "길에 사람"] if len(s) else s
         week = lambda g: int((pd.to_datetime(g["at"], utc=True) > pd.Timestamp.now("UTC") - pd.Timedelta(days=7)).sum()) if len(g) else 0
         section("규칙")
-        show_df(pd.DataFrame([("횡단보도에서 사람을 만남", "AMR이 멈추고 사람이 먼저 간다", "멈춘 곳과 시간을 기록"), ("횡단보도가 아닌 AMR 길에 사람이 있음", "AMR이 멈춘다", "아차사고로 자동 접수 → [안전]이 담당과 기한 지정")], columns=["언제", "AMR", "MES"]))
+        show_df(pd.DataFrame([("횡단보도에서 사람을 만남", "AMR이 멈추고 사람이 먼저 간다", "멈춘 곳과 시간을 기록"), ("횡단보도가 아닌 AMR 길에 사람이 있음", "AMR이 멈춘다", "아차사고로 자동 접수 → [안전]이 담당과 기한 지정"), ("한 횡단보도만 유독 자주 멈춤", "-", "7일 20번 초과 + 다른 곳 평균의 1.5배 초과 → [안전]에 알림")], columns=["언제", "AMR", "MES"]))
         st.caption("사람을 알아보고 서는 일은 AMR에 달린 안전 센서가 합니다. MES나 통신이 끊겨도 서야 하기 때문입니다. MES는 기록을 남기고, 위험한 곳을 고치도록 이어 줍니다.")
         metric_row([("횡단보도 양보 (7일)", f"{week(cross)} 번"), ("한 번에 멈춘 시간", f"{cross.sec.mean():.0f} 초" if len(cross) else "-"), ("길에 사람 (30일)", f"{len(lane)} 번"), ("그중 조치 전", f"{int((lane.near_status != '완료').sum()) if len(lane) else 0} 건")])
+        if len(rv):
+            section("자주 멈추는 횡단보도", "예산이 없어도 그동안 할 조치를 남긴다")
+            for x in look.itertuples():
+                st.warning(f"🦓 {x.place} · 최근 7일 {x.now_cnt}번, 모두 {x.now_sec / 60:.0f}분 멈춤 (다른 곳 평균 {x.other_avg:.0f}번)" + (" · 보류했던 곳, 다시 볼 날이 됐습니다" if x.state == "다시 검토" else ""))
+            todo_rv = rv[rv.state != "조치함"].set_index("rv_id")
+            z = "".join(f"{i}{x}" for i, x in todo_rv.state.items())          # 상태가 바뀌면 입력칸을 새로 연다
+            if len(todo_rv):
+                c0, c1 = st.columns([2, 3])
+                k = c0.selectbox("어디", list(todo_rv.index), format_func=lambda i: f"{todo_rv.place[i]} | {todo_rv.state[i]}", disabled=locked(), key=f"rv_k{z}")
+                how = c1.segmented_control("어떻게 할까요 [안전]", ["조치함", "예산 올림", "보류"], default="조치함", disabled=locked(), key=f"rv_how{z}") or "조치함"
+                with st.form(f"rv_form{z}"):
+                    note = st.text_input({"조치함": "무엇을 했나 (필수)", "예산 올림": "어떤 공사가 필요한가 (필수)", "보류": "보류하는 이유 (필수)"}[how], placeholder={"조치함": "예: 바닥에 멈춤 선을 긋고 AMR 속도를 낮춤", "예산 올림": "예: 사람 길을 설비 뒤쪽으로 돌리는 공사", "보류": "예: 올해 공사 예산이 없음"}[how], key=f"rv_n{z}{how}", disabled=locked())
+                    inter, nxt = None, None
+                    if how == "보류":
+                        d1, d2 = st.columns([3, 1])
+                        inter = d1.text_input("그동안 할 임시 조치 (필수)", placeholder="예: 바닥 표시, 교대 시간에 AMR 속도 낮춤", key=f"rv_i{z}", disabled=locked())
+                        nxt = d2.date_input("다시 볼 날", value=today_kst() + timedelta(days=90), min_value=today_kst() + timedelta(days=1), disabled=locked())
+                    sw = workers_of("안전")
+                    who = st.selectbox("정한 사람 (안전)", list(sw), format_func=lambda x: sw[x], index=None, placeholder="선택하세요", key=f"rv_w{z}", disabled=locked())
+                    if st.form_submit_button("저장", type="primary", disabled=locked()):
+                        if not note.strip() or not who or (how == "보류" and not inter.strip()):
+                            st.error("🔒 " + ("이유, 임시 조치, 정한 사람을 모두 입력해야 합니다" if how == "보류" else "내용과 정한 사람을 모두 입력해야 합니다"))
+                        else:
+                            run("select fn_cross_decide(%s, %s, %s, %s, %s, %s)", (int(k), who, how, note, inter, nxt), "{result}")
+            show_df(rv.assign(전후=[f"{int(b)}번 → {int(a)}번" + ("" if d >= 7 else f" ({int(d)}일째)") if pd.notna(a) else "-" for b, a, d in zip(rv.before_cnt, rv.after_cnt, rv.after_days)], next_at=[f"{pd.to_datetime(d):%Y-%m-%d}" if pd.notna(d) else "" for d in rv.next_at], opened_at=rv.opened_at.map(lambda x: t(x, "%m-%d")), 내용=[" · 그동안: ".join([z for z in (a, b) if isinstance(z, str)]) for a, b in zip(rv.note, rv.interim)])
+                    .rename(columns={"place": "장소", "state": "상태", "opened_at": "알린 날", "week_cnt": "그때 7일 멈춤", "전후": "조치 전 → 후 (7일)", "next_at": "다시 볼 날"})[["장소", "상태", "알린 날", "그때 7일 멈춤", "조치 전 → 후 (7일)", "다시 볼 날", "내용"]])
         if len(s):
             section("어디서 멈췄나", "최근 30일 · 자주 멈추는 곳은 사람 길을 돌리거나 시간을 나눌 후보")
             st.altair_chart(alt.Chart(s).mark_bar(size=18, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("place:N", sort="-x", title=None, axis=alt.Axis(labelLimit=260)), x=alt.X("count():Q", title=None, axis=alt.Axis(tickMinStep=1, format="d")),

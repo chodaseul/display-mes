@@ -62,6 +62,7 @@ VIEWS = {
     "v_entry_way": "최근 7일 시작과 종료를 누가 찍었나: process 공정, action 시작/종료, n 건수, machine 설비, scan 사람 스캔, hand 손 입력",
     "v_move": "AMR 운반: assigned_at 출발, arrived_at 도착, amr_no, lot_id, code 바코드, cells 셀, from_name 어디서, to_name 어디로, to_process 공정, status 이동 중/도착/잘못 온 곳/못 읽음/사람 확인/취소, wrong_name 잘못 내려놓은 설비, move_min 걸린 분",
     "v_amr": "AMR 지금 상태: amr_no, battery 배터리(%), state 대기/운반/충전/고장, charger 충전기, full_in 80%까지 분, fault 고장 내용, trips 24시간 운반, charges 24시간 충전 횟수, charge_min 충전 분",
+    "v_cross_review": "자주 멈추는 횡단보도 검토: place, state(검토 대기/다시 검토/예산 대기/보류/조치함), now_cnt 최근 7일 멈춤, other_avg 다른 곳 평균, note 한 일·이유, interim 임시 조치, next_at 다시 볼 날, before_cnt/after_cnt 조치 전후 7일",
     "v_amr_stop": "AMR이 사람 때문에 멈춘 기록: at 시각, amr_no, kind(횡단보도=양보 · 길에 사람=아차사고 접수), place 장소, sec 멈춘 초, lots 싣고 있던 LOT 배열, move_min 운반 분, nm_id 아차사고 번호, near_status",
     "v_amr_fault": "AMR 고장: at, amr_no, what 증상, lot_id 싣고 있던 LOT, taken_by 이어받은 AMR, stop_min 멈춘 분, fixed_by, action 조치",
     "v_amr_day": "AMR별 최근 24시간: amr_no, trips 운반 횟수, items 옮긴 개수, avg_min 평균 분",
