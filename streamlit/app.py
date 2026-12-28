@@ -1003,8 +1003,8 @@ def page_port():
         st.warning(f"🛠️ AMR {x.amr_no} 멈춤 · {x.what} · {x.stop_min}분째" + (f" · 싣고 있던 것은 AMR {int(x.taken_by)}이(가) 이어받음" if pd.notna(x.taken_by) else " · 싣고 있던 것은 사람이 대차로" if pd.notna(x.lot_id) else ""))
     if len(u) and not ((u.state != "고장") & ~u.must & (u.battery >= 30)).any():
         st.error("🚧 일을 받을 수 있는 AMR이 없습니다 (충전 · 고장) · 사람이 대차로 옮기고 [공정 작업]에서 찍으세요")
-    keys = ["now", "amr", "hand", "fix", "log"]
-    names = {"now": "흐름", "amr": "AMR · 충전", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "기록"}
+    keys = ["now", "amr", "walk", "hand", "fix", "log"]
+    names = {"now": "흐름", "amr": "AMR · 충전", "walk": "사람 먼저", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "기록"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="pt_tab", label_visibility="collapsed") or "now"
     if tab == "now":
         z = v[(v.status == "도착") & v.lot_id.notna() & v.from_place.isin(d.equipment_id if len(d) else [])]
@@ -1038,6 +1038,23 @@ def page_port():
         section("충전 기록", "최근 100번")
         g = soft("select * from amr_charge order by charge_id desc limit 100")
         show_df(g.assign(amr_no=g.amr_no.map(an), from_at=g.from_at.map(t), to_at=g.to_at.map(t), 배터리=[f"{a:.0f}% → {b:.0f}%" if pd.notna(b) else f"{a:.0f}% → 충전 중" for a, b in zip(g.from_pct, g.to_pct)]).rename(columns={"amr_no": "AMR", "charger": "충전기", "kind": "종류", "from_at": "시작", "to_at": "끝"})[["시작", "끝", "AMR", "충전기", "종류", "배터리"]] if len(g) else g, "아직 충전 기록이 없습니다.")
+    elif tab == "walk":
+        s = soft("select * from v_amr_stop where at > now() - interval '30 days' order by at desc")
+        cross = s[s.kind == "횡단보도"] if len(s) else s
+        lane = s[s.kind == "길에 사람"] if len(s) else s
+        week = lambda g: int((pd.to_datetime(g["at"], utc=True) > pd.Timestamp.now("UTC") - pd.Timedelta(days=7)).sum()) if len(g) else 0
+        section("규칙")
+        show_df(pd.DataFrame([("횡단보도에서 사람을 만남", "AMR이 멈추고 사람이 먼저 간다", "멈춘 곳과 시간을 기록"), ("횡단보도가 아닌 AMR 길에 사람이 있음", "AMR이 멈춘다", "아차사고로 자동 접수 → [안전]이 담당과 기한 지정")], columns=["언제", "AMR", "MES"]))
+        st.caption("사람을 알아보고 서는 일은 AMR에 달린 안전 센서가 합니다. MES나 통신이 끊겨도 서야 하기 때문입니다. MES는 기록을 남기고, 위험한 곳을 고치도록 이어 줍니다.")
+        metric_row([("횡단보도 양보 (7일)", f"{week(cross)} 번"), ("한 번에 멈춘 시간", f"{cross.sec.mean():.0f} 초" if len(cross) else "-"), ("길에 사람 (30일)", f"{len(lane)} 번"), ("그중 조치 전", f"{int((lane.near_status != '완료').sum()) if len(lane) else 0} 건")])
+        if len(s):
+            section("어디서 멈췄나", "최근 30일 · 자주 멈추는 곳은 사람 길을 돌리거나 시간을 나눌 후보")
+            st.altair_chart(alt.Chart(s).mark_bar(size=18, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("place:N", sort="-x", title=None, axis=alt.Axis(labelLimit=260)), x=alt.X("count():Q", title=None, axis=alt.Axis(tickMinStep=1, format="d")),
+                color=alt.Color("kind:N", scale=alt.Scale(domain=["횡단보도", "길에 사람"], range=["#4C8DD6", "#FF8A7A"]), legend=alt.Legend(orient="top", title=None)), tooltip=[alt.Tooltip("place:N", title="장소"), alt.Tooltip("kind:N", title="까닭"), alt.Tooltip("count():Q", title="번"), alt.Tooltip("mean(sec):Q", title="평균 초", format=".0f")]).properties(height=alt.Step(32)), width="stretch")
+        section("멈춘 기록", "최근 100번")
+        g = s.head(100)
+        show_df(g.assign(at=g["at"].map(t), amr_no=g.amr_no.map(an), lots=[", ".join(x) if isinstance(x, list) else "빈 차" for x in g.lots], 다음=[f"아차사고 #{int(n)} · {q}" if pd.notna(n) else "" for n, q in zip(g.nm_id, g.near_status)]).rename(columns={"at": "시각", "amr_no": "AMR", "kind": "까닭", "place": "장소", "sec": "멈춘 시간(초)", "lots": "싣고 있던 LOT", "다음": "이어진 일"})
+                [["시각", "AMR", "까닭", "장소", "멈춘 시간(초)", "싣고 있던 LOT", "이어진 일"]] if len(g) else g, "아직 멈춘 기록이 없습니다.")
     elif tab == "fix":
         c1, c2 = st.columns(2)
         with c1, st.form("amr_fault"):
@@ -1101,8 +1118,10 @@ def page_port():
         show_df(g.assign(at=g["at"].map(t), 이유=g["이유"].fillna("")).rename(columns={"at": "시각"}), "설비가 모두 읽었습니다.")
         section("AMR 운반", "최근 300건")
         r = v.head(300)
-        show_df(r.assign(assigned_at=r.assigned_at.map(t), arrived_at=r.arrived_at.map(t), lot_id=r.lot_id.fillna("빈 지그"), cells=[f"{int(c)}" if c else "원장" if p == "원장 창고" else "-" for c, p in zip(r.cells, r.from_place)], amr_no=r.amr_no.map(an)).rename(columns={"assigned_at": "출발", "arrived_at": "도착", "amr_no": "AMR", "code": "바코드", "lot_id": "LOT", "cells": "셀", "from_name": "어디서", "to_name": "어디로", "move_min": "분", "status": "상태"})
-                [["출발", "도착", "AMR", "바코드", "LOT", "셀", "어디서", "어디로", "분", "상태"]])
+        late = soft("select trip, sum(sec)::int as sec from v_amr_stop where at > now() - interval '8 days' and trip is not null group by trip")
+        late = dict(zip(late.trip, late.sec)) if len(late) else {}
+        show_df(r.assign(늦은이유=[" · ".join(([f"사람 먼저 {late[p]}초"] if p in late else []) + (["다시 옮김"] if pd.notna(x) else []) + ([f"AMR {int(k)} 고장"] if pd.notna(k) else [])) for p, x, k in zip(r.trip, r.wrong_equipment, r.taken_from)], assigned_at=r.assigned_at.map(t), arrived_at=r.arrived_at.map(t), lot_id=r.lot_id.fillna("빈 지그"), cells=[f"{int(c)}" if c else "원장" if p == "원장 창고" else "-" for c, p in zip(r.cells, r.from_place)], amr_no=r.amr_no.map(an)).rename(columns={"늦은이유": "늦은 이유", "assigned_at": "출발", "arrived_at": "도착", "amr_no": "AMR", "code": "바코드", "lot_id": "LOT", "cells": "셀", "from_name": "어디서", "to_name": "어디로", "move_min": "분", "status": "상태"})
+                [["출발", "도착", "분", "늦은 이유", "AMR", "바코드", "LOT", "셀", "어디서", "어디로", "상태"]])
 
 
 # =========================================================

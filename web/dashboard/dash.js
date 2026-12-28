@@ -135,6 +135,7 @@
       port: "v_port?select=lot_id,equipment_id,equipment_name,status,wrong_jig,wait_min&done_at=is.null&order=opened_at",
       move: "v_move?select=lot_id,code,amr_no,to_equipment,to_name,wrong_name,status&arrived_at=is.null&issue_at=not.is.null&status=in.(%22잘못 온 곳%22,%22못 읽음%22)&order=issue_at",
       amr: "v_amr?select=*&order=amr_no",
+      walk: "v_amr_stop?select=lots,to_process,kind,sec&lots=not.is.null&at=gte." + enc(new Date(Date.now() - 864e5).toISOString()),
       pause: "v_sim_pause?select=until_at&active=is.true",
       rejo: "v_reject?select=lot_id,equipment_id,equipment_name,qr_code,defect_name,bin,status,ordered_at&status=in.(" + enc("실패") + "," + enc("오배출") + ")&order=ordered_at",
       safety: "v_safety_open?select=kind,title,detail,next_dept,at&order=at",
@@ -524,6 +525,7 @@
   function update3d() {
     if (!window.Factory3D || !S || !S.eq.length) return;
     window.AMR_STATE = S.amr;
+    window.AMR_STOPS = Object.fromEntries(S.walk.flatMap((w) => w.lots.map((l) => [`${l}>${w.to_process}`, w])));      // 사람 먼저 보내고 멈췄던 운반
     const list = [], waits = {};
     S.queue.filter((q) => q.work_status === "대기").forEach((q) => { const id = queueAt(q); if (id) waits[id] = (waits[id] || 0) + 1; });
     LINE.forEach((L) => {

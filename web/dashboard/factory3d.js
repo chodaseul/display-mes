@@ -5,7 +5,7 @@
  *   · 상태 램프: 가동(초록) · 주의(노랑 깜빡) · 정지(빨강 깜빡) · 비어 있음(회색)
  *   · 움직이는 것에는 모두 뜻이 있다 (카메라는 가만히 있다)
  *       설비 몸통이 차오름 = 진행률 / 설비 옆 바닥 패드가 켜짐 = 곧 LOT이 나감(90% 이상)
- *       AMR이 싣고 이동 = LOT이 실제로 다음 공정으로 넘어감 (머리 위에 LOT 번호 · 싣고 있는 것) / 신호 색 = AMR과 설비가 주고받는 말(노랑 요청 → 초록 허가 → 파랑 옮기는 중 → 초록 완료) / 바닥 파장 = 정지(빨강) · 주의(노랑) · 생산 지연(주황)
+ *       AMR이 싣고 이동 = LOT이 실제로 다음 공정으로 넘어감 (머리 위에 LOT 번호 · 싣고 있는 것) / 신호 색 = AMR과 설비가 주고받는 말(노랑 요청 → 초록 허가 → 파랑 옮기는 중 → 초록 완료) / 횡단보도에서 멈춤 = 사람 먼저 (멈춘 기록이 있는 운반) / 바닥 파장 = 정지(빨강) · 주의(노랑) · 생산 지연(주황)
  *   · '최근 24시간 재생': 지난 24시간 동안 실제로 끝난 작업을 순서대로 다시 보여 준다
  *   · 마우스: 끌어서 회전 · 휠 확대 · 두 번 누르면 처음 위치 · 설비 클릭 = 상세 창
  * dash.js 가 window.Factory3D.update(machines) 로 데이터를 넘긴다.
@@ -146,8 +146,7 @@ function build() {
   const AW = 1.3, x0 = aisle(0), x1 = aisle(PROC.length), top = -DZ - 1.2;
   for (let k = 0; k <= PROC.length; k++) strip(AW, corr() - AW / 2 - top, aisle(k), (corr() - AW / 2 + top) / 2, 0xf0954a, 0.2, 0.012);
   strip(x1 - x0 + AW, AW, 0, corr(), 0xf0954a, 0.2, 0.012);
-  const walk = [[-DZ / 2, 0.7], [DZ / 2, 0.7], tall ? [DZ + 1.2, 0.34] : [DZ + 1.45, 0.6]];
-  walk.forEach(([z, w]) => {
+  walks().forEach(([z, w]) => {
     for (let k = 0; k < PROC.length; k++) strip(DX - AW, w, aisle(k) + DX / 2, z, 0xdfe8f0, 0.2, 0.013);
     for (let k = 0; k <= PROC.length; k++) for (let i = 0; i < 4; i++) strip(0.17, w, aisle(k) + (i - 1.5) * 0.32, z, 0xffffff, 0.6, 0.014);
   });
@@ -224,9 +223,38 @@ function animate() {
   };
   Object.entries(machines).forEach(([id, m]) => put(labs[id], m.x, m.h + (m.dead ? 0.35 : 1.1), m.z, true));
   amrs.forEach((a) => put(a.tag, a.g.position.x, a.state === "carry" ? 2.5 : 1.7, a.g.position.z, true, a.state === "carry" ? a.tag.offsetWidth / 2 + 4 : 0));
-  amrs.forEach((a) => { const k = a.talk; put(a.bub, k ? a.g.position.x : 0, 0.2, k ? a.g.position.z + 1.9 : 0, !!k && k.full, k ? 70 : 0); });
+  amrs.forEach((a) => { const k = a.talk; if (a.halt) put(a.bub, a.halt.x + (tall ? 3.4 : 0), 0.2, a.halt.z + (tall ? 0 : 2.3), true, a.bub.offsetWidth / 2 + 4); else put(a.bub, k ? a.g.position.x : 0, 0.2, k ? a.g.position.z + 1.9 : 0, !!k && k.full, k ? 70 : 0); });
   PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, tall ? 0.8 : 0.1, tall ? 0 : DZ * 1.62, !waitLabs[p].hidden));
 }
+// ---------------------------------------------------------------- 사람 먼저: 횡단보도에서 AMR이 멈춘다 (실제로 멈춘 기록이 있는 운반만)
+const walks = () => [[-DZ / 2, 0.7], [DZ / 2, 0.7], tall ? [DZ + 1.2, 0.34] : [DZ + 1.45, 0.6]];      // 사람 길: [앞뒤 자리, 너비]
+function makeMan() {
+  const g = new THREE.Group(), M = (geo, c, x, y, z) => { const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 })); o.position.set(x, y, z); g.add(o); return o; };
+  const legs = [-0.13, 0.13].map((z) => { const o = M(new THREE.CylinderGeometry(0.1, 0.1, 0.62, 10).translate(0, -0.31, 0), 0x3d5a80, 0, 0.62, z); return o; });
+  M(new THREE.CapsuleGeometry(0.25, 0.42, 6, 14), 0xd7f04a, 0, 0.98, 0); M(new THREE.CylinderGeometry(0.262, 0.262, 0.08, 16), 0xf4f7fa, 0, 0.95, 0);      // 안전 조끼와 반사띠
+  M(new THREE.SphereGeometry(0.2, 16, 12), 0xf2c9a5, 0, 1.55, 0); M(new THREE.SphereGeometry(0.235, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0xffffff, 0, 1.6, 0);      // 얼굴과 안전모
+  g.scale.setScalar(1.15); g.visible = false; scene.add(g); return { g, legs };
+}
+function addHalt(a) {                                                   // 가는 길에서 처음 만나는 횡단보도 앞에 멈출 자리를 끼워 넣는다
+  const w = a.job && a.job.walk, P = a.path, lane = w && w.kind !== "횡단보도"; if (!w) return;
+  for (let n = 1; n < P.length; n++) {
+    const A = P[n - 1], B = P[n], dir = Math.sign(B.z - A.z); if (Math.abs(A.x - B.x) > 0.01 || Math.abs(A.z - B.z) < 0.5) continue;
+    for (const z of walks().map((v) => v[0]).sort((x, y) => dir * (x - y))) {
+      const pz = lane ? z - dir * 0.95 : z, sz = pz - dir * 1.7; if (dir * (sz - A.z) < -0.05 || dir * (B.z - pz) < 0) continue;
+      const v = new THREE.Vector3(A.x, 0, sz); v.halt = { x: A.x, z: pz, lane, sec: w.sec }; P.splice(n, 0, v); return;
+    }
+  }
+  const k = P.findIndex((v, n) => n && v.x !== P[0].x || n === P.length - 1); P[k].halt = { x: P[k].x, z: walks().map((v) => v[0]).sort((x, y) => Math.abs(x - P[k].z) - Math.abs(y - P[k].z))[0], lane, sec: w.sec };
+}
+function stepHalt(a, t) {
+  const h = a.halt; if (h.t0 == null) h.t0 = t;
+  const u = (t - h.t0) / 4.5, m = a.man; if (u >= 1) { endHalt(a); return; }
+  const c = h.lane ? 0xff6a5a : SIG.ask; a.lit.color.setHex(c); a.glow.material.color.setHex(c); a.glow.material.opacity = 0.45;
+  m.g.visible = true; m.g.position.set(h.x + (h.lane ? u * 2.2 : -2.2 + u * 4.4), 0, h.z); m.legs.forEach((l, k) => (l.rotation.z = CALM ? 0 : Math.sin(t * 9 + k * Math.PI) * 0.55));
+  const s = `<i>AMR ${a.i + 1} 멈춤</i>${h.lane ? "길에 사람! 아차사고 접수" : `먼저 지나가세요 · ${h.sec}초`}`;
+  if (a.bub.dataset.h !== s) { a.bub.dataset.h = s; a.bub.innerHTML = s; a.bub.className = "sig " + (h.lane ? "stop" : "ask"); }
+}
+function endHalt(a) { if (!a.halt) return; a.halt = null; a.man.g.visible = false; a.lit.color.setHex(0x7ff0ff); a.glow.material.opacity = 0; }
 // ---------------------------------------------------------------- AMR: LOT을 싣고 통로로 다닌다
 const colX = (p) => PROC.indexOf(p) * DX - (PROC.length - 1) * DX / 2;
 const aisle = (k) => (k - PROC.length / 2) * DX;                       // k번째 공정 왼쪽 통로
@@ -275,7 +303,7 @@ function makeAmr(i) {
   const bub = document.createElement("div"); bub.className = "sig"; lay.appendChild(bub);
   const dots = Array.from({ length: 5 }, () => { const o = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), new THREE.MeshBasicMaterial({ color: SIG.ask })); o.visible = false; scene.add(o); return o; });
   const glow = new THREE.Mesh(new THREE.CircleGeometry(1.25, 32), new THREE.MeshBasicMaterial({ color: SIG.ask, transparent: true, opacity: 0, depthWrite: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.03; g.add(glow);
-  amrs.push({ i, g, topm, sheet, lit, bub, dots, glow, talk: null, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
+  amrs.push({ i, g, topm, sheet, lit, bub, dots, glow, man: makeMan(), halt: null, talk: null, load, jigs, carton, eyes, tag, state: "idle", path: null, at: { x: dock(i).x, z: dock(i).z, k: null }, job: null }); say(amrs[i]);
 }
 // 무엇을 싣고 있나: 원장 → 지그(좌석에 앉은 셀) → 필름포장 뒤에는 셀(QR)
 function cargo(from, qty, old) {
@@ -294,7 +322,7 @@ function loadName(js) {
 function move(lot, from, to, qty, old) {
   const c = cargo(from, qty, old), nm = (l) => (l.in ? "입고" : l.out ? "출하 완료" : l.proc + (l.eq ? "" : " 대기"));
   const a = spot(from, 1), b = spot({ z: a.z, ...to }, -1);
-  jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq, key: `${from.eq || from.proc || "in"}>${to.proc || "out"}>${c.kind}`, z: a.z, next: to.proc, from: from.eq || `${from.proc || "in"}` });
+  jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq, key: `${from.eq || from.proc || "in"}>${to.proc || "out"}>${c.kind}`, z: a.z, next: to.proc, from: from.eq || `${from.proc || "in"}`, walk: (window.AMR_STOPS || {})[`${lot}>${to.proc}`] });
 }
 // 쉬는 AMR의 배터리 (dash.js 가 AMR_STATE 로 넘긴다) · 충전기 2대는 쉬는 자리 사이에 있다
 const posts = [];
@@ -323,18 +351,19 @@ function stepAmrs(t, dt) {
     if (!pick.includes(best.j)) pick.unshift(best.j);
     pick.forEach((j) => { jobs.splice(jobs.indexOf(j), 1); held.add(j.lot); });
     const same = pick.every((j) => j.to === best.j.to), stop = same ? best.j : { b: spot({ proc: best.j.next, z: best.j.z }, -1), to: null };
-    best.a.job = { from: best.j.from, lots: pick.map((j) => j.lot), a: best.j.a, b: stop.b, to: stop.to, way: same ? best.j.way : best.j.way.replace(/→ .*/, `→ ${best.j.next}`), c: loadName(pick), show: pick.some((j) => j.show), done: () => pick.forEach((j) => j.done && j.done()) };
+    best.a.job = { from: best.j.from, lots: pick.map((j) => j.lot), a: best.j.a, b: stop.b, to: stop.to, way: same ? best.j.way : best.j.way.replace(/→ .*/, `→ ${best.j.next}`), c: loadName(pick), show: pick.some((j) => j.show), walk: (pick.find((j) => j.walk) || {}).walk, done: () => pick.forEach((j) => j.done && j.done()) };
     go3(best.a, "fetch", best.j.a);
   }
   amrs.forEach((a) => {
     a.eyes.forEach((e) => (e.scale.y = !CALM && (t * 0.9 + a.i * 1.3) % 4 < 0.12 ? 0.15 : 1));       // 눈 깜빡
     if (a.talk) { stepTalk(a, t); return; }
+    if (a.halt) { stepHalt(a, t); return; }
     if (!a.path) return;
     const speed = a.job && a.job.show ? 9 : fast; let left = speed * (a.state === "home" ? 0.7 : 1) * dt;
     while (left > 0 && a.path.length) {
       const q = a.path[0], d = q.distanceTo(a.g.position);
       if (d > 0.02) { const want = Math.atan2(-(q.z - a.g.position.z), q.x - a.g.position.x); let df = want - a.g.rotation.y; df = Math.atan2(Math.sin(df), Math.cos(df)); a.g.rotation.y += df * Math.min(1, dt * (replaying ? 30 : 9)); }
-      if (d <= left) { a.g.position.copy(q); left -= d; a.path.shift(); } else { a.g.position.lerp(q, left / d); left = 0; }
+      if (d <= left) { a.g.position.copy(q); left -= d; a.path.shift(); if (q.halt) { a.halt = { ...q.halt }; return; } } else { a.g.position.lerp(q, left / d); left = 0; }
     }
     if (a.path.length) return;
     a.at = a.goal; a.path = null;
@@ -375,9 +404,10 @@ function stepTalk(a, t) {
 }
 function endTalk(a) { if (!a.talk) return; a.talk.m.sig = 0; a.talk = null; a.dots.forEach((o) => (o.visible = false)); a.lit.color.setHex(0x7ff0ff); a.glow.material.opacity = 0; }
 function go3(a, state, goal) { a.state = state; a.path = route(a.path ? { x: a.g.position.x, z: a.g.position.z, k: near(a.g.position) } : a.at, goal); a.path[0].copy(a.g.position); if (!tall) a.path.forEach((v, n) => { if (n && Math.abs(v.z - corr()) < 0.01) v.z += a.i * 0.8; }); a.goal = goal;      // 앞 통로는 AMR마다 차선을 나눈다
+  if (state === "carry" && (!replaying || a.job.show)) addHalt(a);
   say(a); }
 const near = (p) => (Math.abs(p.z - corr()) < 0.05 || p.z > corr() ? null : Math.max(0, Math.min(PROC.length, Math.round(p.x / DX + PROC.length / 2))));
-function clearAmrs() { jobs.length = 0; amrs.forEach((a) => { endTalk(a); a.job = null; a.load.visible = false; a.path = null; a.state = "idle"; a.g.position.copy(dock(a.i)); a.g.rotation.y = tall ? 0 : -Math.PI / 2; a.at = { x: dock(a.i).x, z: dock(a.i).z, k: null }; say(a); }); }
+function clearAmrs() { jobs.length = 0; amrs.forEach((a) => { endTalk(a); endHalt(a); a.job = null; a.load.visible = false; a.path = null; a.state = "idle"; a.g.position.copy(dock(a.i)); a.g.rotation.y = tall ? 0 : -Math.PI / 2; a.at = { x: dock(a.i).x, z: dock(a.i).z, k: null }; say(a); }); }
 function detect(locs) {                                  // 지난 갱신과 비교해 자리가 바뀐 LOT만 움직인다
   if (last && !replaying) {
     let n = 0;
