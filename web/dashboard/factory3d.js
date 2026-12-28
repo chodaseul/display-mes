@@ -112,6 +112,7 @@ function layout(list) {
   list.forEach((d) => { const el = document.createElement("button"); el.className = "l3"; el.onclick = () => pickCb && pickCb(d.id); lay.appendChild(el); labs[d.id] = el; });
   PROC.forEach((p) => { const el = document.createElement("button"); el.className = "w3"; el.onclick = () => waitCb && waitCb(p); lay.appendChild(el); waitLabs[p] = el; });
   for (let i = 0; i < AMR_N; i++) makeAmr(i);
+  makePosts();
 }
 
 function build() {
@@ -294,8 +295,19 @@ function move(lot, from, to, qty, old) {
   const a = spot(from, 1), b = spot({ z: a.z, ...to }, -1);
   jobs.push({ lot, a, b, c, way: `${nm(from)} → ${nm(to)}`, to: to.eq, key: `${from.eq || from.proc || "in"}>${to.proc || "out"}>${c.kind}`, z: a.z, next: to.proc, from: from.eq || `${from.proc || "in"}` });
 }
+// 쉬는 AMR의 배터리 (dash.js 가 AMR_STATE 로 넘긴다) · 충전기 2대는 쉬는 자리 사이에 있다
+const posts = [];
+function rest(i) { const b = (window.AMR_STATE || [])[i]; return !b ? " · 대기" : b.state === "충전" ? ` · ⚡ ${b.battery}%` : b.state === "고장" ? " · 멈춤" : ` · ${b.battery}%`; }
+function makePosts() {
+  for (let k = 0; k < 2; k++) {
+    const a = dock(k), b = dock(k + 1), m = new THREE.MeshStandardMaterial({ color: 0x2b3d52, roughness: 0.5 }), lamp = new THREE.MeshBasicMaterial({ color: 0x5f7d9b });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.3, 0.7), m), l = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.74), lamp);
+    body.position.set((a.x + b.x) / 2, 0.65, a.z); l.position.set(body.position.x, 1.1, a.z); scene.add(body, l); posts.push(lamp);
+  }
+}
+function showBattery() { const st = window.AMR_STATE || []; posts.forEach((m, k) => m.color.set(st.some((b) => b.charger === `충전기 ${k + 1}`) ? 0xf0c24a : 0x5f7d9b)); amrs.forEach(say); }
 function say(a) {
-  const j = a.job, h = a.state === "carry" ? `<b>${j.c.name}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.c.name} 가지러` : a.state === "home" ? " · 복귀" : " · 대기"}</small>`;
+  const j = a.job, h = a.state === "carry" ? `<b>${j.c.name}</b><small>${j.c.txt}</small><small>${j.way}</small>` : `<small>AMR ${a.i + 1}${a.state === "fetch" ? ` · ${j.c.name} 가지러` : a.state === "home" ? " · 복귀" : rest(a.i)}</small>`;
   if (a.tag.dataset.h !== h) { a.tag.dataset.h = h; a.tag.innerHTML = h; a.tag.className = "amr" + (a.state === "carry" ? " on" : ""); }
 }
 function stepAmrs(t, dt) {
@@ -395,6 +407,7 @@ window.Factory3D = {
   // list: [{id, proc, models, name, status, lampCls, lot, seq, pct, left, wait, run, off, dead, head}] · waits: {공정: {n, html}} · 첫 호출 때 설비를 배치한다
   update(list, waits = {}, locs = null) {
     if (!renderer) return;
+    showBattery();
     if (!Object.keys(machines).length) layout(list);
     list.forEach((d) => {
       const m = machines[d.id]; if (!m) return;

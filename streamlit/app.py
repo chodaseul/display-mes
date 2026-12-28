@@ -149,7 +149,7 @@ USE = {
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
-    "port": ("작업자", [("작업자", "설비가 못 읽은 바코드만 직접 찍기", "입력")]),
+    "port": ("작업자", [("작업자", "설비가 못 읽은 바코드만 직접 찍기 · AMR 고장 접수", "입력"), ("보전", "AMR 수리", "입력")]),
     "worktime": ("작업자", [("작업자", "시간을 넘긴 작업의 이유 고르기", "입력"), ("생산기술", "공정별 여유 바꾸기", "입력")]),
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
@@ -961,6 +961,20 @@ def page_worktime():
 # =========================================================
 # AMR · 설비 출입구 (나갈 때 종료, 들어올 때 시작을 설비가 찍는다)
 # =========================================================
+def amr_cards(u) -> str:
+    """AMR마다 배터리 막대 하나: 색 = 상태"""
+    look = {"운반": ("#4C8DD6", "옮기는 중"), "대기": ("#5CC8A1", "대기"), "충전": ("#F0C24A", "충전 중"), "고장": ("#FF8A7A", "멈춤")}
+    out = ""
+    for r in u.itertuples():
+        c, name = look[r.state]
+        sub = f"{r.charger} · {int(r.full_in)}분 뒤 80%" if r.state == "충전" else f"{r.fault} · [보전] 수리 필요" if r.state == "고장" else "일을 받을 수 있음" if r.battery >= 30 else "배터리 부족 · 충전 차례를 기다림"
+        out += (f'<div class="ac"><div class="ah"><b>AMR {r.amr_no}</b><i style="background:{c}">{name}</i></div><div class="av">{r.battery}%</div>'
+                f'<div class="ab"><u style="width:{r.battery}%;background:{c}"></u><s style="left:30%"></s><s style="left:80%"></s></div><span>{sub}</span><span>24시간 · 운반 {r.trips}번 · 충전 {r.charges}번 {int(r.charge_min or 0)}분</span></div>')
+    return """<style>.ag{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.ac{border:1px solid rgba(143,161,178,.35);border-radius:10px;padding:14px 16px}.ah{display:flex;justify-content:space-between;align-items:center}.ah b{font-size:17px}.ah i{font-style:normal;font-weight:700;font-size:13px;color:#10223a;border-radius:5px;padding:2px 9px}
+        .av{font-size:30px;font-weight:800;margin:6px 0 4px}.ab{position:relative;height:12px;border-radius:6px;background:rgba(143,161,178,.2);overflow:hidden;margin-bottom:8px}.ab u{display:block;height:100%}.ab s{position:absolute;top:0;bottom:0;width:2px;background:#eaf2f9}.ac span{display:block;font-size:14px;color:#a9b8c6}
+        @media(max-width:900px){.ag{grid-template-columns:1fr}}</style><div class="ag">""" + out + "</div>"
+
+
 def page_port():
     page_title("AMR & ports", "AMR · 설비 출입구", "물건은 AMR이 옮기고, 설비는 나갈 때와 들어올 때 바코드를 읽어 종료와 시작을 찍습니다 · 지금은 가상 장비")
     w = soft("select * from v_entry_way")
@@ -973,7 +987,11 @@ def page_port():
     out = d[d.done_at.isna()] if len(d) else d
     inn = v[v.arrived_at.isna() & v.issue_at.notna()]
     back = inn[inn.status == "잘못 온 곳"]
-    hand = inn[inn.status != "잘못 온 곳"]
+    hand = inn[inn.status == "못 읽음"]
+    u = soft("select * from v_amr order by amr_no")
+    fault = soft("select * from v_amr_fault where at > now() - interval '30 days' order by fault_id desc")
+    down = fault[fault.fixed_at.isna()] if len(fault) else fault
+    an = lambda x: f"AMR {int(x)}" if pd.notna(x) else "사람 · 대차"
     todo = len(out) + len(hand)
     day = soft("select * from v_amr_day order by amr_no")
     metric_row([("설비가 찍은 시작 · 종료 (7일)", f"{100 * w.machine.sum() / max(1, w.n.sum()):.1f} %"), ("AMR 운반 (24시간)", f"{int(day.trips.sum()) if len(day) else 0:,} 번"), ("평균 옮기는 시간", f"{(day.avg_min * day["items"]).sum() / day["items"].sum():.0f} 분" if len(day) else "-"), ("지금 막힌 곳", f"{todo} 곳")])
@@ -981,8 +999,12 @@ def page_port():
         st.error("🔒 바코드를 확인해야 합니다: " + ", ".join([f"{x.equipment_name} 나가는 곳 ({x.wait_min}분째)" for x in out.itertuples()] + [f"{x.to_name} 들어가는 곳 ({x.code})" for x in hand.itertuples()]))
     if len(back):
         st.warning("↩️ 잘못 내려놓아 AMR이 다시 싣는 중: " + ", ".join(f"{x.code} · {x.wrong_name} → {x.to_name}" for x in back.itertuples()))
-    keys = ["now", "hand", "log"]
-    names = {"now": "흐름", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "log": "기록"}
+    for x in down.itertuples():
+        st.warning(f"🛠️ AMR {x.amr_no} 멈춤 · {x.what} · {x.stop_min}분째" + (f" · 싣고 있던 것은 AMR {int(x.taken_by)}이(가) 이어받음" if pd.notna(x.taken_by) else " · 싣고 있던 것은 사람이 대차로" if pd.notna(x.lot_id) else ""))
+    if len(u) and not ((u.state != "고장") & ~u.must & (u.battery >= 30)).any():
+        st.error("🚧 일을 받을 수 있는 AMR이 없습니다 (충전 · 고장) · 사람이 대차로 옮기고 [공정 작업]에서 찍으세요")
+    keys = ["now", "amr", "hand", "fix", "log"]
+    names = {"now": "흐름", "amr": "AMR · 충전", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "기록"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="pt_tab", label_visibility="collapsed") or "now"
     if tab == "now":
         z = v[(v.status == "도착") & v.lot_id.notna() & v.from_place.isin(d.equipment_id if len(d) else [])]
@@ -991,7 +1013,7 @@ def page_port():
             o = d[(d.lot_id == x.lot_id) & (d.equipment_id == x.from_place) & d.done_at.notna()]
             section("방금 옮긴 것", f"{x.lot_id} · {t(x.assigned_at)}")
             who = "설비가 읽음" if o.empty or o.status.iloc[0] == "일치" else "사람이 찍음"
-            box = [("① 나가는 곳", [x.from_name, f"{x.code if o.empty else o.jig_id.iloc[0]} · {who}", "→ 작업 종료"]), ("② AMR에 알림", [f"셀 {int(x.cells):,}개", f"다음 공정 {x.to_process}", f"AMR {x.amr_no} 배정"]),
+            box = [("① 나가는 곳", [x.from_name, f"{x.code if o.empty else o.jig_id.iloc[0]} · {who}", "→ 작업 종료"]), ("② AMR에 알림", [f"셀 {int(x.cells):,}개", f"다음 공정 {x.to_process}", f"{an(x.amr_no)} 배정"]),
                    ("③ 옮김", [f"{t(x.assigned_at, '%H:%M')} → {t(x.arrived_at, '%H:%M')}", f"{x.move_min}분"]), ("④ 들어가는 곳", [x.to_name, f"{x.code} · 설비가 읽음", "→ 작업 시작"])]
             st.markdown("""<style>.pf{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;margin:4px 0 8px}.pf>div{position:relative;border:1px solid rgba(143,161,178,.35);border-radius:10px;padding:12px 14px}
                 .pf>div+div::before{content:"▶";position:absolute;left:-21px;top:50%;translate:0 -50%;color:#F0954A}.pf b{display:block;font-size:16px;margin-bottom:4px}.pf span{display:block;font-size:14px;color:#a9b8c6}
@@ -1005,10 +1027,46 @@ def page_port():
             c.markdown(f"**{a}**")
             c.altair_chart(base.transform_filter(alt.datum.action == a).properties(height=alt.Step(32)), width="stretch")
         st.caption("포장검사, 포장·출하, 세정의 종료는 사람이 찍습니다. 나올 때 지그에 앉아 있지 않거나 사람이 확인하는 공정입니다.")
-        section("AMR", "최근 24시간")
-        if len(day):
-            a = day
-            show_df(a.assign(amr_no=a.amr_no.map("AMR {}".format), last_at=a.last_at.map(t)).rename(columns={"amr_no": "AMR", "trips": "운반(번)", "items": "옮긴 것(개)", "avg_min": "평균(분)", "last_at": "마지막 도착"}))
+    elif tab == "amr":
+        if u.empty:
+            st.info("준비 중입니다.")
+            return
+        section("지금", "배터리는 가상 값 · 흰 선 = 30%(충전하러 감)와 80%(충전 끝)")
+        st.markdown(amr_cards(u), unsafe_allow_html=True)
+        section("충전 규칙")
+        show_df(pd.DataFrame([("65% 아래이고 5분 넘게 쉼", "빈 충전기가 있으면 틈새 충전 · 50%를 넘으면 급할 때 불러 쓴다"), ("30% 아래", "하던 일을 마치고 충전 · 80%까지 일을 받지 않는다"), ("옮기고 나면 20%가 안 남음", "그 일은 맡기지 않는다"), ("모두 충전 · 고장", "사람이 대차로 옮기고 [공정 작업]에서 찍는다")], columns=["언제", "어떻게"]))
+        section("충전 기록", "최근 100번")
+        g = soft("select * from amr_charge order by charge_id desc limit 100")
+        show_df(g.assign(amr_no=g.amr_no.map(an), from_at=g.from_at.map(t), to_at=g.to_at.map(t), 배터리=[f"{a:.0f}% → {b:.0f}%" if pd.notna(b) else f"{a:.0f}% → 충전 중" for a, b in zip(g.from_pct, g.to_pct)]).rename(columns={"amr_no": "AMR", "charger": "충전기", "kind": "종류", "from_at": "시작", "to_at": "끝"})[["시작", "끝", "AMR", "충전기", "종류", "배터리"]] if len(g) else g, "아직 충전 기록이 없습니다.")
+    elif tab == "fix":
+        c1, c2 = st.columns(2)
+        with c1, st.form("amr_fault"):
+            st.markdown("**AMR이 멈췄을 때** [작업자 · 보전]")
+            ok = list(u[u.state != "고장"].amr_no) if len(u) else []
+            n = st.selectbox("어느 AMR", ok, format_func=an, disabled=locked())
+            what = st.text_input("어떻게 멈췄나 (필수)", placeholder="예: 바닥의 비닐에 걸려 멈춤", disabled=locked())
+            ws = workers_of("제조", "보전")
+            who = st.selectbox("접수한 사람", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
+            if st.form_submit_button("고장 접수", type="primary", disabled=locked()):
+                if not what.strip() or not who or n is None:
+                    st.error("🔒 AMR, 증상, 접수한 사람을 모두 입력해야 합니다")
+                else:
+                    run("select fn_amr_fault(%s, %s, %s, '사람')", (int(n), what, who), "{result}")
+        with c2, st.form("amr_fix"):
+            st.markdown("**고친 뒤** [보전]")
+            g = down.set_index("fault_id") if len(down) else down
+            k = st.selectbox("고장", list(g.index) if len(down) else [], format_func=lambda i: f"AMR {g.amr_no[i]} | {g.what[i]} | {g.stop_min[i]}분째", placeholder="멈춘 AMR이 없습니다", disabled=locked() or down.empty)
+            act = st.text_input("어떻게 고쳤나 (필수)", placeholder="예: 바퀴에 낀 비닐 제거 후 시운전", disabled=locked() or down.empty)
+            mw = workers_of("보전")
+            by = st.selectbox("고친 사람 (보전)", list(mw), format_func=lambda x: mw[x], index=None, placeholder="선택하세요", disabled=locked() or down.empty)
+            if st.form_submit_button("다시 일하게 하기", type="primary", disabled=locked() or down.empty):
+                if not act.strip() or not by:
+                    st.error("🔒 고친 내용과 고친 사람을 모두 입력해야 합니다")
+                else:
+                    run("select fn_amr_fix(%s, %s, %s)", (int(k), by, act), "{result}")
+        section("고장 기록", "최근 30일")
+        show_df(fault.assign(at=fault["at"].map(t), amr_no=fault.amr_no.map(an), taken_by=[an(x) if pd.notna(x) else "사람 · 대차" if pd.notna(l) else "-" for x, l in zip(fault.taken_by, fault.lot_id)]).rename(columns={"at": "시각", "amr_no": "AMR", "what": "증상", "lot_id": "싣고 있던 LOT", "taken_by": "이어받음", "stop_min": "멈춘 시간(분)", "fixed_by": "고친 사람", "action": "조치"})
+                [["시각", "AMR", "증상", "싣고 있던 LOT", "이어받음", "멈춘 시간(분)", "고친 사람", "조치"]] if len(fault) else fault, "최근 30일 동안 AMR 고장이 없습니다.")
     elif tab == "hand":
         if not todo:
             st.success("막힌 곳이 없습니다. 사람이 할 일은 없습니다.")
@@ -1038,12 +1096,12 @@ def page_port():
     else:
         section("설비가 못 읽은 것", "최근 7일")
         a = [] if d.empty else [{"at": x.opened_at, "어디": "나가는 곳", "설비": x.equipment_name, "LOT": x.lot_id, "무슨 일": f"다른 지그가 읽힘 ({x.wrong_jig})" if pd.notna(x.wrong_jig) else "못 읽음", "해결": f"{x.worker_name} · 직접 찍음" if x.status == "사람 확인" else "확인 전" if pd.isna(x.done_at) else "다시 읽음", "이유": x.reason} for x in d[(d.status != "일치") | d.wrong_jig.notna()].itertuples()]
-        a += [{"at": x.issue_at, "어디": "들어가는 곳", "설비": x.to_name, "LOT": x.lot_id, "무슨 일": f"다른 설비에 내려놓음 ({x.wrong_name})" if pd.notna(x.wrong_equipment) else "못 읽음", "해결": {"도착": "AMR이 다시 옮김", "취소": "운반 취소", "사람 확인": f"{x.worker_name} · 직접 찍음"}.get(x.status, "확인 전"), "이유": x.reason} for x in v[v.issue_at.notna()].itertuples()]
+        a += [{"at": x.issue_at, "어디": "들어가는 곳", "설비": x.to_name, "LOT": x.lot_id, "무슨 일": f"다른 설비에 내려놓음 ({x.wrong_name})" if pd.notna(x.wrong_equipment) else f"AMR {int(x.taken_from)}이 가다가 멈춤" if pd.notna(getattr(x, "taken_from", None)) else "못 읽음", "해결": {"도착": "AMR이 이어서 옮김", "취소": "운반 취소", "사람 확인": f"{x.worker_name} · 직접 찍음"}.get(x.status, "확인 전"), "이유": x.reason} for x in v[v.issue_at.notna()].itertuples()]
         g = pd.DataFrame(a, columns=["at", "어디", "설비", "LOT", "무슨 일", "해결", "이유"]).sort_values("at", ascending=False)
         show_df(g.assign(at=g["at"].map(t), 이유=g["이유"].fillna("")).rename(columns={"at": "시각"}), "설비가 모두 읽었습니다.")
         section("AMR 운반", "최근 300건")
         r = v.head(300)
-        show_df(r.assign(assigned_at=r.assigned_at.map(t), arrived_at=r.arrived_at.map(t), lot_id=r.lot_id.fillna("빈 지그"), cells=[f"{int(c)}" if c else "원장" if p == "원장 창고" else "-" for c, p in zip(r.cells, r.from_place)], amr_no=r.amr_no.map("AMR {}".format)).rename(columns={"assigned_at": "출발", "arrived_at": "도착", "amr_no": "AMR", "code": "바코드", "lot_id": "LOT", "cells": "셀", "from_name": "어디서", "to_name": "어디로", "move_min": "분", "status": "상태"})
+        show_df(r.assign(assigned_at=r.assigned_at.map(t), arrived_at=r.arrived_at.map(t), lot_id=r.lot_id.fillna("빈 지그"), cells=[f"{int(c)}" if c else "원장" if p == "원장 창고" else "-" for c, p in zip(r.cells, r.from_place)], amr_no=r.amr_no.map(an)).rename(columns={"assigned_at": "출발", "arrived_at": "도착", "amr_no": "AMR", "code": "바코드", "lot_id": "LOT", "cells": "셀", "from_name": "어디서", "to_name": "어디로", "move_min": "분", "status": "상태"})
                 [["출발", "도착", "AMR", "바코드", "LOT", "셀", "어디서", "어디로", "분", "상태"]])
 
 

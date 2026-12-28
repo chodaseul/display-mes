@@ -61,6 +61,8 @@ VIEWS = {
     "v_port": "설비 배출구에서 읽은 지그와 AMR에 보낸 정보: opened_at, equipment_name 설비, process 공정, lot_id, jig_id 지그, wrong_jig 다르게 읽힌 번호, status 일치/못 읽음/다름/사람 확인, wait_min 멈춘 시간(분), worker_name, reason, to_process 옮길 곳, cells 셀, due_date 납기",
     "v_entry_way": "최근 7일 시작과 종료를 누가 찍었나: process 공정, action 시작/종료, n 건수, machine 설비, scan 사람 스캔, hand 손 입력",
     "v_move": "AMR 운반: assigned_at 출발, arrived_at 도착, amr_no, lot_id, code 바코드, cells 셀, from_name 어디서, to_name 어디로, to_process 공정, status 이동 중/도착/잘못 온 곳/못 읽음/사람 확인/취소, wrong_name 잘못 내려놓은 설비, move_min 걸린 분",
+    "v_amr": "AMR 지금 상태: amr_no, battery 배터리(%), state 대기/운반/충전/고장, charger 충전기, full_in 80%까지 분, fault 고장 내용, trips 24시간 운반, charges 24시간 충전 횟수, charge_min 충전 분",
+    "v_amr_fault": "AMR 고장: at, amr_no, what 증상, lot_id 싣고 있던 LOT, taken_by 이어받은 AMR, stop_min 멈춘 분, fixed_by, action 조치",
     "v_amr_day": "AMR별 최근 24시간: amr_no, trips 운반 횟수, items 옮긴 개수, avg_min 평균 분",
     "v_robot_miss": "로봇이 놓친 셀 하나씩: at 시각, equipment_id 설비, process 공정, lot_id, cell_id, spot 자리 또는 QR, cause 원인(떨어뜨림/흡착 실패)",
     "v_reject": "포장검사 로봇 자동 배출 한 셀씩: lot_id, equipment_id 설비, qr_code, defect_name 불량, bin 배출함(B급함/폐기함), status 결과(지시/배출 확인/실패/오배출/사람 처리), tries 집은 횟수, ordered_at 지시시각, done_at 확인시각, worker_name 처리한 사람",

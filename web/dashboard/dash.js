@@ -102,7 +102,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 치우기", near: "옆 셀 확인", port: "설비 배출구", move: "AMR 운반", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 치우기", near: "옆 셀 확인", port: "설비 배출구", move: "AMR 운반", amr: "AMR", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
@@ -133,7 +133,8 @@
       shard: "v_shard?select=shard_id,equipment_id,name,lot_id,missed,opened_at,stop_min&cleaned_at=is.null&order=opened_at",
       near: "v_recheck?select=process_id,lot_id,equipment_id,equipment_name,missed_spot,shard_open&result=is.null&order=process_id",
       port: "v_port?select=lot_id,equipment_id,equipment_name,status,wrong_jig,wait_min&done_at=is.null&order=opened_at",
-      move: "v_move?select=lot_id,code,amr_no,to_equipment,to_name,wrong_name,status&arrived_at=is.null&issue_at=not.is.null&order=issue_at",
+      move: "v_move?select=lot_id,code,amr_no,to_equipment,to_name,wrong_name,status&arrived_at=is.null&issue_at=not.is.null&status=in.(%22잘못 온 곳%22,%22못 읽음%22)&order=issue_at",
+      amr: "v_amr?select=*&order=amr_no",
       pause: "v_sim_pause?select=until_at&active=is.true",
       rejo: "v_reject?select=lot_id,equipment_id,equipment_name,qr_code,defect_name,bin,status,ordered_at&status=in.(" + enc("실패") + "," + enc("오배출") + ")&order=ordered_at",
       safety: "v_safety_open?select=kind,title,detail,next_dept,at&order=at",
@@ -522,6 +523,7 @@
   }
   function update3d() {
     if (!window.Factory3D || !S || !S.eq.length) return;
+    window.AMR_STATE = S.amr;
     const list = [], waits = {};
     S.queue.filter((q) => q.work_status === "대기").forEach((q) => { const id = queueAt(q); if (id) waits[id] = (waits[id] || 0) + 1; });
     LINE.forEach((L) => {
