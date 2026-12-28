@@ -149,7 +149,7 @@ USE = {
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
-    "port": ("작업자", [("작업자", "배출구가 못 읽은 지그만 직접 찍기", "입력")]),
+    "port": ("작업자", [("작업자", "설비가 못 읽은 바코드만 직접 찍기", "입력")]),
     "worktime": ("작업자", [("작업자", "시간을 넘긴 작업의 이유 고르기", "입력"), ("생산기술", "공정별 여유 바꾸기", "입력")]),
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
@@ -959,69 +959,92 @@ def page_worktime():
 
 
 # =========================================================
-# 설비 배출구 (지그 바코드를 설비가 읽어 종료 → AMR에 알림)
+# AMR · 설비 출입구 (나갈 때 종료, 들어올 때 시작을 설비가 찍는다)
 # =========================================================
 def page_port():
-    page_title("Unload port", "설비 배출구", "지그가 나올 때 설비가 바코드를 읽어 작업을 끝내고, AMR에 어디로 옮길지 알려 줍니다 · 지금은 가상 설비")
-    w = soft("select * from v_end_way")
+    page_title("AMR & ports", "AMR · 설비 출입구", "물건은 AMR이 옮기고, 설비는 나갈 때와 들어올 때 바코드를 읽어 종료와 시작을 찍습니다 · 지금은 가상 장비")
+    w = soft("select * from v_entry_way")
     d = soft("select * from v_port where opened_at > now() - interval '7 days' order by port_id desc limit 3000")
-    if w.empty or d.empty:
-        st.info("준비 중입니다. 지그가 나오면 자동으로 채워집니다.")
+    v = soft("select * from v_move where assigned_at > now() - interval '7 days' order by coalesce(arrived_at, assigned_at) desc limit 4000")
+    if w.empty or v.empty:
+        st.info("준비 중입니다. AMR이 움직이면 자동으로 채워집니다.")
         return
-    jig = [p for p in LOT_PROCESSES if p in ("가공", "열처리", "외관검사", "필름포장")]
-    todo = d[d.done_at.isna()].sort_values("opened_at")
-    ok = d[d.status == "일치"]
-    metric_row([("설비가 끝낸 작업 (7일)", f"{len(ok):,} 건"), ("읽기 성공률", f"{100 * len(ok) / len(d):.1f} %"), ("사람이 확인 (7일)", f"{int((d.status == '사람 확인').sum())} 건"), ("지금 막힌 배출구", f"{len(todo)} 곳")])
-    if len(todo):
-        st.error("🔒 지그를 확인해야 나갑니다: " + ", ".join(f"{x.equipment_name} ({x.status} · {x.wait_min}분째)" for x in todo.itertuples()))
+    t = lambda x, f="%m-%d %H:%M": pd.to_datetime(x).tz_convert("Asia/Seoul").strftime(f) if pd.notna(x) else ""
+    out = d[d.done_at.isna()] if len(d) else d
+    inn = v[v.arrived_at.isna() & v.issue_at.notna()]
+    back = inn[inn.status == "잘못 온 곳"]
+    hand = inn[inn.status != "잘못 온 곳"]
+    todo = len(out) + len(hand)
+    day = soft("select * from v_amr_day order by amr_no")
+    metric_row([("설비가 찍은 시작 · 종료 (7일)", f"{100 * w.machine.sum() / max(1, w.n.sum()):.1f} %"), ("AMR 운반 (24시간)", f"{int(day.trips.sum()) if len(day) else 0:,} 번"), ("평균 옮기는 시간", f"{(day.avg_min * day["items"]).sum() / day["items"].sum():.0f} 분" if len(day) else "-"), ("지금 막힌 곳", f"{todo} 곳")])
+    if todo:
+        st.error("🔒 바코드를 확인해야 합니다: " + ", ".join([f"{x.equipment_name} 나가는 곳 ({x.wait_min}분째)" for x in out.itertuples()] + [f"{x.to_name} 들어가는 곳 ({x.code})" for x in hand.itertuples()]))
+    if len(back):
+        st.warning("↩️ 잘못 내려놓아 AMR이 다시 싣는 중: " + ", ".join(f"{x.code} · {x.wrong_name} → {x.to_name}" for x in back.itertuples()))
     keys = ["now", "hand", "log"]
-    names = {"now": "흐름과 AMR 정보", "hand": f"① 지그 직접 찍기 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "log": "기록"}
+    names = {"now": "흐름", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "log": "기록"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="pt_tab", label_visibility="collapsed") or "now"
-    t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
     if tab == "now":
-        x = d[d.called_at.notna()].iloc[0]
-        section("방금 나온 지그", f"{t(x.done_at)} · {x.equipment_name}")
-        way = "설비가 읽음" if x.status == "일치" else "사람이 찍음"
-        to = [("지그", x.jig_id), ("LOT", x.lot_id if x.cells else "빈 지그"), ("셀", f"{int(x.cells):,}개"), ("다음", x.to_process), ("납기", f"{pd.to_datetime(x.due_date):%m-%d}" if pd.notna(x.due_date) else "-")]
-        st.markdown("""<style>.pf{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;margin:4px 0 8px}.pf>div{position:relative;border:1px solid rgba(143,161,178,.35);border-radius:10px;padding:12px 14px}
-            .pf>div+div::before{content:"▶";position:absolute;left:-21px;top:50%;translate:0 -50%;color:#F0954A}.pf b{display:block;font-size:16px;margin-bottom:4px}.pf span{display:block;font-size:14px;color:#a9b8c6}.pf .k{display:grid;grid-template-columns:44px 1fr;font-size:14px;line-height:1.55}.pf .k i{font-style:normal;color:#8fa1b2}
-            @media(max-width:900px){.pf{grid-template-columns:1fr}.pf>div+div::before{content:"▼";left:50%;top:-14px;translate:-50% -50%}}</style>"""
-            + f'<div class="pf"><div><b>① 지그가 나옴</b><span>{x.equipment_name}</span><span>{x.process} 끝</span></div><div><b>② 바코드 읽음</b><span>{x.jig_id}</span><span>{way}</span></div>'
-            + f'<div><b>③ 작업 이력 저장</b><span>{x.lot_id}</span><span>이 설비의 LOT이 맞는지 확인하고 종료</span></div>'
-            + '<div><b>④ AMR에 알림</b>' + "".join(f'<div class="k"><i>{a}</i>{b}</div>' for a, b in to) + "</div></div>", unsafe_allow_html=True)
-        section("종료를 누가 찍었나", "최근 7일 · 건수")
-        m = w[w.process.isin(LOT_PROCESSES)].melt("process", ["machine", "scan", "hand"], "누가", "건수").replace({"machine": "설비", "scan": "사람이 스캔", "hand": "손 입력"})
-        st.altair_chart(alt.Chart(m[m["건수"] > 0]).mark_bar(size=20, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("process:N", sort=LOT_PROCESSES, title=None), x=alt.X("건수:Q", title="건수"),
-                        color=alt.Color("누가:N", scale=alt.Scale(domain=["설비", "사람이 스캔", "손 입력"], range=["#5CC8A1", "#4C8DD6", "#F0954A"]), legend=alt.Legend(orient="top", title=None)), order=alt.Order("누가:N"),
-                        tooltip=[alt.Tooltip("process:N", title="공정"), "누가", alt.Tooltip("건수:Q", format=",")]).properties(height=alt.Step(34)), width="stretch")
-        st.caption("포장검사와 포장·출하는 셀이 지그에서 내려온 뒤라 사람이 LOT을 찍습니다. 그래서 종료를 늦게 찍는 일도 이 두 공정에서만 생깁니다 → [작업 시간]")
+        z = v[(v.status == "도착") & v.lot_id.notna() & v.from_place.isin(d.equipment_id if len(d) else [])]
+        if len(z):
+            x = z.iloc[0]
+            o = d[(d.lot_id == x.lot_id) & (d.equipment_id == x.from_place) & d.done_at.notna()]
+            section("방금 옮긴 것", f"{x.lot_id} · {t(x.assigned_at)}")
+            who = "설비가 읽음" if o.empty or o.status.iloc[0] == "일치" else "사람이 찍음"
+            box = [("① 나가는 곳", [x.from_name, f"{x.code if o.empty else o.jig_id.iloc[0]} · {who}", "→ 작업 종료"]), ("② AMR에 알림", [f"셀 {int(x.cells):,}개", f"다음 공정 {x.to_process}", f"AMR {x.amr_no} 배정"]),
+                   ("③ 옮김", [f"{t(x.assigned_at, '%H:%M')} → {t(x.arrived_at, '%H:%M')}", f"{x.move_min}분"]), ("④ 들어가는 곳", [x.to_name, f"{x.code} · 설비가 읽음", "→ 작업 시작"])]
+            st.markdown("""<style>.pf{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;margin:4px 0 8px}.pf>div{position:relative;border:1px solid rgba(143,161,178,.35);border-radius:10px;padding:12px 14px}
+                .pf>div+div::before{content:"▶";position:absolute;left:-21px;top:50%;translate:0 -50%;color:#F0954A}.pf b{display:block;font-size:16px;margin-bottom:4px}.pf span{display:block;font-size:14px;color:#a9b8c6}
+                @media(max-width:900px){.pf{grid-template-columns:1fr}.pf>div+div::before{content:"▼";left:50%;top:-14px;translate:-50% -50%}}</style>"""
+                + '<div class="pf">' + "".join(f"<div><b>{a}</b>{''.join(f'<span>{b}</span>' for b in r)}</div>" for a, r in box) + "</div>", unsafe_allow_html=True)
+        section("누가 찍었나", "최근 7일 · 건수")
+        m = w[w.process.isin(LOT_PROCESSES)].melt(["process", "action"], ["machine", "scan", "hand"], "누가", "건수").replace({"machine": "설비", "scan": "사람이 스캔", "hand": "손 입력"})
+        base = alt.Chart(m[m["건수"] > 0]).mark_bar(size=18, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("process:N", sort=LOT_PROCESSES, title=None), x=alt.X("건수:Q", title=None), order=alt.Order("누가:N"),
+            color=alt.Color("누가:N", scale=alt.Scale(domain=["설비", "사람이 스캔", "손 입력"], range=["#5CC8A1", "#4C8DD6", "#F0954A"]), legend=alt.Legend(orient="top", title=None)), tooltip=["action", alt.Tooltip("process:N", title="공정"), "누가", alt.Tooltip("건수:Q", format=",")])
+        for c, a in zip(st.columns(2), ("시작", "종료")):
+            c.markdown(f"**{a}**")
+            c.altair_chart(base.transform_filter(alt.datum.action == a).properties(height=alt.Step(32)), width="stretch")
+        st.caption("포장검사, 포장·출하, 세정의 종료는 사람이 찍습니다. 나올 때 지그에 앉아 있지 않거나 사람이 확인하는 공정입니다.")
+        section("AMR", "최근 24시간")
+        if len(day):
+            a = day
+            show_df(a.assign(amr_no=a.amr_no.map("AMR {}".format), last_at=a.last_at.map(t)).rename(columns={"amr_no": "AMR", "trips": "운반(번)", "items": "옮긴 것(개)", "avg_min": "평균(분)", "last_at": "마지막 도착"}))
     elif tab == "hand":
-        if todo.empty:
-            st.success("막힌 배출구가 없습니다. 사람이 할 일은 없습니다.")
+        if not todo:
+            st.success("막힌 곳이 없습니다. 사람이 할 일은 없습니다.")
         else:
-            g = todo.set_index("port_id")
+            opt = {("out", int(x.port_id)): f"나가는 곳 | {x.equipment_name} | {x.lot_id} | " + (f"다른 지그가 읽힘 ({x.wrong_jig})" if x.status == "다름" else "3번 못 읽음") for x in out.itertuples()}
+            opt |= {("in", int(x.move_id)): f"들어가는 곳 | {x.to_name} | {x.lot_id} | 3번 못 읽음" for x in hand.itertuples()}
             with st.form("pt_hand"):
-                k = st.selectbox("배출구", list(g.index), format_func=lambda i: f"{g.equipment_name[i]} | {g.lot_id[i]} | " + (f"다른 지그가 읽힘 ({g.wrong_jig[i]})" if g.status[i] == "다름" else f"{g.tries[i]}번 못 읽음") + f" | {g.wait_min[i]}분째", disabled=locked())
+                k = st.selectbox("막힌 곳", list(opt), format_func=opt.get, disabled=locked())
                 c1, c2, c3 = st.columns([1, 1, 2])
-                j = c1.text_input("지그 번호 스캔 (필수)", placeholder="예: J-0123", disabled=locked())
+                j = c1.text_input("바코드 (지그 번호 또는 LOT)", placeholder="예: J-0123", disabled=locked())
                 ws = workers_of("제조")
                 who = c2.selectbox("확인한 사람 (제조)", list(ws), format_func=lambda x: ws[x], index=None, placeholder="선택하세요", disabled=locked())
                 why = c3.text_input("이유 (필수)", placeholder="예: 바코드가 긁혀 있어 닦고 다시 찍음", disabled=locked())
-                if st.form_submit_button("확인하고 내보내기", type="primary", disabled=locked()):
-                    if not j.strip() or not who or not why.strip():
-                        st.error("🔒 지그 번호, 확인한 사람, 이유를 모두 입력해야 합니다")
+                b1, b2 = st.columns([1, 1])
+                go = b1.form_submit_button("확인", type="primary", width="stretch", disabled=locked())
+                stop = b2.form_submit_button("운반 취소 (들어가는 곳만)", width="stretch", disabled=locked())
+                if go or stop:
+                    if not who or not why.strip() or (go and not j.strip()):
+                        st.error("🔒 바코드, 확인한 사람, 이유를 모두 입력해야 합니다")
+                    elif stop and k[0] == "out":
+                        st.error("🔒 나가는 곳은 취소할 수 없습니다 · 지그 번호를 찍어야 작업이 끝납니다")
+                    elif stop:
+                        run("select fn_move_cancel(%s, %s, %s)", (k[1], who, why), "{result}")
                     else:
-                        run("select fn_port_hand(%s, %s, %s, %s)", (int(k), who, j, why), "{result}")
-        st.caption("이 설비에 들어간 지그가 아니거나, 세척과 검사를 마치지 않은 지그면 내보내지 않습니다. 확인할 때까지 그 설비에는 다음 LOT이 들어갈 수 없습니다.")
+                        run(f"select {'fn_port_hand' if k[0] == 'out' else 'fn_load_hand'}(%s, %s, %s, %s)", (k[1], who, j, why), "{result}")
+        st.caption("나가는 곳을 확인하면 작업이 끝나고, 들어가는 곳을 확인하면 작업이 시작됩니다. 다른 물건의 바코드나 세척하지 않은 지그는 받지 않습니다. 설비를 못 쓰게 됐으면 운반을 취소하세요. LOT은 대기로 돌아갑니다.")
     else:
-        bad = d[d.status != "일치"]
-        section("설비가 못 끝낸 지그", "최근 7일")
-        show_df(bad.assign(opened_at=bad.opened_at.map(t), 무슨=["다른 지그가 읽힘" if pd.notna(x) else "못 읽음" for x in bad.wrong_jig]).rename(columns={"opened_at": "시각", "equipment_name": "설비", "lot_id": "LOT", "무슨": "무슨 일", "wrong_jig": "읽힌 번호", "jig_id": "맞는 지그", "wait_min": "멈춘 시간(분)", "worker_name": "확인한 사람", "reason": "이유"})
-                [["시각", "설비", "LOT", "무슨 일", "읽힌 번호", "맞는 지그", "멈춘 시간(분)", "확인한 사람", "이유"]], "설비가 모두 읽었습니다.")
-        section("AMR에 보낸 정보", "최근 200건")
-        a = d[d.called_at.notna()].head(200)
-        show_df(a.assign(called_at=a.called_at.map(t), lot_id=[l if c else "빈 지그" for l, c in zip(a.lot_id, a.cells)]).rename(columns={"called_at": "시각", "equipment_name": "가지러 갈 설비", "jig_id": "지그", "lot_id": "LOT", "cells": "셀", "to_process": "옮길 곳", "due_date": "납기"})
-                [["시각", "가지러 갈 설비", "지그", "LOT", "셀", "옮길 곳", "납기"]])
+        section("설비가 못 읽은 것", "최근 7일")
+        a = [] if d.empty else [{"at": x.opened_at, "어디": "나가는 곳", "설비": x.equipment_name, "LOT": x.lot_id, "무슨 일": f"다른 지그가 읽힘 ({x.wrong_jig})" if pd.notna(x.wrong_jig) else "못 읽음", "해결": f"{x.worker_name} · 직접 찍음" if x.status == "사람 확인" else "확인 전" if pd.isna(x.done_at) else "다시 읽음", "이유": x.reason} for x in d[(d.status != "일치") | d.wrong_jig.notna()].itertuples()]
+        a += [{"at": x.issue_at, "어디": "들어가는 곳", "설비": x.to_name, "LOT": x.lot_id, "무슨 일": f"다른 설비에 내려놓음 ({x.wrong_name})" if pd.notna(x.wrong_equipment) else "못 읽음", "해결": {"도착": "AMR이 다시 옮김", "취소": "운반 취소", "사람 확인": f"{x.worker_name} · 직접 찍음"}.get(x.status, "확인 전"), "이유": x.reason} for x in v[v.issue_at.notna()].itertuples()]
+        g = pd.DataFrame(a, columns=["at", "어디", "설비", "LOT", "무슨 일", "해결", "이유"]).sort_values("at", ascending=False)
+        show_df(g.assign(at=g["at"].map(t), 이유=g["이유"].fillna("")).rename(columns={"at": "시각"}), "설비가 모두 읽었습니다.")
+        section("AMR 운반", "최근 300건")
+        r = v.head(300)
+        show_df(r.assign(assigned_at=r.assigned_at.map(t), arrived_at=r.arrived_at.map(t), lot_id=r.lot_id.fillna("빈 지그"), cells=[f"{int(c)}" if c else "원장" if p == "원장 창고" else "-" for c, p in zip(r.cells, r.from_place)], amr_no=r.amr_no.map("AMR {}".format)).rename(columns={"assigned_at": "출발", "arrived_at": "도착", "amr_no": "AMR", "code": "바코드", "lot_id": "LOT", "cells": "셀", "from_name": "어디서", "to_name": "어디로", "move_min": "분", "status": "상태"})
+                [["출발", "도착", "AMR", "바코드", "LOT", "셀", "어디서", "어디로", "분", "상태"]])
 
 
 # =========================================================
@@ -1113,7 +1136,7 @@ def page_practice():
                             out.append(f"🔒 {c} · {e}")
                     st.session_state["flash"] = ("warning" if any(x.startswith(("🔒", "⚠")) for x in out) else "success", "  \n".join(out))
                     st.rerun()
-                b.caption("스캐너 대신입니다. 평소에는 설비가 지그를 읽어 끝내지만 멈춘 동안은 직접 찍습니다. [공정 작업] 맨 위 칸에 번호를 넣고 [확인]을 눌러도 똑같습니다")
+                b.caption("스캐너 대신입니다. 평소에는 AMR이 옮기고 설비가 찍지만, 멈춘 동안은 직접 찍습니다. [공정 작업] 맨 위 칸에 번호를 넣고 [확인]을 눌러도 똑같습니다")
             st.page_link(_P[where], label=f"{_P[where].title} 화면으로 가기", icon="➡️")
     with st.expander("지금 설비에 있는 LOT"):
         show_df(busy.drop_duplicates(["equipment_id", "lot_id"]).rename(columns={"name": "설비", "process": "공정", "lot_id": "LOT", "block": "막힘"})[["공정", "설비", "LOT", "막힘"]], "비어 있습니다.")
@@ -3657,7 +3680,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_gate, title="안전복 · 작업 전 점검", icon="🥽", url_path="gate"),
     st.Page(page_receive, title="원장 입고", icon="📥", url_path="receive"),
     st.Page(page_work, title="공정 작업", icon="🛠️", url_path="work"),
-    st.Page(page_port, title="설비 배출구", icon="🚪", url_path="port"),
+    st.Page(page_port, title="AMR · 설비 출입구", icon="🚚", url_path="port"),
     st.Page(page_worktime, title="작업 시간", icon="⌛", url_path="worktime"),
     st.Page(page_seats, title="지그 좌석판", icon="🔲", url_path="seats"),
     st.Page(page_rework, title="B급 · REWORK LOT", icon="🏷️", url_path="rework"),

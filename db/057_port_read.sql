@@ -82,7 +82,7 @@ begin
   if m.why is not null then
     insert into port_read(process_id, lot_id, process, equipment_id, wrong_jig, status, opened_at, source) values (p.id, p.lot_id, p.process, p_equipment, p_jig, '다름', v_at, p_source)
     on conflict (process_id) do update set wrong_jig = excluded.wrong_jig, status = '다름' where port_read.done_at is null;
-    return '⚠ 내보내지 않음 · ' || m.why || ' · [설비 배출구]에서 [제조]가 지그를 확인하세요';
+    return '⚠ 내보내지 않음 · ' || m.why || ' · [AMR · 설비 출입구]에서 [제조]가 지그를 확인하세요';
   end if;
   insert into port_read(process_id, lot_id, process, equipment_id, jig_id, status, opened_at, done_at, source) values (p.id, p.lot_id, p.process, p_equipment, p_jig, '일치', v_at, v_at, p_source)
   on conflict (process_id) do update set jig_id = excluded.jig_id, status = '일치', done_at = excluded.done_at where port_read.done_at is null returning port_id into v_id;
@@ -160,9 +160,9 @@ $$;
 do $$ declare src text; r text[]; begin
   foreach r slice 1 in array array[
     ['fn_load_cells(text)', '  if coalesce(array_length(v_carriers, 1), 0) < v_need then', '  if nullif(current_setting(''mes.jig'', true), '''') is not null and v_need = 1 then v_carriers := array[current_setting(''mes.jig'', true)]; end if;      -- 배출구가 읽은 지그' || chr(10) || '  if coalesce(array_length(v_carriers, 1), 0) < v_need then', 'mes.jig'],
-    ['fn_work_end(text,jsonb,text)', '  if fn_recheck_open(v_id) > 0 then', '  if fn_port_open(v_id) then raise exception ''인터락: 배출구에서 지그를 확인하지 못한 LOT · [설비 배출구]에서 [제조]가 확인하면 종료됩니다''; end if;' || chr(10) || '  if fn_recheck_open(v_id) > 0 then', 'fn_port_open'],
+    ['fn_work_end(text,jsonb,text)', '  if fn_recheck_open(v_id) > 0 then', '  if fn_port_open(v_id) then raise exception ''인터락: 배출구에서 지그를 확인하지 못한 LOT · [AMR · 설비 출입구]에서 [제조]가 확인하면 종료됩니다''; end if;' || chr(10) || '  if fn_recheck_open(v_id) > 0 then', 'fn_port_open'],
     ['fn_scan(text,text,text)', '    if fn_recheck_open(p.id) > 0 then', '    if fn_port_open(p.id) then' || chr(10) || '      perform set_config(''mes.src'', '''', true); perform set_config(''mes.worker'', '''', true);' || chr(10)
-      || '      return ''⚠ 아직 끝나지 않음 · '' || l.lot_id || '' · 배출구에서 지그를 확인하지 못함 · [설비 배출구]에서 지그 번호를 찍으면 끝납니다'';' || chr(10) || '    end if;' || chr(10) || '    if fn_recheck_open(p.id) > 0 then', 'fn_port_open'],
+      || '      return ''⚠ 아직 끝나지 않음 · '' || l.lot_id || '' · 배출구에서 지그를 확인하지 못함 · [AMR · 설비 출입구]에서 지그 번호를 찍으면 끝납니다'';' || chr(10) || '    end if;' || chr(10) || '    if fn_recheck_open(p.id) > 0 then', 'fn_port_open'],
     ['fn_sim_flow()', '(select max(checked_at) from recheck_cell where process_id = v_id))', '(select max(checked_at) from recheck_cell where process_id = v_id), (select done_at from port_read where process_id = v_id))', 'port_read'],
     ['fn_sim_tick()', '  perform fn_sim_pad(); ', '  perform fn_sim_port();                                  -- 배출구가 못 읽은 지그' || chr(10) || '  perform fn_sim_pad(); ', 'fn_sim_port'],
     ['fn_stopped_min(bigint)', 'where r.status in (''실패'', ''오배출'', ''사람 처리''))', 'where r.status in (''실패'', ''오배출'', ''사람 처리'')' || chr(10) || '    union all select r.opened_at, coalesce(r.done_at, now()) from p join port_read r on r.process_id = p.id)', 'port_read']] loop

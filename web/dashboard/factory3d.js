@@ -356,7 +356,7 @@ function stepTalk(a, t) {
   const A = new THREE.Vector3(a.g.position.x, 1.0, a.g.position.z), B = new THREE.Vector3(m.x, m.h + 0.5, m.z);
   a.dots.forEach((o, n) => { const v = (u * 1.6 - n * 0.13), w = dir > 0 ? v : 1 - v; o.visible = v > 0 && v < 1; if (!o.visible) return; o.material.color.setHex(hex); o.position.lerpVectors(A, B, w); o.position.y += Math.sin(Math.PI * w) * 0.9; });
   if (k.i === 2) { const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; showLoad(a, Math.max(0.001, k.kind === "pick" ? e : 1 - e), m); } else if (k.i === 3) showLoad(a, k.kind === "pick" ? 1 : 0);
-  const say_ = k.kind === "pick" && k.i === 1 && a.job.c.n && !a.job.c.raw ? `지그 읽음 · ${a.job.c.name}` : a.job.c.n ? txt : txt.replace("지그째 ", "");      // 설비가 지그 바코드를 읽고 어느 LOT인지 AMR에 알려 준다
+  const say_ = k.kind === "pick" && k.i === 1 && a.job.c.n && !a.job.c.raw ? `지그 읽음 · ${a.job.c.name}` : k.kind === "drop" && k.i === 1 ? `맞게 왔어 · ${a.job.c.name}` : a.job.c.n ? txt : txt.replace("지그째 ", "");      // 설비가 지그 바코드를 읽고 어느 LOT인지 AMR에 알려 준다
   const h = `<i>${dir > 0 && c !== "busy" ? `AMR ${a.i + 1}` : c === "busy" ? "🔒" : "설비"}</i>${say_}`;
   if (a.bub.dataset.h !== h) { a.bub.dataset.h = h; a.bub.innerHTML = h; a.bub.className = "sig " + c; }
 }
