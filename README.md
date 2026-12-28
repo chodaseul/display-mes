@@ -205,7 +205,7 @@
 
 AMR 3대가 충전기 2대를 나눠 씁니다. 쉬는 틈에 조금씩 충전하는 틈새 충전(opportunity charging)을 기본으로 하고, 배터리가 모자란 AMR에는 일을 맡기지 않습니다.
 
-![AMR 배터리와 충전 규칙 (가상 데이터)](docs/screens/amr.png)
+![AMR 배터리와 충전 규칙 (가상 데이터)](docs/screens/charge.png)
 
 | 상황 | 처리 |
 |---|---|
