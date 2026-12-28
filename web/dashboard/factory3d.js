@@ -141,15 +141,16 @@ function build() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 30), new THREE.MeshStandardMaterial({ color: 0x0d1722, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
   const grid = new THREE.GridHelper(70, 70, 0x1d2d3f, 0x142131); grid.position.y = 0.005; scene.add(grid);
-  // 통로 표시선
-  [-1, 1].forEach((s) => {
-    const lane = new THREE.Mesh(new THREE.PlaneGeometry(46, 0.08), new THREE.MeshBasicMaterial({ color: 0xc9a227 }));
-    lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.01, s * (DZ * 1.5 + 0.6)); scene.add(lane);
+  // 길은 둘로 나눈다: 설비 사이 = AMR 길(주황) · 설비 앞 = 사람 길(흰색) · 만나는 곳만 횡단보도
+  const strip = (w, h, x, z, color, opacity, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); scene.add(o); };
+  const AW = 1.3, x0 = aisle(0), x1 = aisle(PROC.length), top = -DZ - 1.2;
+  for (let k = 0; k <= PROC.length; k++) strip(AW, corr() - AW / 2 - top, aisle(k), (corr() - AW / 2 + top) / 2, 0xf0954a, 0.2, 0.012);
+  strip(x1 - x0 + AW, AW, 0, corr(), 0xf0954a, 0.2, 0.012);
+  const walk = [[-DZ / 2, 0.7], [DZ / 2, 0.7], tall ? [DZ + 1.2, 0.34] : [DZ + 1.45, 0.6]];
+  walk.forEach(([z, w]) => {
+    for (let k = 0; k < PROC.length; k++) strip(DX - AW, w, aisle(k) + DX / 2, z, 0xdfe8f0, 0.2, 0.013);
+    for (let k = 0; k <= PROC.length; k++) for (let i = 0; i < 4; i++) strip(0.17, w, aisle(k) + (i - 1.5) * 0.32, z, 0xffffff, 0.6, 0.014);
   });
-
-  const path = (w, h, x, z) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0x24384d, transparent: true, opacity: 0.55 })); o.rotation.x = -Math.PI / 2; o.position.set(x, 0.012, z); scene.add(o); };
-  for (let k = 0; k <= PROC.length; k++) path(0.5, DZ + corr() + 1.2, aisle(k), (corr() - DZ - 1.2) / 2);       // AMR 통로
-  path(PROC.length * DX + 0.5, 0.5, 0, corr());
   PROC.forEach((p, i) => {
     const lb = label(p, tall ? 1.35 : 0.75, "#F2F5F8", "rgba(19,32,47,.85)");
     if (tall) lb.position.set(i * DX - (PROC.length - 1) * DX / 2 - 4.6, 0.4, -DZ), lb.material.depthTest = false, lb.renderOrder = 5; else lb.position.set(i * DX - (PROC.length - 1) * DX / 2, 4.4, -DZ * 1.5 - 2.6); scene.add(lb);
