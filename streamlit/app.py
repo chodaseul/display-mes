@@ -17,7 +17,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from db import DbError, call, query, query_readonly
+from db import DbError, query, query_readonly
+from db import call as _db_call          # 직접 쓰지 않는다: 아래 call() 이 편집 권한을 확인하고 부른다
 from urgency import model_info, urgency, urgency_label
 
 st.set_page_config(page_title="Display MES", page_icon="🏭", layout="wide")
@@ -238,6 +239,13 @@ def can_edit() -> bool:
     if edit_key():
         return bool(st.session_state.get("edit_ok"))
     return not Path(__file__).resolve().as_posix().startswith("/mount/src")
+
+
+def call(sql, params=None):
+    """DB에 쓰는 호출은 모두 여기를 거친다. 보기 전용이면 DB까지 가지 않고 멈춘다."""
+    if not can_edit():
+        raise DbError("보기 전용입니다")
+    return _db_call(sql, params)
 
 
 def soft(sql, params=None) -> pd.DataFrame:
@@ -1233,6 +1241,9 @@ def page_practice():
             if codes_:
                 a, b = st.columns([1.3, 2], vertical_alignment="center")
                 if a.button(f"📷 {'이 번호 찍기' if len(codes_) == 1 else f'{len(codes_)}개 차례로 찍기'}", type="primary", width="stretch", disabled=locked()):
+                    if not can_edit():
+                        st.error("🔒 보기 전용입니다")
+                        st.stop()
                     out = []
                     for c in codes_:
                         try:
