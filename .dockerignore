@@ -1,6 +1,10 @@
 # 필요한 것만 이미지에 넣는다 (비밀값과 내부 메모가 섞이지 않게 모두 막고 하나씩 연다)
 *
 !README.md
+!docs/features.md
+!docs/screens-guide.md
+!docs/database.md
+!docs/setup.md
 !ml/README.md
 !streamlit
 !web/dashboard

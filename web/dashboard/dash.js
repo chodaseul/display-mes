@@ -117,7 +117,7 @@
       alarms: "alarm?select=alarm_id,grade,source_module,equipment_id,carrier_id,lot_id,message,status,call_level,occurred_at,acked_at&status=neq." + enc("해제") + "&order=occurred_at.desc",
       stops: "v_stop_loss?select=shift,stop_minutes,lost_cells,run_at&run_at=not.is.null",
       resp: "v_alarm_response?select=shift,ack_minutes&grade=eq." + enc("상") + "&acked_at=not.is.null",
-      calls: "alarm?select=alarm_id,grade,equipment_id,message,status,call_level,occurred_at,acked_at&call_off=is.false&grade=eq." + enc("상") + "&order=occurred_at.desc&limit=4",
+      calls: "alarm?select=alarm_id,grade,equipment_id,message,status,call_level,occurred_at,acked_at&call_off=is.false&is_test=is.false&message=not.like." + enc("[시험]*") + "&grade=eq." + enc("상") + "&order=occurred_at.desc&limit=4",
       furnace: "v_defect_by_furnace_seq?select=furnace,seq,cells,defects,defect_pct,refreshed_at&seq=lte.3",
       bwait: "v_bgrade_wait?select=model_id,cells,oldest,ready,to_full,due_at,overdue,age_days&order=model_id",
       rlots: "v_rework_lot?select=lot_id,model_id,status,created_at,cells,scanned,shipped,bgrade_again,scrapped,from_lots,carrier_id,early_by,early_reason&order=created_at.desc&limit=12",
@@ -670,7 +670,7 @@
     });
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
-    S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: r.kind === "횡단보도" ? "하" : "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: 1 }));
+    S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: r.kind === "횡단보도" ? "하" : "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: r.kind === "횡단보도" ? 4 : 1 }));
     S.match.filter((m) => m.bad && m.kind !== "실물" && m.name !== "ERP").forEach((m) => ex.push({ g: "상", tag: "정합성", t: `${m.name} · ${fmt(m.bad)}건 다름`, d: `${m.rule} · ${m.sample}`, go: () => openMatch(), rank: 0 }));
     S.shard.forEach((r) => ex.push({ g: "상", tag: "설비 세움", t: `${r.name} · 파편 치우기 ${r.stop_min}분째`, d: `${r.lot_id} · ${r.missed} · 다음은 [제조] 치우고 확인`, go: () => openEquip(r.equipment_id), rank: 0 }));
     S.move.forEach((r) => ex.push({ g: r.wrong_name ? "하" : "중", tag: "투입구", t: r.wrong_name ? `${r.code} · 다른 설비에 내려놓음 (${r.wrong_name})` : `${r.to_name} · ${r.code} 바코드를 못 읽음`, d: r.wrong_name ? `AMR ${r.amr_no}이 다시 실어 ${r.to_name}로 가는 중` : `${r.lot_id} · 다음은 [제조] 바코드 직접 찍기`, go: () => openEquip(r.to_equipment), rank: r.wrong_name ? 2 : 1 }));

@@ -335,6 +335,8 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 .key3d i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-2px}
 .key3d .f{background:linear-gradient(0deg,#4aa8ff 55%,#22344a 55%)}.key3d .mv{background:#f0954a}.key3d .r{border:2px solid var(--bad);border-radius:50%;width:9px;height:9px}
 @media (max-width:760px){.clock3d{top:auto;bottom:40px;font-size:12px}}
+/* 좁은 화면: 호기와 진행률만 한 줄로 */
+.nar .l3{flex-direction:row;gap:5px;padding:2px 6px;font-size:11px}.nar .l3 strong{font-size:11.5px}.nar .l3 small,.nar .l3 .md,.nar .w3 .md{display:none}.nar .w3{padding:3px 8px}.nar .amr:not(.on){font-size:9.5px;padding:1px 4px}.nar .amr:not(.on) small{font-size:9.5px}
 .rp .l3{opacity:.35}.rp .l3 em,.rp .l3 strong,.rp .l3 small,.rp .w3{display:none}
 .rp .hint3d{display:none}
 @media (max-width:760px){.play3d{top:auto;bottom:8px;right:8px;padding:5px 10px;font-size:11px}}

@@ -149,9 +149,9 @@ def answer_from_rows(question: str, sql: str, df) -> str:
 
 # ---------------------------------------------------------------- ② 문서 질문 (RAG)
 def load_docs(root: Path) -> list[tuple[str, str]]:
-    """README · ml/README · 매뉴얼을 '## 제목' 단위 문단으로 나눈다 → [(출처, 문단)]"""
+    """README · docs · ml/README를 '## 제목' 단위 문단으로 나눈다 → [(출처, 문단)]"""
     out = []
-    for p in [root / "README.md", root / "ml" / "README.md", root / "streamlit" / "README.md"]:
+    for p in [root / "README.md", *(root / "docs" / f"{n}.md" for n in ("features", "screens-guide", "database", "setup")), root / "ml" / "README.md", root / "streamlit" / "README.md"]:
         if not p.exists():
             continue
         text = p.read_text(encoding="utf-8")

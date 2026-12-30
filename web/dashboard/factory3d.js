@@ -116,19 +116,19 @@ function layout(list) {
 }
 
 function build() {
-  tall = el.clientWidth < 620; if (tall) DZ = 6.6;
+  tall = el.clientWidth < 640; if (tall) DZ = 6.6;
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0a131d);
   scene.fog = new THREE.Fog(0x0a131d, 60, 130);
   camera = new THREE.PerspectiveCamera(38, el.clientWidth / el.clientHeight, 0.1, 200);
-  if (tall) camera.position.set(15, 60, 0); else { const d = Math.max(27, Math.min(56, 76 / camera.aspect)); camera.position.set(0, 0.72 * d, 0.7 * d); };       // 정면에서 내려다본다
+  if (tall) camera.position.set(14, 62.5, 0); else { const d = Math.max(27, Math.min(80, 76 / camera.aspect)); camera.position.set(0, 0.72 * d, 0.7 * d); };       // 정면에서 내려다본다
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   el.appendChild(renderer.domElement);
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(tall ? 0.6 : 0, 0.8, tall ? 0 : 0.35); controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.target.set(tall ? -0.5 : 0, 0.8, tall ? 0 : 0.35); controls.enableDamping = true; controls.dampingFactor = 0.08;
   controls.minDistance = 12; controls.maxDistance = 80; controls.maxPolarAngle = Math.PI * 0.46;
   home = { p: camera.position.clone(), t: controls.target.clone() };
   if (tall) { controls.enabled = false; renderer.domElement.style.touchAction = "pan-y"; el.querySelector(".hint3d").textContent = "설비나 대기 숫자를 누르면 상세"; }      // 폰에서는 화면 스크롤이 먼저
@@ -183,6 +183,7 @@ function resize() {
   if (!renderer) return;
   const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
   camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
+  el.classList.toggle("nar", w < 1200);                    // 좁으면 이름표를 한 줄로 줄인다 (자세한 것은 눌러서)
 }
 
 function animate() {
@@ -222,9 +223,9 @@ function animate() {
     if (ok) { node.style.transform = `translate(-50%,-100%) translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; node.style.zIndex = 1000 - Math.round(v.z * 1000) + 1; }
   };
   Object.entries(machines).forEach(([id, m]) => put(labs[id], m.x, m.h + (m.dead ? 0.35 : 1.1), m.z, true));
-  amrs.forEach((a) => put(a.tag, a.g.position.x, a.state === "carry" ? 2.5 : 1.7, a.g.position.z, true, a.state === "carry" ? a.tag.offsetWidth / 2 + 4 : 0));
+  amrs.forEach((a) => { const low = !tall && W < 1200 && a.state === "idle"; put(a.tag, a.g.position.x, low ? 0 : a.state === "carry" ? 2.5 : 1.7, a.g.position.z + (low ? 3 : 0), true, a.state === "carry" || tall ? a.tag.offsetWidth / 2 + 4 : 0); });          // 좁으면 쉬는 AMR 이름표는 아래로
   amrs.forEach((a) => { const k = a.talk; if (a.halt) put(a.bub, a.halt.x + (tall ? 3.4 : 0), 0.2, a.halt.z + (tall ? 0 : 2.3), true, a.bub.offsetWidth / 2 + 4); else put(a.bub, k ? a.g.position.x : 0, 0.2, k ? a.g.position.z + 1.9 : 0, !!k && k.full, k ? 70 : 0); });
-  PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, tall ? 0.8 : 0.1, tall ? 0 : DZ * 1.62, !waitLabs[p].hidden));
+  PROC.forEach((p, i) => put(waitLabs[p], i * DX - (PROC.length - 1) * DX / 2 - DX / 2, tall ? 0.8 : 0.1, tall ? 0 : DZ * 1.62, !waitLabs[p].hidden, waitLabs[p].offsetWidth / 2 + 4));
 }
 // ---------------------------------------------------------------- 사람 먼저: 횡단보도에서 AMR이 멈춘다 (실제로 멈춘 기록이 있는 운반만)
 const walks = () => [[-DZ / 2, 0.7], [DZ / 2, 0.7], tall ? [DZ + 1.2, 0.34] : [DZ + 1.45, 0.6]];      // 사람 길: [앞뒤 자리, 너비]

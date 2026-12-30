@@ -6,6 +6,7 @@ COPY streamlit/requirements.txt streamlit/requirements.txt
 RUN pip install --no-cache-dir -r streamlit/requirements.txt
 COPY .streamlit/config.toml .streamlit/config.toml
 COPY README.md ./
+COPY docs/features.md docs/screens-guide.md docs/database.md docs/setup.md docs/
 COPY ml/README.md ml/README.md
 COPY streamlit streamlit
 COPY web/dashboard web/dashboard
