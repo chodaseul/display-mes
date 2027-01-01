@@ -148,7 +148,7 @@ button[kind^="secondary"] {border-radius:10px !important; border-color:#2B3F57 !
 ROLES = ["작업자", "제조 반장", "생산관리", "품질", "생산기술", "보전", "안전", "MES 담당자"]
 ROLE_COLOR = {"작업자": "#F0954A", "제조 반장": "#E8B84A", "생산관리": "#6FA8FF", "품질": "#5FD39A", "생산기술": "#B79BFF", "보전": "#4CC9D9", "안전": "#C6D65B", "MES 담당자": "#F58FB4"}
 USE = {
-    "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "defect": ("조회", []), "trace": ("조회", []), "seats": ("조회", []), "shipbox": ("조회", []), "analysis": ("조회", []),
+    "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "defect": ("조회", []), "trace": ("조회", []), "seats": ("조회", []), "analysis": ("조회", []),
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "check": ("작업자", [("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
@@ -159,13 +159,12 @@ USE = {
     "breaks": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "reject": ("작업자", [("작업자", "미배출 셀 회수 후 QR 스캔", "입력"), ("보전", "미배출 셀 처리", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
-    "repack": ("작업자", [("생산관리", "재포장 지시", "입력"), ("작업자", "박스 스캔 → 재포장", "입력")]),
-    "box": ("작업자", [("작업자", "박스 스캔 → 상차", "입력")]),
+    "box": ("작업자", [("작업자", "박스 스캔 → 상차, 재포장", "입력")]),
     "wash": ("작업자", [("작업자", "지그 세척 시작 · 종료", "입력")]),
     "plan": ("생산관리", [("생산관리", "계획 변경, 보충 투입 계획", "입력"), ("제조 반장", "확정 구간 변경", "승인")]),
     "delay": ("생산관리", [("생산관리", "생산 지연을 파트장에게 전달", "입력"), ("제조 반장", "현장 조절 기록", "입력")]),
     "order": ("생산관리", [("생산관리", "수주 등록", "입력")]),
-    "ship": ("생산관리", [("생산관리", "출하 취소", "승인")]),
+    "ship": ("생산관리", [("생산관리", "재포장 지시", "입력"), ("생산관리", "출하 취소", "승인")]),
     "claim": ("품질", [("품질", "클레임 접수, 원인 · 조치 입력, 종결", "입력"), ("품질", "HOLD 해제", "승인")]),
     "return": ("품질", [("품질", "반품 입고", "승인")]),
     "match": ("품질", [("작업자", "수량 불일치 LOT 재확인", "입력"), ("품질", "수량 불일치 HOLD 해제", "승인")]),
@@ -188,7 +187,7 @@ USE = {
     "ai": ("MES 담당자", []),
 }
 LOOK = {"overview": "모두", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장", "defect": "모두, 특히 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
-        "seats": "작업자, 품질, 생산기술", "shipbox": "생산관리, 품질, 작업자", "line": "생산기술, 생산관리", "ai": "MES 담당자"}      # 입력이 없는 화면을 주로 보는 사람
+        "seats": "작업자, 품질, 생산기술", "line": "생산기술, 생산관리", "ai": "MES 담당자"}      # 입력이 없는 화면을 주로 보는 사람
 
 
 def who_strip(path) -> str:
@@ -501,12 +500,61 @@ def page_overview():
 # =========================================================
 # 0-2. 수주 · 출하 (간이 ERP)
 # =========================================================
+def repack_ask():
+    live = query("select * from v_ship_box where status = '포장됨' order by packed_at, box_no")
+    ask = query("select * from v_repack where status = '지시' order by requested_at")
+    busy = set(", ".join(ask.old_boxes).split(", ")) if len(ask) else set()
+    can = live[live.order_no.notna() & ~live.box_no.isin(busy)]
+    if can.empty:
+        st.info("다시 포장할 수 있는 박스가 없습니다 (상차 전 박스만 됩니다).")
+    else:
+        od = can.groupby("order_no").agg(n=("box_no", "size"), q=("qty", "sum"), c=("customer_id", "first"), m=("model_id", "first"))
+        o = st.selectbox("수주", list(od.index), format_func=lambda k: f"{k} | {od.c[k]} · {od.m[k]} | 상차 대기 {od.n[k]}박스 {int(od.q[k]):,}셀", key="rp_order", disabled=locked())
+        mine = can[can.order_no == o].set_index("box_no")
+        c1, c2 = st.columns([3, 1])
+        pick = c1.multiselect("다시 포장할 박스", list(mine.index), default=list(mine.index), format_func=lambda b: f"{b} ({int(mine.qty[b])}셀)", key=f"rp_box_{o}", disabled=locked())
+        per = int(c2.number_input("새 박스당 수량 (셀)", 1, 500, 50, 10, key="rp_qty", disabled=locked()))
+        if pick:
+            tot = int(mine.qty[pick].sum())
+            a, b, c = st.columns([5, 1, 5])
+            a.metric("지금", f"{len(pick)} 박스", f"{tot:,}셀 · " + " + ".join(str(int(x)) for x in mine.qty[pick][:6]) + (" …" if len(pick) > 6 else ""), delta_color="off", delta_arrow="off")
+            b.markdown("<div style='font-size:2rem;text-align:center;padding-top:22px;color:#F0954A'>→</div>", unsafe_allow_html=True)
+            c.metric("재포장 뒤", f"{-(-tot // per)} 박스", f"{tot:,}셀 · {split_text(tot, per)}", delta_color="off", delta_arrow="off")
+        with st.form("rp_ask"):
+            c1, c2 = st.columns([1, 2])
+            pm = workers_of("생산관리")
+            w = c1.selectbox("지시자 (생산관리)", list(pm), index=None, placeholder="선택하세요", format_func=lambda x: pm[x], disabled=locked())
+            why = c2.text_input("고객 요청 내용 (필수)", placeholder="예: 고객 창고 선반에 맞춰 50셀 박스로 변경", disabled=locked())
+            nxt = st.checkbox("이 수주의 다음 박스부터도 같은 수량으로 포장", value=True, disabled=locked())
+            if st.form_submit_button("재포장 지시", type="primary", disabled=locked()):
+                if not w or not why.strip() or not pick:
+                    st.error("🔒 박스, 지시자, 요청 내용을 모두 입력해야 합니다")
+                else:
+                    run("select fn_repack_request(%s, %s, %s, %s, %s, %s)", (o, pick, per, w, why, nxt), "재포장 지시 #{result} 등록 · 그 박스들은 상차가 막힙니다")
+    if len(ask):
+        ai = ask.set_index("repack_id")
+        st.warning("📦 재포장을 기다리는 지시 " + " · ".join(f"#{k} {ai.order_no[k]} {ai.old_n[k]}박스" for k in ai.index) + " → 작업자가 [출하 작업 입력]에서 처리합니다")
+        with st.expander("지시 취소"), st.form("rp_drop", border=False):
+            i = st.selectbox("취소할 지시", list(ai.index), format_func=lambda k: f"#{k} | {ai.order_no[k]} | {ai.old_n[k]}박스", disabled=locked())
+            c1, c2 = st.columns([1, 2])
+            pm = workers_of("생산관리")
+            w = c1.selectbox("담당자 (생산관리)", list(pm), index=None, placeholder="선택하세요", format_func=lambda k: pm[k], disabled=locked())
+            why = c2.text_input("취소 사유 (필수)", placeholder="예: 고객이 요청을 거둠", disabled=locked())
+            if st.form_submit_button("지시 취소", disabled=locked()):
+                if not w or not why.strip():
+                    st.error("🔒 담당자와 사유를 모두 입력해야 합니다")
+                else:
+                    run("select fn_repack_drop(%s, %s, %s)", (int(i), w, why), "{result}")
+
+
 def page_ship():
-    page_title("Shipment", "[생산관리] 출하 관리", "포장·출하 작업이 끝나면 출하가 확정됩니다 · 확정된 출하는 고치거나 지울 수 없고, 취소는 따로 기록합니다")
+    page_title("Shipment", "[생산관리] 출하 관리", "포장·출하 작업이 끝나면 출하가 확정됩니다 · 확정된 출하는 고치거나 지울 수 없고, 취소는 따로 기록합니다 · 고객이 박스당 수량을 바꾸면 재포장을 지시합니다")
     sh = query("select * from v_shipment order by confirmed_at desc, ship_id desc limit 60")
     done = sh.rename(columns={"ship_id": "출하번호", "confirmed_at": "확정시각", "lot_id": "LOT", "order_no": "수주", "model_id": "모델", "qty": "셀", "worker_name": "작업자", "state": "상태",
                               "cancel_reason": "취소 사유", "cancel_by": "취소 승인"})[["출하번호", "확정시각", "LOT", "수주", "모델", "셀", "작업자", "상태", "취소 사유", "취소 승인"]]
-    t1, t2 = st.tabs(["확정된 출하", "출하 취소 [생산관리]"])
+    t1, t3, t2 = st.tabs(["확정된 출하", "재포장 지시", "출하 취소"])
+    with t3:
+        repack_ask()
     with t1:
         show_df(done, "확정된 출하가 없습니다.")
     with t2:
@@ -1507,19 +1555,18 @@ def codes(raw):
     return list(dict.fromkeys(x.upper() for x in re.split(r"[\s,;]+", (raw or "").strip()) if x))
 
 
-def page_box(part="box"):
-    page_title(*{"box": ("Loading", "출하 상차 입력", "포장이 끝난 박스를 찍어 상차합니다 · 하나라도 막히면 아무것도 상차하지 않습니다"), "shipbox": ("Shipping box", "출하 박스 조회", "박스 번호로 담긴 셀과 이전 · 새 번호를 찾습니다")}.get(part) or ("Repacking", "재포장 입력", "고객이 박스당 수량을 바꾸면 박스 번호만 새로 받습니다 · 셀 ID, QR, LOT, 출하 수량은 그대로"))
+def page_box():
+    page_title("Shipping", "출하 작업 입력", "상차, 재포장, 박스 찾기를 한 화면에서 합니다 · 박스당 수량이 바뀌면 박스 번호만 새로 받고 셀 ID와 QR은 그대로입니다")
     live = query("select * from v_ship_box where status = '포장됨' order by packed_at, box_no")
     ask = query("select * from v_repack where status = '지시' order by requested_at")
     out = query("select count(*)::int as n, coalesce(sum(qty), 0)::int as q from ship_box where status = '상차됨' and loaded_at >= date_trunc('day', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul'").iloc[0]
-    if part != "shipbox":
-        metric_row([("상차 대기", f"{len(live):,} 박스"), ("상차 대기 셀", f"{int(live.qty.sum()) if len(live) else 0:,}"), ("재포장 지시 중", f"{len(ask):,} 건"), ("오늘 상차", f"{out.n:,} 박스")])
-        st.caption("포장·출하가 끝나면 박스가 생기고, 매일 17시에 상차합니다. 재포장은 상차 전까지만 됩니다.")
-    tabs = ["상차 대기", "① 재포장 지시 [생산관리]", "② 재포장 작업 [제조]", "① 상차 [제조]", "재포장 이력", "박스 조회"]
-    view = {"box": [tabs[0], tabs[3]], "repack": [tabs[1], tabs[2], tabs[4]], "shipbox": [tabs[5]]}[part]
-    if len(ask) and part != "shipbox":
-        st.warning("📦 기다리는 재포장 " + " · ".join(f"#{a} {o} {n}박스" for a, o, n in zip(ask.repack_id, ask.order_no, ask.old_n)) + " → [재포장 입력]의 ② 재포장 작업에서 이전 박스를 찍으면 끝납니다")
-    tab = (st.segmented_control("할 일", view, default=view[0], key=f"{part}_tab", label_visibility="collapsed") if len(view) > 1 else None) or view[0]
+    metric_row([("상차 대기", f"{len(live):,} 박스"), ("상차 대기 셀", f"{int(live.qty.sum()) if len(live) else 0:,}"), ("재포장 지시 중", f"{len(ask):,} 건"), ("오늘 상차", f"{out.n:,} 박스")])
+    st.caption("포장·출하가 끝나면 박스가 생기고, 매일 17시에 상차합니다. 재포장은 상차 전까지만 됩니다.")
+    tabs = ["상차 대기", "", "재포장" + (f" · {len(ask)}" if len(ask) else ""), "상차", "재포장 이력", "박스 조회"]
+    view = [tabs[0], tabs[3], tabs[2], tabs[5], tabs[4]]
+    if len(ask):
+        st.warning("📦 기다리는 재포장 " + " · ".join(f"#{a} {o} {n}박스" for a, o, n in zip(ask.repack_id, ask.order_no, ask.old_n)) + " → 재포장에서 이전 박스를 찍으면 끝납니다")
+    tab = st.segmented_control("할 일", view, default=view[0], key=f"box_tab_{len(ask)}", label_visibility="collapsed") or view[0]
     if tab == tabs[0]:
         if live.empty:
             st.info("상차를 기다리는 박스가 없습니다.")
@@ -1527,35 +1574,6 @@ def page_box(part="box"):
             g = live.groupby(["order_no", "customer_id", "model_id"], dropna=False).agg(박스=("box_no", "size"), 셀=("qty", "sum"), 막힌_박스=("block", "count")).reset_index()
             show_df(g.rename(columns={"order_no": "수주", "customer_id": "고객사", "model_id": "모델", "막힌_박스": "막힌 박스"}))
             show_df(live.rename(columns={"box_no": "출하 박스", "order_no": "수주", "model_id": "모델", "qty": "셀", "lot_ids": "담긴 LOT (셀)", "packed_at": "포장시각", "prev_boxes": "이전 박스", "block": "상차 막힘 이유"})[["출하 박스", "수주", "모델", "셀", "담긴 LOT (셀)", "포장시각", "상차 막힘 이유", "이전 박스"]])
-    elif tab == tabs[1]:
-        busy = set(", ".join(ask.old_boxes).split(", ")) if len(ask) else set()
-        can = live[live.order_no.notna() & ~live.box_no.isin(busy)]
-        if can.empty:
-            st.info("다시 포장할 수 있는 박스가 없습니다 (상차 전 박스만 됩니다).")
-        else:
-            od = can.groupby("order_no").agg(n=("box_no", "size"), q=("qty", "sum"), c=("customer_id", "first"), m=("model_id", "first"))
-            o = st.selectbox("수주", list(od.index), format_func=lambda k: f"{k} | {od.c[k]} · {od.m[k]} | 상차 대기 {od.n[k]}박스 {int(od.q[k]):,}셀", key="rp_order", disabled=locked())
-            mine = can[can.order_no == o].set_index("box_no")
-            c1, c2 = st.columns([3, 1])
-            pick = c1.multiselect("다시 포장할 박스", list(mine.index), default=list(mine.index), format_func=lambda b: f"{b} ({int(mine.qty[b])}셀)", key=f"rp_box_{o}", disabled=locked())
-            per = int(c2.number_input("새 박스당 수량 (셀)", 1, 500, 50, 10, key="rp_qty", disabled=locked()))
-            if pick:
-                tot = int(mine.qty[pick].sum())
-                a, b, c = st.columns([5, 1, 5])
-                a.metric("지금", f"{len(pick)} 박스", f"{tot:,}셀 · " + " + ".join(str(int(x)) for x in mine.qty[pick][:6]) + (" …" if len(pick) > 6 else ""), delta_color="off", delta_arrow="off")
-                b.markdown("<div style='font-size:2rem;text-align:center;padding-top:22px;color:#F0954A'>→</div>", unsafe_allow_html=True)
-                c.metric("재포장 뒤", f"{-(-tot // per)} 박스", f"{tot:,}셀 · {split_text(tot, per)}", delta_color="off", delta_arrow="off")
-            with st.form("rp_ask"):
-                c1, c2 = st.columns([1, 2])
-                pm = workers_of("생산관리")
-                w = c1.selectbox("지시자 (생산관리)", list(pm), index=None, placeholder="선택하세요", format_func=lambda x: pm[x], disabled=locked())
-                why = c2.text_input("고객 요청 내용 (필수)", placeholder="예: 고객 창고 선반에 맞춰 50셀 박스로 변경", disabled=locked())
-                nxt = st.checkbox("이 수주의 다음 박스부터도 같은 수량으로 포장", value=True, disabled=locked())
-                if st.form_submit_button("재포장 지시", type="primary", disabled=locked()):
-                    if not w or not why.strip() or not pick:
-                        st.error("🔒 박스, 지시자, 요청 내용을 모두 입력해야 합니다")
-                    else:
-                        run("select fn_repack_request(%s, %s, %s, %s, %s, %s)", (o, pick, per, w, why, nxt), "재포장 지시 #{result} 등록 · 그 박스들은 상차가 막힙니다")
     elif tab == tabs[2]:
         if ask.empty:
             st.info("기다리는 재포장 지시가 없습니다.")
@@ -1574,16 +1592,6 @@ def page_box(part="box"):
                         st.error("🔒 작업자를 선택하세요")
                     else:
                         run("select fn_repack_done(%s, %s, %s)", (int(i), codes(raw), w), "{result}")
-            with st.expander("지시 취소 [생산관리]"), st.form("rp_drop", border=False):
-                c1, c2 = st.columns([1, 2])
-                pm = workers_of("생산관리")
-                w = c1.selectbox("담당자 (생산관리)", list(pm), index=None, placeholder="선택하세요", format_func=lambda k: pm[k], disabled=locked())
-                why = c2.text_input("취소 사유 (필수)", placeholder="예: 고객이 요청을 거둠", disabled=locked())
-                if st.form_submit_button("지시 취소", disabled=locked()):
-                    if not w or not why.strip():
-                        st.error("🔒 담당자와 사유를 모두 입력해야 합니다")
-                    else:
-                        run("select fn_repack_drop(%s, %s, %s)", (int(i), w, why), "{result}")
     elif tab == tabs[3]:
         with st.form("box_load"):
             raw = st.text_area("상차할 박스 번호", height=130, placeholder="스캐너로 계속 찍어도 됩니다 (한 줄에 하나)", disabled=locked())
@@ -1629,14 +1637,6 @@ def page_box(part="box"):
                 show_df(query("""select c.current_qr as "QR", c.cell_id as "셀 ID", x.lot_id as "LOT", l.box_id as "원장 박스", rb.cust_box_no as "고객 원장 박스 번호", c.status as 상태
                                  from ship_box_lot x cross join lateral unnest(x.cells) u(cell_id) join cell c on c.cell_id = u.cell_id join lot l on l.lot_id = c.lot_id left join raw_box rb on rb.box_id = l.box_id
                                  where x.ship_box_id = %s order by 2""", (int(x.ship_box_id),)))
-
-
-def page_repack():
-    page_box("repack")
-
-
-def page_shipbox():
-    page_box("shipbox")
 
 
 # =========================================================
@@ -3884,7 +3884,6 @@ _P = {x.url_path or "overview": x for x in [
     _pg(page_defect, title="불량 집계 조회", icon="🔻", url_path="defect"),
     _pg(page_trace, title="LOT 역추적 조회", icon="🔍", url_path="trace"),
     _pg(page_seats, title="지그 셀 배치 조회", icon="🔲", url_path="seats"),
-    _pg(page_shipbox, title="출하 박스 조회", icon="🔎", url_path="shipbox"),
     _pg(page_analysis, title="품질 · 설비 분석 조회", icon="📊", url_path="analysis"),
     _pg(page_guide, title="화면 안내", icon="🧭", url_path="guide"),
     _pg(page_gate, title="안전복 확인 입력", icon="🥽", url_path="gate"),
@@ -3897,8 +3896,7 @@ _P = {x.url_path or "overview": x for x in [
     _pg(page_breaks, title="파손 수동 입력", icon="🔨", url_path="breaks"),
     _pg(page_reject, title="자동 배출 입력", icon="🦾", url_path="reject"),
     _pg(page_rework, title="B급 · REWORK LOT 입력", icon="🏷️", url_path="rework"),
-    _pg(page_repack, title="재포장 입력", icon="📦", url_path="repack"),
-    _pg(page_box, title="출하 상차 입력", icon="🚛", url_path="box"),
+    _pg(page_box, title="출하 작업 입력", icon="🚛", url_path="box"),
     _pg(page_wash, title="지그 세척 입력", icon="🫧", url_path="wash"),
     _pg(page_plan, title="[생산관리] 생산계획 관리", icon="🗓️", url_path="plan"),
     _pg(page_delay, title="[생산관리] 생산 지연 관리", icon="⏰", url_path="delay"),

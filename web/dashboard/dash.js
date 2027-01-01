@@ -1002,7 +1002,7 @@
     drawer("Repack", `${r.order_no} 재포장`, `${kv([["지금", r.old_n + "박스"], ["바뀐 뒤", Math.ceil(r.cells / r.new_qty) + "박스"], ["셀", fmt(r.cells)]])}
       ${kv([["박스당 (새)", r.new_qty + "셀"], ["지시", esc(r.requested_by)], ["지시시각", t(r.requested_at)]])}
       <div class="note">${esc(r.reason)}</div><div class="note">대상 박스 · ${esc(r.old_boxes)}</div>
-      <div class="note">다음은 [제조] · 현장 화면 [재포장 입력]에서 이전 박스를 찍으면 새 번호가 나옵니다. 셀 ID · QR · LOT은 바뀌지 않습니다</div>`);
+      <div class="note">다음은 [제조] · 현장 화면 [출하 작업 입력]에서 이전 박스를 찍으면 새 번호가 나옵니다. 셀 ID · QR · LOT은 바뀌지 않습니다</div>`);
   }
   function openWait(p) {
     const q = S.queue.filter((x) => x.process === p && x.work_status === "대기").map((x) => ({ ...x, w: x.ready_at ? Math.max(0, mins(x.ready_at)) : 0 }))
