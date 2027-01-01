@@ -123,7 +123,7 @@
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
     rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 제거", near: "인접 셀 확인", port: "설비 배출구", move: "AMR 운반", amr: "AMR", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
-    insp: "불량 기록", spec: "라인 사양", leadt: "리드타임", leadp: "리드타임", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
+    insp: "불량 기록", jobc: "잡체인지", spec: "라인 사양", leadt: "리드타임", leadp: "리드타임", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
     const fail = {};
@@ -144,6 +144,7 @@
       faults: "fault_report?select=report_id,equipment_id,comment,category,team,urgency,reported_at,status,safety,human,safety_words,alarm_id,acted_at&status=neq." + enc("완료") + "&order=human.desc,safety.desc,reported_at.desc&limit=40",
       claims: "claim?select=claim_id,status,received_at,cause_type&status=neq." + enc("종결"),
       holds: "v_quality_hold?select=hold_id,claim_id,reason,lot_id,model_id,lot_status,kind,cells,held_at&released_at=is.null&order=held_at.desc",
+      jobc: "v_job_change?select=id,equipment_id,name,from_model,to_model,reason,ordered_at,in_lot,took_min,jc_min&status=eq." + enc("교체 대기"),
       spare: "v_spare?select=equipment_id,name,process,state,next_dept,reason,approved_at,pm_at,qa_at,main_id,main_name,main_status,main_stop_at,prep_min",
       stopl: "v_stop_lot?select=process_id,lot_id,model_id,process,equipment_id,equipment_name,stop_at,cells,state,next_dept,reason&order=stop_at",
       makeup: "v_makeup?select=id,order_no,model_id,scrap_lot_id,cells,status,plan_date,due_date,remaining,wip&status=in.(" + enc("계획 대기") + "," + enc("계획됨") + ")&order=id",
@@ -711,6 +712,7 @@
       if (r.state !== "예비 대기") ex.push({ g: "중", tag: "예비기", t: `${r.name} · ${r.state}`, d: r.state === "투입 중" ? `${r.main_name} 대신 가동 · ${r.main_status === "정지" ? "주 설비 정지 중" : "주 설비 복구됨 · [생산관리] 예비 대기 전환"}` : `다음은 [${r.next_dept}] · 사유 ${r.reason}`, go, rank: 1 });
       else if (r.main_status === "정지") ex.push({ g: "중", tag: "예비기", t: `${r.name} 투입 검토 [생산관리]`, d: `${r.main_name} 정지 ${r.main_stop_at ? mins(r.main_stop_at) + "분째" : ""} · 준비에 약 ${r.prep_min}분, 그보다 오래 걸릴 고장이면 승인`, go, rank: 1 });
     });
+    (S.jobc || []).forEach((r) => ex.push({ g: "중", tag: "잡체인지", t: `${r.name} · ${mshort(r.from_model)} → ${mshort(r.to_model)}`, d: `${r.in_lot ? `${r.in_lot} 작업이 끝나면 [보전] 기구 교체` : `다음은 [보전] 기구 교체 · 약 ${r.jc_min}분`} · 지시 ${dur(Math.max(0, r.took_min))}째 · 그동안 투입 막힘`, go: () => openEquip(r.equipment_id), rank: 2 }));
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: r.kind === "횡단보도" ? "하" : "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: r.kind === "횡단보도" ? 4 : 1 }));

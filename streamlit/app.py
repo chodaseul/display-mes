@@ -171,6 +171,7 @@ USE = {
     "line": ("생산기술", []),
     "fault": ("보전", [("작업자", "고장 접수", "입력"), ("보전", "고장 조치", "입력"), ("MES 담당자", "고장 분류 수정", "입력")]),
     "alarm": ("보전", [("보전", "알람 확인 → 조치 → 해제", "입력")]),
+    "jobchange": ("생산관리", [("생산관리", "잡체인지 지시, 되돌리기, 취소", "승인"), ("보전", "기구 교체 완료", "입력")]),
     "spare": ("보전", [("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "예비 설비 품질", "승인")]),
     "furnace": ("보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
     "pad": ("보전", [("보전", "흡착 패드 교체", "입력")]),
@@ -3466,6 +3467,54 @@ def page_stoplot():
                          from stop_lot s join worker o on o.worker_id = s.opinion_by left join worker a on a.worker_id = s.approved_by order by s.id desc limit 40"""), "아직 처리한 LOT이 없습니다.")
 
 
+def page_jobchange():
+    page_title("Job change", "[생산관리] 잡체인지 관리", "지시 [생산관리] → 기구 교체 [보전] → 바꾼 제품 투입")
+    explain("지시한 순간부터 교체가 끝날 때까지 그 설비에는 LOT을 넣을 수 없습니다. 하던 LOT은 마저 끝냅니다")
+    explain("열처리기는 투입 계획이 로마다 정해져 있어 잡체인지하지 않습니다. 바꾸면 원래 제품 설비가 하나도 안 남는 경우도 막습니다")
+    e = soft("select * from v_job_equipment order by equipment_id")
+    if e.empty:
+        st.info("준비 중입니다.")
+        return
+    wait = soft("select * from v_job_change where status = '교체 대기' order by id")
+    for j in wait.itertuples():
+        with st.container(border=True):
+            st.markdown(f"**{j.name}** · {j.from_model} → **{j.to_model}** · {j.took_min}분째")
+            st.caption(f"{j.reason} · 교체 약 {int(j.jc_min or 0)}분")
+            if isinstance(j.in_lot, str):
+                st.info(f"하던 LOT {j.in_lot} 작업이 끝나면 교체할 수 있습니다")
+            c1, c2 = st.columns([2, 1])
+            bj, pc = workers_of("보전"), workers_of("생산관리")
+            with c1, st.form(f"jc_done_{j.id}"):
+                w = st.selectbox("교체한 사람 (보전)", list(bj), index=None, placeholder="선택하세요", format_func=lambda x: bj[x], disabled=locked())
+                note = st.text_input("교체 내용", placeholder="예: 지그 가이드 · 흡착 패드 교체, 시운전 확인", disabled=locked())
+                if st.form_submit_button("기구 교체 완료", type="primary", disabled=locked() or isinstance(j.in_lot, str)):
+                    run("select fn_job_change_done(%s, %s, %s)", (int(j.id), w, note), "{result}")
+            with c2, st.form(f"jc_cancel_{j.id}"):
+                w = st.selectbox("담당자 (생산관리)", list(pc), format_func=lambda x: pc[x], disabled=locked())
+                note = st.text_input("취소 사유", disabled=locked())
+                if st.form_submit_button("지시 취소", disabled=locked()):
+                    run("select fn_job_change_cancel(%s, %s, %s)", (int(j.id), w, note), "{result}")
+    section("지금 맡은 제품")
+    show_df(e.assign(상태=["잡체인지 중" if c else s for c, s in zip(e.changing, e.status)], 지금=e.model_id, 원래=e.home_model.fillna("-"), 교체=[f"{int(x or 0)}분" for x in e.jc_min])
+            .rename(columns={"process": "공정", "name": "설비", "지금": "지금 제품", "원래": "원래 제품", "교체": "교체 시간"})[["공정", "설비", "상태", "지금 제품", "원래 제품", "교체 시간"]])
+    section("잡체인지 지시")
+    ok = e[~e.changing & (e.status != "정지")].set_index("equipment_id")
+    c1, c2 = st.columns(2)
+    eq = c1.selectbox("설비", list(ok.index), format_func=lambda x: f"{ok.loc[x, 'name']} (지금 {ok.loc[x, 'model_id']})", disabled=locked(), key="jc_eq")
+    if eq:
+        with st.form("jc_order"):
+            pc, others = workers_of("생산관리"), [m for m in model_ids() if m != ok.loc[eq, "model_id"]]
+            c1, c2, c3 = st.columns([1, 1, 2])
+            to = c1.selectbox("바꿀 제품", others, disabled=locked())
+            w = c2.selectbox("지시한 사람 (생산관리)", list(pc), index=None, placeholder="선택하세요", format_func=lambda x: pc[x], disabled=locked())
+            why = c3.text_input("사유 (필수)", placeholder="예: 가공기 3호기 부품 교체 · 반나절 정지 예상", disabled=locked())
+            if st.form_submit_button("잡체인지 지시", type="primary", disabled=locked()):
+                run("select fn_job_change_order(%s, %s, %s, %s)", (eq, to, w, why), "{result}")
+    section("잡체인지 이력")
+    show_df(soft("""select j.ordered_at as 지시시각, j.name as 설비, j.from_model as 이전, j.to_model as 이후, j.reason as 사유, a.name as 지시, b.name as 교체, j.took_min as "걸린 시간(분)", j.status as 상태
+                    from v_job_change j join worker a on a.worker_id = j.ordered_by left join worker b on b.worker_id = j.done_by order by j.id desc limit 30"""), "아직 잡체인지한 적이 없습니다.")
+
+
 def page_spare():
     page_title("Standby machine", "[보전] 예비 설비 투입 관리", "[생산관리] 승인 → [보전] PM → [품질] 승인")
     sp = query("select * from v_spare order by equipment_id")
@@ -4095,6 +4144,7 @@ _P = {x.url_path or "overview": x for x in [
     _pg(page_wash, title="지그 세척 입력", icon="🫧", url_path="wash"),
     _pg(page_plan, title="[생산관리] 생산계획 관리", icon="🗓️", url_path="plan"),
     _pg(page_delay, title="[생산관리] 생산 지연 관리", icon="⏰", url_path="delay"),
+    _pg(page_jobchange, title="[생산관리] 잡체인지 관리", icon="🔁", url_path="jobchange"),
     _pg(page_order, title="[생산관리] 수주 관리", icon="🧾", url_path="order"),
     _pg(page_ship, title="[생산관리] 출하 관리", icon="📤", url_path="ship"),
     _pg(page_claim_all, title="[품질] 클레임 · 반품 관리", icon="📮", url_path="claim"),
