@@ -150,26 +150,26 @@ USE = {
     "gate": ("작업자", [("작업자", "입구 카메라로 안전복 확인 → 문 열림", "입력"), ("작업자", "설비 작업 전 점검", "입력"), ("보전", "점검 이상 조치", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인")]),
     "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD, 지그 세척", "입력"), ("품질", "지그 틀어짐 판정", "입력"), ("품질", "열처리 회차 섞기 예외", "승인")]),
-    "port": ("작업자", [("작업자", "설비가 못 읽은 바코드만 직접 찍기 · AMR 고장 접수", "입력"), ("보전", "AMR 수리", "입력"), ("안전", "자주 멈추는 횡단보도 정하기", "입력")]),
-    "worktime": ("작업자", [("작업자", "시간을 넘긴 작업의 이유 고르기", "입력"), ("생산기술", "공정별 여유 바꾸기", "입력")]),
+    "port": ("작업자", [("작업자", "미인식 바코드 수동 입력 · AMR 고장 접수", "입력"), ("보전", "AMR 수리", "입력"), ("안전", "다발 정지 횡단보도 조치 결정", "입력")]),
+    "worktime": ("작업자", [("작업자", "표준시간 초과 사유 등록", "입력"), ("생산기술", "공정별 여유율 변경", "입력")]),
     "seats": ("작업자", [("작업자", "설비가 못 보낸 파손 등록", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
     "box": ("작업자", [("생산관리", "재포장 지시", "입력"), ("작업자", "박스 스캔 → 재포장 · 상차", "입력")]),
-    "reject": ("작업자", [("작업자", "로봇이 못 뺀 셀만 꺼내고 QR 스캔", "입력"), ("보전", "로봇이 못 뺀 셀 처리", "입력")]),
+    "reject": ("작업자", [("작업자", "미배출 셀 회수 후 QR 스캔", "입력"), ("보전", "미배출 셀 처리", "입력")]),
     "plan": ("생산관리", [("생산관리", "계획 변경, 생산 지연 전달", "입력"), ("제조 반장", "확정 구간 변경", "승인"), ("제조 반장", "현장 조절 기록", "입력")]),
     "order": ("생산관리", [("생산관리", "수주 등록, 보충 투입 계획", "입력"), ("생산관리", "출하 취소", "승인"), ("품질", "반품 입고", "승인")]),
     "claim": ("품질", [("품질", "클레임 접수, 원인 · 조치 입력, 종결", "입력"), ("품질", "HOLD 해제", "승인")]),
-    "match": ("품질", [("작업자", "수량이 다른 LOT 다시 세기", "입력"), ("품질", "수량 다름 HOLD 해제", "승인")]),
+    "match": ("품질", [("작업자", "수량 불일치 LOT 재확인", "입력"), ("품질", "수량 불일치 HOLD 해제", "승인")]),
     "clean": ("품질", [("작업자", "청소 완료, 미루기 요청", "입력"), ("보전", "청소 완료", "입력"), ("품질", "미루기, 주기 변경", "승인")]),
-    "alarm": ("생산기술 · 보전", [("작업자", "고장 접수", "입력"), ("보전", "알람 확인 → 조치 → 해제", "입력"), ("MES 담당자", "고장 분류 고치기", "입력")]),
+    "alarm": ("생산기술 · 보전", [("작업자", "고장 접수", "입력"), ("보전", "알람 확인 → 조치 → 해제", "입력"), ("MES 담당자", "고장 분류 수정", "입력")]),
     "spare": ("생산기술 · 보전", [("생산기술", "멈춘 LOT 폐기 / 계속 의견", "입력"), ("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "LOT 폐기, 예비 설비 품질", "승인")]),
     "jig": ("생산기술 · 보전", [("품질", "틀어짐 판정", "입력"), ("생산기술", "수리 / 폐기 결정", "입력"), ("보전", "수리 완료", "입력"), ("생산관리", "지그 폐기", "승인")]),
     "furnace": ("생산기술 · 보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
-    "robot": ("생산기술 · 보전", [("작업자", "파편 치우고 확인 → 설비 다시 돌리기", "입력"), ("품질", "옆 셀 다시 보기", "입력"), ("보전", "흡착 패드 교체", "입력")]),
+    "robot": ("생산기술 · 보전", [("작업자", "파편 제거 확인 → 설비 재가동", "입력"), ("품질", "인접 셀 재확인", "입력"), ("보전", "흡착 패드 교체", "입력")]),
     "line": ("생산기술 · 보전", []),
-    "safety": ("안전", [("작업자", "아차사고 등록 (누구나)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "맡은 개선 조치", "입력"), ("생산기술", "맡은 개선 조치", "입력"), ("제조 반장", "맡은 개선 조치", "입력")]),
-    "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 실패한 전송 다시 보내기", "입력")]),
-    "practice": ("MES 담당자", [("MES 담당자", "가상 공장 잠깐 멈추고 직접 찍어 보기", "입력")]),
+    "safety": ("안전", [("작업자", "아차사고 등록 (전 부서)", "입력"), ("안전", "위험도 · 담당 부서 · 기한 지정", "입력"), ("안전", "개선 조치 완료", "승인"), ("보전", "담당 개선 조치", "입력"), ("생산기술", "담당 개선 조치", "입력"), ("제조 반장", "담당 개선 조치", "입력")]),
+    "stock": ("MES 담당자", [("MES 담당자", "ERP 대조, 전송 실패 건 재전송", "입력")]),
+    "practice": ("MES 담당자", [("MES 담당자", "가상 공장 일시 정지 후 공정 모의 작업", "입력")]),
     "ai": ("MES 담당자", []),
 }
 LOOK = {"overview": "모두", "wip": "모두, 특히 반장과 생산관리", "hourly": "모두, 특히 반장", "lot": "모두, 특히 품질과 생산기술", "history": "모두, 특히 반장과 품질", "trace": "품질", "analysis": "품질, 생산기술, 보전",
@@ -245,7 +245,18 @@ def call(sql, params=None):
     """DB에 쓰는 호출은 모두 여기를 거친다. 보기 전용이면 DB까지 가지 않고 멈춘다."""
     if not can_edit():
         raise DbError("보기 전용입니다")
-    return _db_call(sql, params)
+    try:
+        r = _db_call(sql, params)
+    except DbError as e:
+        raise DbError(_menu_name(str(e))) from None
+    return _menu_name(r) if isinstance(r, str) else r
+
+
+def _menu_name(t: str) -> str:
+    """DB 안내 문구 속 화면 이름을 지금 메뉴 이름으로 바꿔 보여 준다"""
+    for a, b in {"로봇이 놓친 셀": "로봇 이송 불량 관리", "열처리 온도": "열처리 온도 관리", "공정 작업": "공정 작업 입력", "자동 배출": "자동 배출 입력", "AMR · 설비 출입구": "AMR · 설비 출입구 입력"}.items():
+        t = t.replace(f"[{a}]", f"[{b}]")
+    return t
 
 
 def soft(sql, params=None) -> pd.DataFrame:
@@ -317,7 +328,7 @@ def match_row():
     c = query("select * from v_match_caught").iloc[0]
     real, sysm = m[m.kind == "실물"], m[m.kind != "실물"]
     rate = lambda d: f"{100 * (d.checked.sum() - d.bad.sum()) / d.checked.sum():.2f} %" if d.checked.sum() else "-"
-    section("정합성 · 실물과 전산이 같은가", "최근 7일 · 실물 = 설비가 직접 세거나 QR을 읽은 것")
+    section("실물 · 전산 정합성", "최근 7일 · 실물 = 설비가 직접 세거나 QR을 읽은 것")
     metric_row([("실물 = 전산", rate(real)), ("실물을 직접 확인", f"{int(real.checked.sum()):,} LOT"), ("지금 어긋난 LOT", f"{int(real.bad.sum())} 개"), ("실물에서 잡아낸 것", f"{int(c.count_diff + c.wrong_cell + c.wrong_bin)} 건"), ("전산끼리 비교", rate(sysm))])
     if real.bad.sum():
         st.error("실물이 전산과 달라 HOLD 중입니다: " + " · ".join(f"{x.name} {x.sample}" for x in real[real.bad > 0].itertuples(index=False)))
@@ -332,13 +343,13 @@ def page_match():
     d = query("select * from v_count where result = '다름' order by count_id desc limit 200")
     todo, qa = d[d.state == "다시 세기 대기"], d[d.state == "품질 확인 대기"]
     keys = ["now", "re", "ok", "log"]
-    names = {"now": "비교 현황", "re": f"① 다시 세기 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "ok": f"② HOLD 해제 [품질]{f' · {len(qa)}' if len(qa) else ''}", "log": "수량이 달랐던 기록"}
+    names = {"now": "비교 현황", "re": f"① 수량 재확인 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "ok": f"② HOLD 해제 [품질]{f' · {len(qa)}' if len(qa) else ''}", "log": "수량 불일치 이력"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="mt_tab", label_visibility="collapsed") or "now"
     t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
     what = lambda x: " · ".join(([f"없음 {', '.join(x.missing[:3])}{' 외' if len(x.missing) > 3 else ''}"] if len(x.missing) else []) + ([f"섞임 {', '.join(x.extra[:3])}{' 외' if len(x.extra) > 3 else ''}"] if len(x.extra) else []))
     lab = lambda g: (lambda k: f"#{k} | {g.lot_id[k]} | {g.process[k]} | 전산 {g.expected[k]} · 실물 {g.counted[k]} | {what(g.loc[k])}")
     if tab == "now":
-        section("어떻게 실물을 아나")
+        section("실물 확인 방법")
         st.markdown("""| 어디서 | 무엇으로 세나 |
 |---|---|
 | 외관검사, 필름포장에 들어갈 때 | 지그 사진으로 100자리 중 어디에 셀이 있는지 |
@@ -353,7 +364,7 @@ def page_match():
         if len(b):
             nm = dict(zip(m.ord, m.name))
             show_df(b.assign(곳=b.ord.map(nm), at=b["at"].map(t)).rename(columns={"key": "LOT / 박스", "place": "공정", "sys_qty": "전산", "real_qty": "확인한 수", "at": "시각"})[["곳", "LOT / 박스", "공정", "전산", "확인한 수", "시각"]])
-        section("실물에서 잡아낸 것", "최근 7일")
+        section("실물 불일치 검출 내역", "최근 7일")
         metric_row([("정말 없어진 셀", f"{int(c.lost)} 셀"), ("잘못 읽음 (다시 세니 있음)", f"{int(c.misread)} 건"), ("엉뚱한 셀을 뺌", f"{int(c.wrong_cell)} 셀"), ("다른 함에 넣음", f"{int(c.wrong_bin)} 셀")])
     elif tab == "re":
         if todo.empty:
@@ -423,7 +434,7 @@ def page_overview():
     pct = lambda a, b: "-" if pd.isna(b) or not b else f"{100 * float(a) / float(b):.2f}%"
     er = query("select entries, hand, hand_pct from v_entry_ratio where process = '전체'")
     has = not er.empty and er.entries[0] > 0
-    metric_row([("셀 수율", pct(y.co, y.ci)), ("포장 수율", pct(y.po, y.pi)), ("손 입력 비율 (최근 7일)", f"{er.hand_pct[0]:.1f}%" if has else "-")])
+    metric_row([("셀 수율", pct(y.co, y.ci)), ("포장 수율", pct(y.po, y.pi)), ("수동 입력 비율 (최근 7일)", f"{er.hand_pct[0]:.1f}%" if has else "-")])
     st.caption("셀 수율 = 외관검사 합격 ÷ 가공 투입 · 포장 수율 = 포장검사 첫 합격 ÷ 필름포장 투입 (B급은 합격이 아님) · 공정이 끝난 날 기준")
     st.caption("투입 = 출하 + 재공 + B급 분리 + 폐기·파손 · B급은 REWORK LOT으로 재작업해 출하되면 원래 LOT의 출하로 들어갑니다")
     st.divider()
@@ -550,13 +561,13 @@ def page_gate():
     eq = query("select * from v_safety_equipment order by equipment_id")
     bad = eq[eq.state.isin(["조치 대기", "재점검 대기"])]
     metric_row([("안전복 통과", f"{int(gates['at'].notna().sum())} / {len(gates)} 명"), ("설비 점검 완료", f"{int((eq.state == '정상').sum())} / {len(eq)} 대"), ("점검 이상", f"{len(bad)} 대"), ("이번 교대", "주간 08~20시" if 8 <= datetime.now(ZoneInfo("Asia/Seoul")).hour < 20 else "야간 20~08시")])
-    tabs = ["① 입구 안전복 [작업자]", "② 작업 전 점검 [작업자]", "③ 점검 이상 조치 [보전]", "기록"]
+    tabs = ["① 입구 안전복 [작업자]", "② 작업 전 점검 [작업자]", "③ 점검 이상 조치 [보전]", "이력"]
     tab = st.segmented_control("할 일", tabs, default=tabs[0], key="gate_tab", label_visibility="collapsed") or tabs[0]
     ws = workers_of("제조")
     if tab == tabs[0]:
         import gate_vision as G
         section("입구 카메라", "안전복에 붙은 표식 6개를 읽고, 몸의 제자리에 있는지까지 봅니다 (OpenCV)")
-        ways = ["🧪 가상 작업자로 해보기", "📷 카메라로 확인", "카메라 고장 · 반장이 확인"]
+        ways = ["가상 작업자 시험", "카메라 확인", "카메라 고장 시 반장 확인"]
         how = st.segmented_control("확인 방법", ways, default=ways[0], key="gate_how", label_visibility="collapsed") or ways[0]
         if how == ways[2]:
             st.caption("카메라를 쓸 수 없을 때만 씁니다. 반장이 눈으로 확인하고 사유를 남깁니다.")
@@ -659,10 +670,10 @@ def page_gate():
                         run("select fn_safety_fix(%s, %s, %s)", (int(fx.check_id[e]), who, note), "{result}")
             st.caption("조치한 뒤 [② 작업 전 점검]에서 다시 점검해야 작업을 시작할 수 있습니다.")
     else:
-        section("입구 기록")
+        section("출입 이력")
         show_df(query("""select g.at as 시각, w.name as 작업자, g.method as 방법, g.result as 결과, array_to_string(g.missing, ', ') as "빠진 것", l.name as "확인한 반장", g.reason as 사유
                          from safety_gate g join worker w using (worker_id) left join worker l on l.worker_id = g.approved_by order by g.at desc limit 60"""))
-        section("점검 이상 기록")
+        section("점검 이상 이력")
         show_df(query("""select c.at as 점검시각, c.equipment_id as 설비, array_to_string(c.ng, ', ') as "이상 항목", c.note as 내용, w.name as 점검자, f.name as 조치자, c.fixed_at as 조치시각, c.fix_note as "조치 내용"
                          from safety_check c join worker w using (worker_id) left join worker f on f.worker_id = c.fixed_by where c.result = '이상' order by c.at desc limit 60"""))
 
@@ -682,7 +693,7 @@ def page_reject():
     if len(todo):
         st.error("로봇이 못 뺀 셀이 있습니다: " + ", ".join(f"{x.lot_id} {x.qr_code}" for x in todo.head(3).itertuples()) + " · 처리하기 전에는 그 LOT을 끝낼 수 없습니다")
     keys = ["view", "hand", "log"]
-    names = {"view": "로봇이 빼는 모습", "hand": f"① 못 뺀 셀 처리 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "log": "배출 기록"}
+    names = {"view": "배출 동작 보기", "hand": f"① 미배출 셀 처리 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "log": "배출 이력"}
     tab = st.segmented_control("할 일", keys, default="view", format_func=names.get, key="rj_tab", label_visibility="collapsed") or "view"
     if tab == "view":
         if lg.empty:
@@ -748,7 +759,7 @@ def near_map(g) -> str:
 
 
 def page_robot():
-    page_title("Robot miss", "[보전] 로봇이 놓친 셀 관리", "셀을 놓치면 그 순간 어느 셀인지 기록하고 설비를 세웁니다 · 파편을 치웠다고 확인해야 다시 돌아갑니다 · 지금은 가상 로봇")
+    page_title("Robot miss", "[보전] 로봇 이송 불량 관리", "셀을 놓치면 그 순간 어느 셀인지 기록하고 설비를 세웁니다 · 파편을 치웠다고 확인해야 다시 돌아갑니다 · 지금은 가상 로봇")
     d = query("select * from v_robot order by equipment_id")
     miss, picks = int(d.missed_7d.sum()), int(d.picks_7d.sum())
     metric_row([("놓친 셀 (7일)", f"{miss:,} 셀"), ("떨어뜨림", f"{int(d.dropped_7d.sum()):,} 셀"), ("흡착 실패", f"{int(d.vacuum_7d.sum()):,} 셀"), ("파편 치우느라 멈춘 시간", f"{int(d.stop_min_7d.sum()):,} 분"), ("지금 세운 설비", f"{int(d.stopped.sum())} 대")])
@@ -761,7 +772,7 @@ def page_robot():
     if d.need_pad.any():
         st.error("흡착 패드를 점검해야 합니다: " + ", ".join(d[d.need_pad].name) + " · 8시간 안에 셀을 3번 이상 놓쳤습니다")
     keys = ["now", "shard", "near", "pad", "log"]
-    names = {"now": "설비별 현황", "shard": f"① 파편 치우기 [작업자]{f' · {len(sh)}' if len(sh) else ''}", "near": f"② 옆 셀 확인 [품질]{f' · {len(rc)}' if len(rc) else ''}", "pad": f"③ 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "기록"}
+    names = {"now": "설비별 현황", "shard": f"① 파편 제거 [작업자]{f' · {len(sh)}' if len(sh) else ''}", "near": f"② 인접 셀 확인 [품질]{f' · {len(rc)}' if len(rc) else ''}", "pad": f"③ 패드 교체 [보전]{f' · {int(d.need_pad.sum())}' if d.need_pad.any() else ''}", "log": "이력"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="rb_tab", label_visibility="collapsed") or "now"
     t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
     if tab == "now":
@@ -769,7 +780,7 @@ def page_robot():
         show_df(d.assign(상태=["⛔ 세움 · 파편" if z else "🔧 패드 점검" if x else "정상" for x, z in zip(d.need_pad, d.stopped)], changed_at=d.changed_at.map(t)).rename(columns={"name": "설비", "process": "공정", "picks": "이 패드로 집은 횟수", "pad_missed": "이 패드로 놓침", "changed_at": "패드 교체", "missed_7d": "7일 놓침", "dropped_7d": "떨어뜨림", "vacuum_7d": "흡착 실패", "per_10k": "1만 번당", "stop_min_7d": "멈춘 시간(분)"})
                 [["상태", "설비", "이 패드로 집은 횟수", "이 패드로 놓침", "패드 교체", "7일 놓침", "떨어뜨림", "흡착 실패", "1만 번당", "멈춘 시간(분)"]])
         w = query("select * from v_robot_wear order by from_picks")
-        section("패드를 언제 바꿔야 하나", "이 패드로 몇 번 집었을 때 얼마나 놓치나")
+        section("흡착 패드 교체 기준", "이 패드로 몇 번 집었을 때 얼마나 놓치나")
         w = w[w.picks >= 1000]
         if len(w) < 2:
             st.info("아직 자료가 적습니다. 며칠 쌓이면 그래프가 나옵니다.")
@@ -811,7 +822,7 @@ def page_robot():
             pid = st.selectbox("LOT", list(lots.index), format_func=lambda i: f"{lots.lot[i]} | {lots.eq[i]} | 다시 볼 셀 {lots.n[i]}개", key="rb_near") if len(lots) > 1 else lots.index[0]
             g = rc[rc.process_id == pid]
             if lots.wait[pid]:
-                st.info("파편을 먼저 치워야 합니다 → [① 파편 치우기]")
+                st.info("파편을 먼저 치워야 합니다 → [① 파편 제거]")
             c1, c2 = st.columns([1, 1.4])
             with c1:
                 st.markdown(near_map(g), unsafe_allow_html=True)
@@ -843,13 +854,13 @@ def page_robot():
                     run("select fn_pad_change(%s, %s, %s)", (k, who, note), "{result}")
         st.caption("등록하면 패드 점검 알람이 풀리고, 집은 횟수를 0부터 다시 셉니다.")
     else:
-        section("놓친 셀", "최근 200개")
+        section("이송 불량 셀", "최근 200개")
         m = query("select * from v_robot_miss order by miss_id desc limit 200")
         show_df(m.assign(at=m["at"].map(t)).rename(columns={"at": "시각", "equipment_name": "설비", "process": "공정", "cause": "원인", "lot_id": "LOT", "spot": "자리 / QR", "cell_id": "셀 ID"})[["시각", "설비", "공정", "원인", "LOT", "자리 / QR", "셀 ID"]], "아직 놓친 셀이 없습니다.")
-        section("파편을 치운 기록")
+        section("파편 제거 이력")
         z = query("select * from v_shard where cleaned_at is not null order by shard_id desc limit 200")
         show_df(z.assign(opened_at=z.opened_at.map(t)).rename(columns={"opened_at": "세운 시각", "name": "설비", "lot_id": "LOT", "missed": "놓친 셀", "stop_min": "멈춘 시간(분)", "cleaned_by": "치운 사람", "note": "내용"})[["세운 시각", "설비", "LOT", "놓친 셀", "멈춘 시간(분)", "치운 사람", "내용"]], "아직 기록이 없습니다.")
-        section("옆 셀 확인 기록")
+        section("인접 셀 확인 이력")
         y = soft("""select max(checked_at) as at, equipment_name, lot_id, count(*)::int as n, count(*) filter (where result = '이상 없음')::int as good, count(*) filter (where result = '폐기')::int as bad, count(*) filter (where result = '먼저 빠짐')::int as gone, max(checked_by) as who, max(note) as note
                      from v_recheck where result is not null group by process_id, equipment_name, lot_id order by 1 desc limit 200""")
         show_df(y if y.empty else y.assign(at=y["at"].map(t)).rename(columns={"at": "시각", "equipment_name": "설비", "lot_id": "LOT", "n": "본 셀", "good": "이상 없음", "bad": "폐기", "gone": "먼저 빠짐", "who": "확인한 사람", "note": "확인 방법"}), "아직 옆 셀 확인 기록이 없습니다.")
@@ -883,7 +894,7 @@ def time_bars(d) -> str:
 
 
 def page_worktime():
-    page_title("Work time", "작업 시간 입력", "셀당 표준시간에 셀 수를 곱해 끝나야 할 시간을 구하고, 넘은 작업과 그 이유를 찾습니다")
+    page_title("Work time", "표준시간 초과 사유 입력", "셀당 표준시간에 셀 수를 곱해 끝나야 할 시간을 구하고, 넘은 작업과 그 이유를 찾습니다")
     d = soft("select * from v_work_time order by (state = '초과') desc, run_min::numeric / greatest(limit_min, 1) desc")
     lg = soft("select * from v_over where found_at > now() - interval '7 days' order by over_id desc")
     rl = soft("select * from v_over_rule")
@@ -896,7 +907,7 @@ def page_worktime():
     metric_row([("작업 중", f"{len(d)} 건"), ("시간 초과", f"{len(over)} 건"), ("그중 종료 확인 필요", f"{int((over.cause == '종료 확인 필요').sum())} 건"), ("초과 (7일)", f"{len(lg)} 건"),
                 ("종료를 늦게 찍음 (7일)", f"{int((lg.reason == '종료를 늦게 찍음').sum())} 건")])
     keys = ["now", "why", "rule", "log"]
-    names = {"now": "지금", "why": f"① 이유 고르기 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "rule": "② 여유 바꾸기 [생산기술]", "log": "기록"}
+    names = {"now": "현재 현황", "why": f"① 초과 사유 등록 [작업자]{f' · {len(todo)}' if len(todo) else ''}", "rule": "② 여유율 변경 [생산기술]", "log": "이력"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="wt_tab", label_visibility="collapsed") or "now"
     t = lambda x: pd.to_datetime(x).tz_convert("Asia/Seoul").strftime("%m-%d %H:%M") if pd.notna(x) else ""
     if tab == "now":
@@ -950,7 +961,7 @@ def page_worktime():
         if lg.empty:
             st.info("최근 7일 동안 기준시간을 넘긴 작업이 없습니다.")
             return
-        section("공정별 이유", "최근 7일 · 건수")
+        section("공정별 초과 사유", "최근 7일 · 건수")
         c = lg.assign(이유=lg.reason.fillna("확인 전")).groupby(["process", "이유"]).size().reset_index(name="건수")
         dom = OVER_REASON + ["확인 전"]
         st.altair_chart(alt.Chart(c).mark_bar(size=20, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("process:N", sort=procs, title=None), x=alt.X("건수:Q", title="건수", axis=alt.Axis(tickMinStep=1, format="d")),
@@ -961,7 +972,7 @@ def page_worktime():
             st.info(f"**발견** 종료를 늦게 찍은 {int(late.sum())}건 중 {int(late.iloc[0])}건이 {late.index[0]}입니다  \n**제안** {late.index[0]} 작업이 끝나는 자리에서 바로 찍을 수 있는지 확인하기")
         elif len(late):
             st.caption(f"종료를 늦게 찍은 {int(late.sum())}건은 아직 한 공정에 몰려 있지 않습니다. 한 공정이 40%를 넘으면 여기에 알려 줍니다.")
-        section("넘긴 작업")
+        section("표준시간 초과 작업")
         show_df(lg.assign(found_at=lg.found_at.map(t), ended_at=lg.ended_at.map(t)).rename(columns={"found_at": "찾은 시각", "lot_id": "LOT", "equipment_name": "설비", "cells": "셀", "std_min": "표준(분)", "limit_min": "기준(분)", "total_min": "걸린 시간(분)", "cause": "시스템 판단", "reason": "실제 이유", "reason_by": "확인", "ended_at": "종료"})
                 [["찾은 시각", "LOT", "설비", "셀", "표준(분)", "기준(분)", "걸린 시간(분)", "시스템 판단", "실제 이유", "확인", "종료"]])
 
@@ -1014,14 +1025,14 @@ def page_port():
     rv = soft("select * from v_cross_review order by rv_id desc")
     look = rv[rv.state.isin(["검토 대기", "다시 검토"])] if len(rv) else rv
     keys = ["now", "amr", "walk", "hand", "fix", "log"]
-    names = {"now": "흐름", "amr": "AMR · 충전", "walk": f"사람 먼저{f' · {len(look)}' if len(look) else ''}", "hand": f"① 바코드 직접 찍기 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "기록"}
+    names = {"now": "이송 현황", "amr": "AMR · 충전", "walk": f"보행자 안전{f' · {len(look)}' if len(look) else ''}", "hand": f"① 바코드 수동 입력 [작업자]{f' · {todo}' if todo else ''}", "fix": f"② AMR 고장 [작업자 · 보전]{f' · {len(down)}' if len(down) else ''}", "log": "이력"}
     tab = st.segmented_control("할 일", keys, default="now", format_func=names.get, key="pt_tab", label_visibility="collapsed") or "now"
     if tab == "now":
         z = v[(v.status == "도착") & v.lot_id.notna() & v.from_place.isin(d.equipment_id if len(d) else [])]
         if len(z):
             x = z.iloc[0]
             o = d[(d.lot_id == x.lot_id) & (d.equipment_id == x.from_place) & d.done_at.notna()]
-            section("방금 옮긴 것", f"{x.lot_id} · {t(x.assigned_at)}")
+            section("최근 이송 내역", f"{x.lot_id} · {t(x.assigned_at)}")
             who = "설비가 읽음" if o.empty or o.status.iloc[0] == "일치" else "사람이 찍음"
             box = [("① 나가는 곳", [x.from_name, f"{x.code if o.empty else o.jig_id.iloc[0]} · {who}", "→ 작업 종료"]), ("② AMR에 알림", [f"셀 {int(x.cells):,}개", f"다음 공정 {x.to_process}", f"{an(x.amr_no)} 배정"]),
                    ("③ 옮김", [f"{t(x.assigned_at, '%H:%M')} → {t(x.arrived_at, '%H:%M')}", f"{x.move_min}분"]), ("④ 들어가는 곳", [x.to_name, f"{x.code} · 설비가 읽음", "→ 작업 시작"])]
@@ -1029,10 +1040,10 @@ def page_port():
                 .pf>div+div::before{content:"▶";position:absolute;left:-21px;top:50%;translate:0 -50%;color:#F0954A}.pf b{display:block;font-size:16px;margin-bottom:4px}.pf span{display:block;font-size:14px;color:#a9b8c6}
                 @media(max-width:900px){.pf{grid-template-columns:1fr}.pf>div+div::before{content:"▼";left:50%;top:-14px;translate:-50% -50%}}</style>"""
                 + '<div class="pf">' + "".join(f"<div><b>{a}</b>{''.join(f'<span>{b}</span>' for b in r)}</div>" for a, r in box) + "</div>", unsafe_allow_html=True)
-        section("누가 찍었나", "최근 7일 · 건수")
-        m = w[w.process.isin(LOT_PROCESSES)].melt(["process", "action"], ["machine", "scan", "hand"], "누가", "건수").replace({"machine": "설비", "scan": "사람이 스캔", "hand": "손 입력"})
+        section("시작 · 종료 입력 주체", "최근 7일 · 건수")
+        m = w[w.process.isin(LOT_PROCESSES)].melt(["process", "action"], ["machine", "scan", "hand"], "누가", "건수").replace({"machine": "설비", "scan": "사람이 스캔", "hand": "수동 입력"})
         base = alt.Chart(m[m["건수"] > 0]).mark_bar(size=18, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("process:N", sort=LOT_PROCESSES, title=None), x=alt.X("건수:Q", title=None), order=alt.Order("누가:N"),
-            color=alt.Color("누가:N", scale=alt.Scale(domain=["설비", "사람이 스캔", "손 입력"], range=["#5CC8A1", "#4C8DD6", "#F0954A"]), legend=alt.Legend(orient="top", title=None)), tooltip=["action", alt.Tooltip("process:N", title="공정"), "누가", alt.Tooltip("건수:Q", format=",")])
+            color=alt.Color("누가:N", scale=alt.Scale(domain=["설비", "사람이 스캔", "수동 입력"], range=["#5CC8A1", "#4C8DD6", "#F0954A"]), legend=alt.Legend(orient="top", title=None)), tooltip=["action", alt.Tooltip("process:N", title="공정"), "누가", alt.Tooltip("건수:Q", format=",")])
         for c, a in zip(st.columns(2), ("시작", "종료")):
             c.markdown(f"**{a}**")
             c.altair_chart(base.transform_filter(alt.datum.action == a).properties(height=alt.Step(32)), width="stretch")
@@ -1041,11 +1052,11 @@ def page_port():
         if u.empty:
             st.info("준비 중입니다.")
             return
-        section("지금", "배터리는 가상 값 · 흰 선 = 30%(충전하러 감)와 80%(충전 끝)")
+        section("AMR 현재 상태", "배터리는 가상 값 · 흰 선 = 30%(충전하러 감)와 80%(충전 끝)")
         st.markdown(amr_cards(u), unsafe_allow_html=True)
         section("충전 규칙")
         show_df(pd.DataFrame([("65% 아래이고 5분 넘게 쉼", "빈 충전기가 있으면 틈새 충전 · 50%를 넘으면 급할 때 불러 쓴다"), ("30% 아래", "하던 일을 마치고 충전 · 80%까지 일을 받지 않는다"), ("옮기고 나면 20%가 안 남음", "그 일은 맡기지 않는다"), ("모두 충전 · 고장", "사람이 대차로 옮기고 [공정 작업 입력]에서 찍는다")], columns=["언제", "어떻게"]))
-        section("충전 기록", "최근 100번")
+        section("충전 이력", "최근 100번")
         g = soft("select * from amr_charge order by charge_id desc limit 100")
         show_df(g.assign(amr_no=g.amr_no.map(an), from_at=g.from_at.map(t), to_at=g.to_at.map(t), 배터리=[f"{a:.0f}% → {b:.0f}%" if pd.notna(b) else f"{a:.0f}% → 충전 중" for a, b in zip(g.from_pct, g.to_pct)]).rename(columns={"amr_no": "AMR", "charger": "충전기", "kind": "종류", "from_at": "시작", "to_at": "끝"})[["시작", "끝", "AMR", "충전기", "종류", "배터리"]] if len(g) else g, "아직 충전 기록이 없습니다.")
     elif tab == "walk":
@@ -1053,12 +1064,12 @@ def page_port():
         cross = s[s.kind == "횡단보도"] if len(s) else s
         lane = s[s.kind == "길에 사람"] if len(s) else s
         week = lambda g: int((pd.to_datetime(g["at"], utc=True) > pd.Timestamp.now("UTC") - pd.Timedelta(days=7)).sum()) if len(g) else 0
-        section("규칙")
+        section("보행자 우선 규칙")
         show_df(pd.DataFrame([("횡단보도에서 사람을 만남", "AMR이 멈추고 사람이 먼저 간다", "멈춘 곳과 시간을 기록"), ("횡단보도가 아닌 AMR 길에 사람이 있음", "AMR이 멈춘다", "아차사고로 자동 접수 → [안전]이 담당과 기한 지정"), ("한 횡단보도만 유독 자주 멈춤", "-", "7일 20번 초과 + 다른 곳 평균의 1.5배 초과 → [안전]에 알림")], columns=["언제", "AMR", "MES"]))
         st.caption("사람을 알아보고 서는 일은 AMR에 달린 안전 센서가 합니다. MES나 통신이 끊겨도 서야 하기 때문입니다. MES는 기록을 남기고, 위험한 곳을 고치도록 이어 줍니다.")
         metric_row([("횡단보도 양보 (7일)", f"{week(cross)} 번"), ("한 번에 멈춘 시간", f"{cross.sec.mean():.0f} 초" if len(cross) else "-"), ("길에 사람 (30일)", f"{len(lane)} 번"), ("그중 조치 전", f"{int((lane.near_status != '완료').sum()) if len(lane) else 0} 건")])
         if len(rv):
-            section("자주 멈추는 횡단보도", "예산이 없어도 그동안 할 조치를 남긴다")
+            section("다발 정지 횡단보도", "예산이 없어도 그동안 할 조치를 남긴다")
             for x in look.itertuples():
                 st.warning(f"🦓 {x.place} · 최근 7일 {x.now_cnt}번, 모두 {x.now_sec / 60:.0f}분 멈춤 (다른 곳 평균 {x.other_avg:.0f}번)" + (" · 보류했던 곳, 다시 볼 날이 됐습니다" if x.state == "다시 검토" else ""))
             todo_rv = rv[rv.state != "조치함"].set_index("rv_id")
@@ -1084,10 +1095,10 @@ def page_port():
             show_df(rv.assign(전후=[f"{int(b)}번 → {int(a)}번" + ("" if d >= 7 else f" ({int(d)}일째)") if pd.notna(a) else "-" for b, a, d in zip(rv.before_cnt, rv.after_cnt, rv.after_days)], next_at=[f"{pd.to_datetime(d):%Y-%m-%d}" if pd.notna(d) else "" for d in rv.next_at], opened_at=rv.opened_at.map(lambda x: t(x, "%m-%d")), 내용=[" · 그동안: ".join([z for z in (a, b) if isinstance(z, str)]) for a, b in zip(rv.note, rv.interim)])
                     .rename(columns={"place": "장소", "state": "상태", "opened_at": "알린 날", "week_cnt": "그때 7일 멈춤", "전후": "조치 전 → 후 (7일)", "next_at": "다시 볼 날"})[["장소", "상태", "알린 날", "그때 7일 멈춤", "조치 전 → 후 (7일)", "다시 볼 날", "내용"]])
         if len(s):
-            section("어디서 멈췄나", "최근 30일 · 자주 멈추는 곳은 사람 길을 돌리거나 시간을 나눌 후보")
+            section("정지 위치", "최근 30일 · 자주 멈추는 곳은 사람 길을 돌리거나 시간을 나눌 후보")
             st.altair_chart(alt.Chart(s).mark_bar(size=18, stroke="#0d1721", strokeWidth=2).encode(y=alt.Y("place:N", sort="-x", title=None, axis=alt.Axis(labelLimit=260)), x=alt.X("count():Q", title=None, axis=alt.Axis(tickMinStep=1, format="d")),
                 color=alt.Color("kind:N", scale=alt.Scale(domain=["횡단보도", "길에 사람"], range=["#4C8DD6", "#FF8A7A"]), legend=alt.Legend(orient="top", title=None)), tooltip=[alt.Tooltip("place:N", title="장소"), alt.Tooltip("kind:N", title="까닭"), alt.Tooltip("count():Q", title="번"), alt.Tooltip("mean(sec):Q", title="평균 초", format=".0f")]).properties(height=alt.Step(32)), width="stretch")
-        section("멈춘 기록", "최근 100번")
+        section("정지 이력", "최근 100번")
         g = s.head(100)
         show_df(g.assign(at=g["at"].map(t), amr_no=g.amr_no.map(an), lots=[", ".join(x) if isinstance(x, list) else "빈 차" for x in g.lots], 다음=[f"아차사고 #{int(n)} · {q}" if pd.notna(n) else "" for n, q in zip(g.nm_id, g.near_status)]).rename(columns={"at": "시각", "amr_no": "AMR", "kind": "까닭", "place": "장소", "sec": "멈춘 시간(초)", "lots": "싣고 있던 LOT", "다음": "이어진 일"})
                 [["시각", "AMR", "까닭", "장소", "멈춘 시간(초)", "싣고 있던 LOT", "이어진 일"]] if len(g) else g, "아직 멈춘 기록이 없습니다.")
@@ -1117,7 +1128,7 @@ def page_port():
                     st.error("🔒 고친 내용과 고친 사람을 모두 입력해야 합니다")
                 else:
                     run("select fn_amr_fix(%s, %s, %s)", (int(k), by, act), "{result}")
-        section("고장 기록", "최근 30일")
+        section("고장 이력", "최근 30일")
         show_df(fault.assign(at=fault["at"].map(t), amr_no=fault.amr_no.map(an), taken_by=[an(x) if pd.notna(x) else "사람 · 대차" if pd.notna(l) else "-" for x, l in zip(fault.taken_by, fault.lot_id)]).rename(columns={"at": "시각", "amr_no": "AMR", "what": "증상", "lot_id": "싣고 있던 LOT", "taken_by": "이어받음", "stop_min": "멈춘 시간(분)", "fixed_by": "고친 사람", "action": "조치"})
                 [["시각", "AMR", "증상", "싣고 있던 LOT", "이어받음", "멈춘 시간(분)", "고친 사람", "조치"]] if len(fault) else fault, "최근 30일 동안 AMR 고장이 없습니다.")
     elif tab == "hand":
@@ -1147,12 +1158,12 @@ def page_port():
                         run(f"select {'fn_port_hand' if k[0] == 'out' else 'fn_load_hand'}(%s, %s, %s, %s)", (k[1], who, j, why), "{result}")
         st.caption("나가는 곳을 확인하면 작업이 끝나고, 들어가는 곳을 확인하면 작업이 시작됩니다. 다른 물건의 바코드나 세척하지 않은 지그는 받지 않습니다. 설비를 못 쓰게 됐으면 운반을 취소하세요. LOT은 대기로 돌아갑니다.")
     else:
-        section("설비가 못 읽은 것", "최근 7일")
+        section("바코드 미인식 내역", "최근 7일")
         a = [] if d.empty else [{"at": x.opened_at, "어디": "나가는 곳", "설비": x.equipment_name, "LOT": x.lot_id, "무슨 일": f"다른 지그가 읽힘 ({x.wrong_jig})" if pd.notna(x.wrong_jig) else "못 읽음", "해결": f"{x.worker_name} · 직접 찍음" if x.status == "사람 확인" else "확인 전" if pd.isna(x.done_at) else "다시 읽음", "이유": x.reason} for x in d[(d.status != "일치") | d.wrong_jig.notna()].itertuples()]
         a += [{"at": x.issue_at, "어디": "들어가는 곳", "설비": x.to_name, "LOT": x.lot_id, "무슨 일": f"다른 설비에 내려놓음 ({x.wrong_name})" if pd.notna(x.wrong_equipment) else f"AMR {int(x.taken_from)}이 가다가 멈춤" if pd.notna(getattr(x, "taken_from", None)) else "못 읽음", "해결": {"도착": "AMR이 이어서 옮김", "취소": "운반 취소", "사람 확인": f"{x.worker_name} · 직접 찍음"}.get(x.status, "확인 전"), "이유": x.reason} for x in v[v.issue_at.notna()].itertuples()]
         g = pd.DataFrame(a, columns=["at", "어디", "설비", "LOT", "무슨 일", "해결", "이유"]).sort_values("at", ascending=False)
         show_df(g.assign(at=g["at"].map(t), 이유=g["이유"].fillna("")).rename(columns={"at": "시각"}), "설비가 모두 읽었습니다.")
-        section("AMR 운반", "최근 300건")
+        section("AMR 이송 이력", "최근 300건")
         r = v.head(300)
         late = soft("select trip, sum(sec)::int as sec from v_amr_stop where at > now() - interval '8 days' and trip is not null group by trip")
         late = dict(zip(late.trip, late.sec)) if len(late) else {}
@@ -1163,7 +1174,7 @@ def page_port():
 # =========================================================
 # 직접 써 보기 (가상 공장 잠깐 멈추기 + 내가 넣은 LOT의 다음 할 일)
 # =========================================================
-BLOCK = {"파편": ("로봇이 셀을 놓쳐 설비가 서 있습니다 · ① 파편 치우기 [작업자]", "robot"), "옆 셀": ("깨진 자리의 옆 셀을 다시 봐야 합니다 · ② 옆 셀 확인 [품질]", "robot"),
+BLOCK = {"파편": ("로봇이 셀을 놓쳐 설비가 서 있습니다 · ① 파편 제거 [작업자]", "robot"), "옆 셀": ("깨진 자리의 옆 셀을 다시 봐야 합니다 · ② 인접 셀 확인 [품질]", "robot"),
          "배출구": ("배출구가 지그 바코드를 못 읽었습니다 · 지그 번호를 직접 찍어야 합니다", "port"),
          "배출": ("로봇이 못 뺀 셀이 남아 있습니다 · 사람이 꺼내고 QR을 찍어야 합니다", "reject"), "멈춤": ("작업 중에 설비가 멈췄던 LOT입니다 · [생산기술] 의견이 필요합니다", "spare"),
          "HOLD": ("작업 HOLD 중입니다 · 아래 목록에서 재개해야 합니다", "work")}
@@ -1194,11 +1205,11 @@ def next_step(l, busy):
 
 
 def page_practice():
-    page_title("Practice", "[MES 담당자] 직접 써 보기", "가상 공장을 잠깐 멈추면 LOT을 직접 찍어 볼 수 있습니다 · 시간이 되면 저절로 다시 돌고, 넣은 LOT도 이어받습니다")
+    page_title("Practice", "[MES 담당자] 공정 모의 작업", "가상 공장을 잠깐 멈추면 LOT을 직접 찍어 볼 수 있습니다 · 시간이 되면 저절로 다시 돌고, 넣은 LOT도 이어받습니다")
     z = soft("select *, greatest(0, extract(epoch from until_at - now()) / 60)::int as left_min from v_sim_pause order by pause_id desc limit 1")
     on = len(z) and bool(z.active[0])
     if not on:
-        section("가상 공장 멈추기", "멈추지 않아도 찍을 수는 있지만, 설비가 가상 LOT으로 차 있는 때가 많습니다")
+        section("가상 공장 일시 정지", "멈추지 않아도 찍을 수는 있지만, 설비가 가상 LOT으로 차 있는 때가 많습니다")
         with st.form("pause"):
             m = st.radio("얼마나 멈출까요?", [30, 60, 120], index=1, format_func=lambda x: f"{x}분", horizontal=True, disabled=locked())
             if st.form_submit_button("⏸ 멈추고 시작하기", type="primary", disabled=locked()):
@@ -1223,10 +1234,10 @@ def page_practice():
                               and (not exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id) or exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id and m.model_id = l.model_id))) as free
                     from raw_box r join lot l using (box_id) left join v_work_queue q on q.lot_id = l.lot_id left join process_history p on p.lot_id = l.lot_id and p.ended_at is null left join equipment e on e.equipment_id = p.equipment_id
                     where r.received_at >= %s order by l.lot_id""", (z.started_at[0],))
-    section("내가 넣은 LOT", "지그 5개를 다 할 필요는 없습니다 · 하나만 끝까지 해 보고, 나머지는 가상 공장이 이어받게 두면 됩니다")
+    section("직접 투입한 LOT", "지그 5개를 다 할 필요는 없습니다 · 하나만 끝까지 해 보고, 나머지는 가상 공장이 이어받게 두면 됩니다")
     if mine.empty:
         st.info("아직 넣은 LOT이 없습니다 → [원장 입고 입력]에서 고객 박스 번호를 넣고 입고하세요")
-        st.page_link(_P["receive"], label="원장 입고 입력로 가기", icon="📥")
+        st.page_link(_P["receive"], label="원장 입고 입력으로 가기", icon="📥")
     else:
         mi = mine.set_index("lot_id")
         k = st.selectbox("따라갈 LOT", list(mi.index), format_func=lambda x: f"{x} | {mi.status[x]}{' · 작업 중' if mi.work_status[x] == '진행' else ''}", key="pr_lot")
@@ -1267,7 +1278,7 @@ def page_furnace():
     ev = query("select * from v_sensor_event order by event_id desc limit 200")
     r0 = ss.iloc[0]
     kst = lambda x, f="%m-%d %H:%M": pd.to_datetime(x).tz_convert("Asia/Seoul").strftime(f) if pd.notna(x) else ""
-    section("지금 온도", f"설정 온도와의 차이 · 주의 {r0.warn_dev:.0f}℃ · 이탈 {r0.limit_dev:.0f}℃")
+    section("현재 온도", f"설정 온도와의 차이 · 주의 {r0.warn_dev:.0f}℃ · 이탈 {r0.limit_dev:.0f}℃")
     for col, x in zip(st.columns(len(ss)), ss.itertuples()):
         with col, st.container(border=True):
             st.markdown(f"**{x.name}** · {'LOT ' + str(x.lots) + '개 작업 중' if x.lots else '비어 있음'}")
@@ -1276,7 +1287,7 @@ def page_furnace():
                 {"정상": "정상", "주의": "주의 · 온도 편차", "조치 대기": "🔒 온도는 돌아옴 · 보전 조치 전이라 투입 막힘", "값 없음": "센서 값이 15분 넘게 안 들어옵니다"}.get(x.state, "🔒 온도 이탈 · 투입 막힘"))
 
     act, hold = ev[ev.fixed_at.isna()], ev[ev.open_lots > 0]
-    tabs = ["온도 그래프", f"① 보전 조치 [보전]{f' · {len(act)}' if len(act) else ''}", f"② HOLD 해제 [품질]{f' · {len(hold)}' if len(hold) else ''}", "이탈 기록"]
+    tabs = ["온도 그래프", f"① 보전 조치 [보전]{f' · {len(act)}' if len(act) else ''}", f"② HOLD 해제 [품질]{f' · {len(hold)}' if len(hold) else ''}", "이탈 이력"]
     keys = ["graph", "fix", "hold", "log"]
     tab = st.segmented_control("할 일", keys, default="graph", format_func=lambda k: tabs[keys.index(k)], key="fn_tab", label_visibility="collapsed") or "graph"
     name = lambda d: (lambda k: f"#{k} | {d.name[k]} | {kst(d.opened_at[k])} | 최대 {d.peak_dev[k]:+.1f}℃ | LOT {d.open_lots[k]}개 HOLD | {d.state[k]}")
@@ -1300,7 +1311,7 @@ def page_furnace():
                 st.markdown(f"**{n}**")
                 st.altair_chart((lim + ln).properties(height=170), width="stretch")
             st.caption(f"노란 선 = 주의({r0.warn_dev:.0f}℃ 이상이 {r0.warn_min}분), 빨간 선 = 이탈({r0.limit_dev:.0f}℃ 이상이 {r0.limit_min}분). 기준은 가상 값입니다. 한 번만 튄 값은 센서 튐으로 보고 막지 않습니다.")
-        with st.expander("🧪 가상으로 온도를 벗어나게 해보기"):
+        with st.expander("온도 이탈 시험 (가상)"):
             st.caption("5분마다 값이 바뀝니다. 이탈은 약 20분 뒤에 판정되고, 가상이라 텔레그램은 보내지 않습니다. 그냥 두면 가상 공장이 조치와 해제까지 합니다.")
             with st.form("fn_sim"):
                 c1, c2 = st.columns(2)
@@ -1355,7 +1366,7 @@ def page_safety():
     n = query("select * from v_near_miss order by nm_id desc limit 300")
     op = n[n.status != "완료"]
     metric_row([("담당 지정 대기", f"{int((n.status == '접수').sum())} 건"), ("조치 중", f"{int((n.status == '조치 중').sum())} 건"), ("확인 대기", f"{int((n.status == '확인 대기').sum())} 건"), ("기한 지남", f"{int(op.overdue.fillna(False).sum())} 건"), ("완료", f"{int((n.status == '완료').sum())} 건")])
-    tabs = ["진행 현황", "① 등록 [누구나]", "② 위험도 · 담당 [안전]", "③ 개선 조치 [담당 부서]", "④ 완료 확인 [안전]"]
+    tabs = ["진행 현황", "① 등록 [전 부서]", "② 위험도 · 담당 [안전]", "③ 개선 조치 [담당 부서]", "④ 완료 확인 [안전]"]
     tab = st.segmented_control("할 일", tabs, default=tabs[0], key="nm_tab", label_visibility="collapsed") or tabs[0]
     lab = lambda d: (lambda k: f"#{k} | {d.place[k]} | {d.kind[k]} | {d.what[k][:40]}")
     pick = lambda stt: n[n.status == stt].sort_values("nm_id").set_index("nm_id")
@@ -1456,7 +1467,7 @@ def page_box():
     out = query("select count(*)::int as n, coalesce(sum(qty), 0)::int as q from ship_box where status = '상차됨' and loaded_at >= date_trunc('day', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul'").iloc[0]
     metric_row([("상차 대기", f"{len(live):,} 박스"), ("상차 대기 셀", f"{int(live.qty.sum()) if len(live) else 0:,}"), ("재포장 지시 중", f"{len(ask):,} 건"), ("오늘 상차", f"{out.n:,} 박스")])
     st.caption("포장·출하가 끝나면 박스가 생기고, 매일 17시에 상차합니다. 재포장은 상차 전까지만 됩니다.")
-    tabs = ["상차 대기", "① 재포장 지시 [생산관리]", "② 재포장 작업 [제조]", "③ 상차 [제조]", "재포장 이력", "박스 찾기"]
+    tabs = ["상차 대기", "① 재포장 지시 [생산관리]", "② 재포장 작업 [제조]", "③ 상차 [제조]", "재포장 이력", "박스 조회"]
     if len(ask):
         st.warning("📦 기다리는 재포장 " + " · ".join(f"#{a} {o} {n}박스" for a, o, n in zip(ask.repack_id, ask.order_no, ask.old_n)) + " → [② 재포장 작업]에서 이전 박스를 찍으면 끝납니다")
     tab = st.segmented_control("할 일", tabs, default=tabs[0], key="box_tab", label_visibility="collapsed") or tabs[0]
@@ -1575,17 +1586,17 @@ def page_box():
 # 화면 안내: 누가 무엇을 하나
 # =========================================================
 def page_guide():
-    page_title("Who does what", "화면 안내", "누가 무엇을 하는 화면인지 한눈에")
+    page_title("Who does what", "화면 안내", "부서별 담당 화면과 업무 범위")
     names = _P
-    me = st.segmented_control("누구인가요?", ROLES, key="gd_role", default="작업자") or "작업자"
+    me = st.segmented_control("담당 부서", ROLES, key="gd_role", default="작업자") or "작업자"
     todo = [(k, b, t) for k, (_, a) in USE.items() for r_, b, t in a if r_ == me and k in names]
-    section(f"{me} · 할 일", "누르면 그 화면으로 갑니다")
+    section(f"{me} · 담당 업무", "누르면 그 화면으로 갑니다")
     for k, b, t in todo:
         c1, c2 = st.columns([1, 2], vertical_alignment="center")
         c1.page_link(names[k])
         c2.markdown(f"{'✅ 승인' if t == '승인' else '✋ 입력'} · {b}")
     st.caption("👀 조회 화면은 누구나 봅니다: " + " · ".join(names[k].title for k in USE if USE[k][0] == "조회" and k in names))
-    section("전체 표", "✋ 입력 · ✅ 승인 · 빈칸은 하는 일이 없음 · 다른 부서가 누르면 DB에서 막힙니다")
+    section("화면별 담당 업무", "✋ 입력 · ✅ 승인 · 빈칸은 하는 일이 없음 · 다른 부서가 누르면 DB에서 막힙니다")
     rows, last = "", None
     for g, label in _G.items():
         for k in [k for k in USE if USE[k][0] == g and k in _P]:
@@ -1606,7 +1617,7 @@ def page_guide():
 def page_stock():
     page_title("Stock & ERP", "[MES 담당자] 재고 · ERP 대조 관리", "작업이 끝날 때마다 재고가 자동으로 움직이고 간이 ERP로 전송됩니다 · 매일 00:10에 실물(MES)과 ERP를 맞춰 봅니다")
     s = query("select * from v_stock order by ord, model_id")
-    section("지금 재고", "MES = 셀을 직접 센 수 · ERP = 전송받은 기록의 합 · 원장은 장, 나머지는 셀")
+    section("현재 재고", "MES = 셀을 직접 센 수 · ERP = 전송받은 기록의 합 · 원장은 장, 나머지는 셀")
     show_df(s.rename(columns={"item": "재고", "model_id": "모델", "mes_qty": "MES", "erp_qty": "ERP", "diff": "차이"})[["재고", "모델", "MES", "ERP", "차이"]])
     st.caption("원장 입고 +원장 → 가공 시작 −원장 → 외관검사 합격 +반제품 → 필름포장 시작 −반제품 → 포장검사 합격 +완제품 → 출하 확정 −완제품 · B급은 반제품이 아니라 재작업 재공")
     last = query("select max(checked_at) t, count(*) filter (where diff <> 0)::int bad from erp_recon where day = (select max(day) from erp_recon)").iloc[0]
@@ -1768,7 +1779,7 @@ def scan_box():
             run("select fn_scan(%s, %s)", (code, wk), "{result}")
         r = query("select process, entries, hand, hand_pct from v_entry_ratio where process = '전체'")
         if not r.empty and r.entries[0]:
-            st.caption(f"최근 7일 손 입력 비율 **{r.hand_pct[0]:.1f}%** · 입력 {int(r.entries[0]):,}건 중 {int(r.hand[0]):,}건")
+            st.caption(f"최근 7일 수동 입력 비율 **{r.hand_pct[0]:.1f}%** · 입력 {int(r.entries[0]):,}건 중 {int(r.hand[0]):,}건")
 
 
 def mix_rule():
@@ -1867,7 +1878,7 @@ def lot_process(proc):
 
     # ---------- 손 입력: 스캐너 · 검사기가 안 될 때만
     st.divider()
-    with st.expander("손 입력 (스캐너 · 검사기가 안 될 때만 · 사유 필수)"):
+    with st.expander("수동 입력 (스캐너 · 검사기가 안 될 때만 · 사유 필수)"):
         ws = workers()
         kinds = (["작업 시작"] if not wait.empty else []) + (["작업 종료"] if not act.empty else []) \
             + (["불량"] if not act.empty and proc in ("열처리", "외관검사", "포장검사") else [])
@@ -1901,7 +1912,7 @@ def lot_process(proc):
                 why = st.text_input("사유 (필수)", placeholder="예: 스캐너 배터리 방전, 검사기 카메라 가림", disabled=locked())
                 if st.form_submit_button("손으로 입력", type="primary", disabled=locked()):
                     if not why.strip():
-                        st.error("🔒 손 입력은 사유가 있어야 합니다")
+                        st.error("🔒 수동 입력은 사유가 있어야 합니다")
                     elif kind == "작업 시작":
                         run("select fn_manual_start(%s, %s, %s, %s)", (lot, eq, wk, why), f"{lot} | " + "{result}")
                     elif kind == "작업 종료":
@@ -1981,7 +1992,7 @@ def jig_measure(img, virtual: bool, truth=None):
 def jig_inspect():
     insp = query("select carrier_id, use_count from carrier where status = '검사 대기' order by updated_at limit 300")
     metric_row([("검사 대기 지그", f"{len(insp):,} 개"), ("판정 기준", "1.00 mm 이하"), ("불합격 시", "사용 금지 → 생산기술 처리 결정")])
-    ways = ["🧪 가상 사진으로 해보기", "📷 사진으로 측정", "숫자 직접 입력"]
+    ways = ["가상 사진 시험", "사진 측정", "수치 직접 입력"]
     section("틀어짐 검사", "사진 1장으로 지그 자리 100개를 한 번에 잽니다 (OpenCV)")
     how = st.segmented_control("측정 방법", ways, default=ways[0], key="jig_how", label_visibility="collapsed") or ways[0]
     ii, qs = insp.set_index("carrier_id"), workers_of("품질")
@@ -2095,7 +2106,7 @@ def page_work():
 # 3. 지그 좌석판
 # =========================================================
 def page_seats():
-    page_title("Jig Seat Map", "지그 좌석판 입력", "행 = 원장, 열 = 원장 안 위치 · 파손 시 뒤 셀이 한 칸씩 당겨집니다")
+    page_title("Jig Seat Map", "지그 셀 배치 · 파손 입력", "행 = 원장, 열 = 원장 안 위치 · 파손 시 뒤 셀이 한 칸씩 당겨집니다")
     used = query("select carrier_id, min(lot_id) lot_id, count(*)::int n from v_carrier_seats group by 1 order by 1")
     section("지그 선택")
     if used.empty:
@@ -2107,7 +2118,7 @@ def page_seats():
         seat = {(r.row_no, r.col_no): r.cell_id for r in seats.itertuples()}
         look = {(int(r.row_no), int(r.col_no)) for r in soft("select row_no, col_no from v_recheck where jig_id = %s and result is null", (jig,)).itertuples()}
         if look:
-            st.warning(f"🔍 노란 자리 {len(look)}개는 다시 볼 옆 셀입니다 → [로봇이 놓친 셀 관리]")
+            st.warning(f"🔍 노란 자리 {len(look)}개는 다시 볼 옆 셀입니다 → [로봇 이송 불량 관리]")
         brk = int(query("select count(*) n from break_log where carrier_id = %s", (jig,))["n"][0])
         metric_row([("LOT", ui.loc[jig, "lot_id"]), ("배정 셀", f"{len(seats)} / 100"), ("파손 누적", f"{brk} 건")])
         rows = []
@@ -2131,7 +2142,7 @@ def page_seats():
                     unsafe_allow_html=True)
         st.caption("칸 글자 = 원장 번호-위치 (가상 셀 ID 뒷부분). 주황 점선 = 파손으로 비게 된 좌석")
         st.divider()
-        section("파손 손 입력")
+        section("파손 수동 입력")
         st.caption("열처리 파손은 설비가 좌표(행·열)를 보냅니다. 여기는 설비가 못 보낸 파손만 사유와 함께 넣는 곳입니다 · 뒤 셀들의 좌석은 한 칸씩 당겨집니다.")
         with st.form("brk"):
             c1, c2, c3 = st.columns(3)
@@ -2321,7 +2332,7 @@ def wip_board():
     span = lambda m: "-" if pd.isna(m) else f"{int(m // 1440)}일 {int(m % 1440 // 60)}시간" if m >= 1440 else f"{int(m // 60)}시간 {int(m % 60)}분" if m >= 60 else f"{int(max(m, 0))}분"
     d.insert(0, "머문 시간", [span(m) for m in mins])
     d["온시각"] = d["온시각"].dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M") if len(d) else d["온시각"]
-    section(f"오래된 순 목록 · {title}", f"{len(d)}줄 · 그 공정에 온 지 오래된 것부터 (대기 + 작업 시간)")
+    section(f"체류 시간순 목록 · {title}", f"{len(d)}줄 · 그 공정에 온 지 오래된 것부터 (대기 + 작업 시간)")
     show_df(d.rename(columns={"온시각": "도착"}), "여기에 있는 LOT이 없습니다.")
     stock = query("select model_id, item, qty from v_stock_mes order by ord")
     sv = stock.pivot_table(index="model_id", columns="item", values="qty", aggfunc="sum").reindex(index=models, columns=["원장", "반제품", "재작업 재공", "완제품", "반품"]).fillna(0).astype(int)
@@ -2385,7 +2396,7 @@ def page_plan():
     if can_edit():
         section("계획 변경", "고객 요청으로 바뀌어도 누가 · 언제 · 왜 바꿨는지 남습니다")
     else:
-        section("날짜 고르기", "고른 날짜의 박스별 예정 시각을 아래에서 봅니다")
+        section("날짜 선택", "고른 날짜의 박스별 예정 시각을 아래에서 봅니다")
     f = d[d.plan_date >= prod]
     fi = f.set_index(["plan_date", "model_id"])
     days = sorted(f.plan_date.unique())
@@ -2422,7 +2433,7 @@ def page_plan():
         show_df(query("""select to_char(occurred_at, 'MM-DD HH24:MI') as 발생, lot_id as "원장 박스", round(extract(epoch from cleared_at - occurred_at) / 60)::int as "해제까지(분)", message as 내용,
                                 passed_by as 전달, acted_by as 조절, action as "조절 내용" from v_delay where status = '해제' order by occurred_at desc limit 30"""), "지난 생산 지연이 없습니다.")
     ch = query("""select count(*)::int n, count(*) filter (where frozen)::int f from prod_plan_log where at >= date_trunc('week', now())""").iloc[0]
-    section("계획 변경 기록", f"이번 주 변경 {int(ch.n)}번 · 그중 확정 구간 {int(ch.f)}번")
+    section("계획 변경 이력", f"이번 주 변경 {int(ch.n)}번 · 그중 확정 구간 {int(ch.f)}번")
     show_df(query("""select to_char(l.at, 'MM-DD HH24:MI') as 시각, l.plan_date as 날짜, l.model_id as 제품명, l.old_lots as 이전, l.new_lots as 변경,
                             case when l.frozen then '확정' else '조정' end as 구간, w.name as 담당자, a.name as 승인, l.reason as 사유
                      from prod_plan_log l left join worker w on w.worker_id = l.set_by left join worker a on a.worker_id = l.approved_by order by l.id desc limit 30"""), "아직 바꾼 계획이 없습니다.")
@@ -2433,7 +2444,7 @@ def page_hourly():
     ov = soft("select lot_id, process, run_min, std_min, cause, next_dept from v_work_time where state = '초과' order by run_min::numeric / greatest(std_min, 1) desc")
     if len(ov):
         st.warning("⌛ 표준시간을 넘겨 아직 실적에 안 올라온 작업이 있습니다  \n" + "  \n".join(f"**{r.process}** {r.lot_id} · {r.run_min}분째 (표준 {r.std_min}분) · {r.cause} [{r.next_dept}]" for r in ov.head(5).itertuples()))
-        st.page_link(_P["worktime"], label="작업 시간 화면으로 가기", icon="➡️")
+        st.page_link(_P["worktime"], label="표준시간 초과 사유 입력 화면으로 가기", icon="➡️")
     now = datetime.now(ZoneInfo("Asia/Seoul"))
     c1, c2, c3 = st.columns([1, 1, 1])
     day = c1.date_input("생산일 (08시 ~ 다음 날 08시)", value=(now - timedelta(hours=8)).date(), key="hr_day")
@@ -2482,12 +2493,12 @@ def page_hourly():
         table.hr td.z{color:#4d5b69} table.hr td.t{font-weight:700;padding-right:6px} table.hr .n{border-left:2px solid #F0954A}
         table.hr small{color:#F0954A;font-size:10.5px;display:block} table.hr td.lo{color:#FF8A7A;font-weight:700} table.hr td.hi{color:#5CC8A1}
         table.hr tr.on th:first-child{color:#F0954A}</style>"""
-    section("누적으로 보기", f"{proc} · 빨강 = 목표보다 박스 1개(500셀) 넘게 밀림" if goal else proc)
+    section("누적 실적", f"{proc} · 빨강 = 목표보다 박스 1개(500셀) 넘게 밀림" if goal else proc)
     st.markdown(css + f'<div style="overflow-x:auto"><table class="hr"><tr><th>시간대</th>{head}</tr>'
                 + (line_("목표 누적", [(num(v), "z" if v == 0 else "") for v in cum["목표"]]) if goal else "")
                 + line_("실적 누적", [(num(v) if i < passed else "", "z" if v == 0 else "") for i, v in enumerate(cum["생산량"])])
                 + (line_("차이", [((f"{int(v):+,}" if v else "0") if i < passed else "", "lo" if v < -500 else "hi" if v >= 0 else "") for i, v in enumerate(dif)]) if goal else "") + "</table></div>", unsafe_allow_html=True)
-    section("공정별 시간대 표", "큰 숫자 = 실적 · 주황 작은 숫자 = 목표 · 빈칸은 아직 오지 않은 시간 · 주황 세로선부터 야간")
+    section("공정별 시간대 실적", "큰 숫자 = 실적 · 주황 작은 숫자 = 목표 · 빈칸은 아직 오지 않은 시간 · 주황 세로선부터 야간")
     body = ""
     for p in procs:
         g = df[df["공정"] == p].groupby("h")[["목표", "생산량"]].sum().reindex(range(24)).fillna(0)
@@ -2845,7 +2856,7 @@ def trace_many():
             v = key.dropna().value_counts()
             if len(v):
                 rows.append({"기준": name, "가장 많이 겹친 값": str(v.index[0]), "셀": int(v.iloc[0]), "비율(%)": round(100 * v.iloc[0] / len(one), 1), "나온 종류": int(len(v))})
-        section("공통점", f"조회한 셀 {len(one):,}개 중 몇 개가 같은 곳을 지났나")
+        section("공통 요인", f"조회한 셀 {len(one):,}개 중 몇 개가 같은 곳을 지났나")
         show_df(pd.DataFrame(rows))
         st.caption("많이 겹친다고 바로 원인은 아닙니다. 박스와 열처리 회차가 같이 높으면 둘 중 어느 쪽인지 이 표만으로는 알 수 없습니다 (기본은 한 회차에 한 박스)")
     with st.expander("원장 장수 · 로 자리까지 한 줄로 보기"):
@@ -2897,10 +2908,10 @@ def page_trace():
                                     started_at as 시작시각, ended_at as 종료시각, in_qty as "In", loss_qty as "Loss", out_qty as "Out"
                              from v_work_done where lot_id = any(%s) order by started_at""", (lots,)),
                     "공정 작업 이력이 없습니다.")
-            section("이 셀의 검사 · 재작업")
+            section("셀 검사 · 재작업 이력")
             show_df(query("""select inspected_at as 시각, process as 공정, result as 결과, defect_code as 코드 from inspection
                              where cell_id = %s order by inspected_at""", (r.cell_id,)), "검사 불량 기록 없음")
-            section("같은 회차에 들어간 지그", f"원장 박스 {int(r.run_boxes or 0)}개")
+            section("동일 회차 투입 지그", f"원장 박스 {int(r.run_boxes or 0)}개")
             g = query("""select slot_no as "로 자리", box_id as "원장 박스", lot_id as "LOT", carrier_id as "지그 번호", cells as 셀, breaks as 파손, defects as "외관 불량"
                          from v_heat_run_load where heat_run_id = %s order by 1, 3""", (r.heat_run_id,))
             show_df(g)
@@ -2915,7 +2926,7 @@ def page_trace():
                     st.warning(f"외관 불량률 {txt} → 박스가 달라도 같이 높습니다. 열처리기부터 확인하세요.")
                 else:
                     st.caption(f"외관 불량률 {txt} · 박스 사이에 뚜렷한 차이가 없습니다")
-            section("같은 열처리 회차 셀 · 영향 범위")
+            section("동일 열처리 회차 셀 · 영향 범위")
             show_df(query('select cell_id as "가상 셀 ID", status as 상태, current_qr as QR, current_lot_id as "현재 LOT" from cell where heat_run_id = %s order by cell_id',
                           (r.heat_run_id,)))
     st.divider()
@@ -3077,9 +3088,9 @@ def _line_opt(times: tuple, jcs: tuple, lots: int, target: int):
 
 def page_line():
     import line_sim as L
-    page_title("Line balance", "설비 대수 조회", "소요시간과 잡체인지를 정하면 → 30일치 LOT을 흘려 보고 → 줄이 안 길어지는 가장 적은 대수를 찾습니다")
+    page_title("Line balance", "설비 소요 대수 조회", "소요시간과 잡체인지를 정하면 → 30일치 LOT을 흘려 보고 → 줄이 안 길어지는 가장 적은 대수를 찾습니다")
     std = query("select process, std_min, jc_min from process_std").set_index("process")
-    section("조건", "처음 값은 지금 가상 공장의 기준입니다 (가정값)")
+    section("산정 조건", "처음 값은 지금 가상 공장의 기준입니다 (가정값)")
     cols = st.columns(6)
     times = tuple(c.number_input(f"{p} (분)", 10, 1440, int(std.std_min.get(p, L.DEFAULT_MIN[p])), 10, help="원장 박스 1개(500셀)를 처리하는 시간") for c, p in zip(cols, L.PROCS))
     cols = st.columns(6)
@@ -3115,13 +3126,13 @@ def page_line():
     show_df(df)
 
     st.divider()
-    section("다른 구성과 비교", "대수를 늘리는 것과 나눠 쓰는 것 중 뭐가 나은가")
+    section("구성별 비교", "대수를 늘리는 것과 나눠 쓰는 것 중 뭐가 나은가")
     txt = lambda k: f"{k[0]}+{k[1]}" if isinstance(k, tuple) else str(k)
     show_df(pd.DataFrame([{"구성": name, "설비": f"{sum(L.total(c[p]) for p in L.PROCS)}대", **{p: txt(c[p]) for p in L.PROCS}, "하루 잡체인지": round(sum(x["jc"].values())),
                            "가장 긴 평균 대기(분)": round(max(x["wait"].values())), "입고→출하(시간)": f"{x['lead'] / 60:.1f}"} for name, c, x in plans]))
     st.caption("2+1 = A100 전용 2대 + B200 전용 1대")
 
-    section("실제로 그렇게 흐르나", "이 구성(12대)으로 돌고 있는 가상 공장의 최근 7일 실적")
+    section("실적 대조", "이 구성(12대)으로 돌고 있는 가상 공장의 최근 7일 실적")
     act = query("""with p as (select process, equipment_id, lot_id, started_at, ended_at,
                                     extract(epoch from started_at - lag(ended_at) over (partition by lot_id order by started_at)) / 60 as wait
                              from process_history where started_at > now() - interval '9 days')
@@ -3147,7 +3158,7 @@ def page_line():
 # 설비 정지 대응: 멈춘 설비 안의 LOT (생산기술 의견 → 품질 승인) + 예비 설비 (생산관리 승인 → 보전 PM → 품질 승인 → 투입 → 예비 대기)
 # =========================================================
 def stopped_lots():
-    section("멈춘 설비 안의 LOT", "작업 중에 설비가 멈췄다면, 복구된 뒤에도 [생산기술] 의견(계속 / 폐기)이 있어야 작업을 끝낼 수 있습니다 · 폐기는 [품질] 승인")
+    section("정지 설비 내 LOT", "작업 중에 설비가 멈췄다면, 복구된 뒤에도 [생산기술] 의견(계속 / 폐기)이 있어야 작업을 끝낼 수 있습니다 · 폐기는 [품질] 승인")
     sl = query("select * from v_stop_lot order by stop_at")
     if sl.empty:
         st.success("판단을 기다리는 LOT이 없습니다.")
@@ -3261,7 +3272,7 @@ def page_clean():
         return
 
     # ① 지금 상태
-    section("지금 상태", "주기가 지나면 열처리 투입이 막힙니다 (인터락)")
+    section("현재 상태", "주기가 지나면 열처리 투입이 막힙니다 (인터락)")
     for col, r in zip(st.columns(len(cs)), cs.itertuples()):
         with col, st.container(border=True):
             st.markdown(f"**{r.name}**")
@@ -3278,7 +3289,7 @@ def page_clean():
 
     # ② 근거: 청소 후 며칠째 × 이물, 권장 주기
     st.divider()
-    section("왜 이 주기인가", "외관검사 이물률을 '청소 후 며칠째 투입했나'로 나눠 봅니다")
+    section("청소 주기 산정 근거", "외관검사 이물률을 '청소 후 며칠째 투입했나'로 나눠 봅니다")
     c1, c2 = st.columns([1, 1])
     who = c1.selectbox("설비", ["전체"] + list(cs.equipment_id))
     mins = c2.number_input("청소하느라 생산을 세운 시간 (분)", 0, 480, 30, 10,
@@ -3353,7 +3364,7 @@ def page_clean():
 
     # ④ 미룬 결과
     st.divider()
-    section("밀린 채 돌린 결과", "주기 안에 투입한 회차와 밀린 채 투입한 회차의 이물률")
+    section("청소 지연 운전 결과", "주기 안에 투입한 회차와 밀린 채 투입한 회차의 이물률")
     lt = query("""select case when late then '밀린 채 투입' else '주기 안에 투입' end as 구분, count(*)::int as 회차, sum(cells)::int as 셀,
                          sum(dots)::int as 이물, round(100.0 * sum(dots) / nullif(sum(cells), 0), 2) as "이물률(%)" from v_heat_run_dot group by late order by late""")
     show_df(lt)
@@ -3491,8 +3502,8 @@ def _defect_tree():
 
 
 def page_analysis():
-    page_title("Analysis", "분석 조회", "지난 운전 기록에서 문제를 찾고, 누가 무엇을 결정할지까지")
-    tabs = st.tabs(["열처리 호기 × 순차", "설비 보전 · MTTR", "지그 수명 × 파손", "일별 실적", "🌳 불량 예측 (결정트리)"])
+    page_title("Analysis", "품질 · 설비 분석 조회", "지난 운전 기록에서 문제를 찾고, 누가 무엇을 결정할지까지")
+    tabs = st.tabs(["열처리 호기 × 순차", "설비 보전 · MTTR", "지그 수명 × 파손", "일별 실적", "불량 예측 (결정트리)"])
 
     with tabs[0]:
         section("열처리 회차별 외관 불량률")
@@ -3691,14 +3702,14 @@ def page_alarm():
             run("select fn_alarm_call(%s, %s)", (int(aid), int(oi.loc[aid, "call_level"]) + 1), "{result}")
         if b3.button("🟢 조치 완료 · 해제", type="primary", width="stretch", disabled=locked()):
             run("select fn_alarm_clear(%s)", (int(aid),), "알람 #" + str(aid) + " {result}")
-        section("호출 기록", "누가 언제 호출됐고 언제 응답했는지")
+        section("호출 이력", "누가 언제 호출됐고 언제 응답했는지")
         show_df(query("""select c.call_level as 단계, w.name as 당직자, w.role as 역할, c.sent_at as 호출시각, c.responded_at as 응답시각,
                                 round(extract(epoch from coalesce(c.responded_at, now()) - c.sent_at)/60.0, 1) as "대기(분)"
                          from alarm_call c join worker w using (worker_id) where c.alarm_id = %s order by 1""", (int(aid),)),
                 "아직 호출 기록이 없습니다. (상 알람만 텔레그램 호출)")
 
     st.divider()
-    section("오늘 당직표")
+    section("금일 당직표")
     show_df(query("""select d.shift as 근무, d.call_level as 단계, w.name as 당직자, w.role as 역할
                      from duty_roster d join worker w using (worker_id)
                      where d.duty_date = (select max(duty_date) from duty_roster where duty_date <= current_date)
@@ -3783,51 +3794,61 @@ if "flash" in st.session_state:
 _ASSETS = Path(__file__).resolve().parent / "assets"
 st.logo(str(_ASSETS / "logo.png"), size="large", icon_image=str(_ASSETS / "icon.png"))
 
+_role = st.session_state.get("role_pick", "전체")
+
+
+def _need(k: str, role: str) -> bool:
+    """이 사람에게 필요한 화면인가: 직접 입력 · 승인하는 화면 + 보기만 하는 화면은 주로 보는 사람(LOOK)에게만"""
+    return k == "guide" or any(a == role for a, _, _ in USE[k][1]) or (not USE[k][1] and ("모두" in LOOK[k] or role in LOOK[k]))
+
+
+def _pg(fn, **kw):                                     # 숨긴 화면도 [화면으로 가기] 버튼으로는 열 수 있게, 메뉴에서만 뺀다
+    return st.Page(fn, visibility="visible" if _role == "전체" or _need(kw["url_path"], _role) else "hidden", **kw)
+
+
 _P = {x.url_path or "overview": x for x in [
-    st.Page(page_overview, title="생산 현황 조회", icon="📈", url_path="overview", default=True),
-    st.Page(page_wip, title="재고 · 재공 현황 조회", icon="🗂️", url_path="wip"),
-    st.Page(page_hourly, title="시간대별 생산량 조회", icon="⏱️", url_path="hourly"),
-    st.Page(page_lot_history, title="LOT 이력 조회", icon="🧬", url_path="lot"),
-    st.Page(page_history, title="작업 실적 · 불량 집계 조회", icon="📋", url_path="history"),
-    st.Page(page_trace, title="LOT 역추적 조회", icon="🔍", url_path="trace"),
-    st.Page(page_analysis, title="분석 조회", icon="📊", url_path="analysis"),
-    st.Page(page_match, title="[품질] 정합성 관리", icon="⚖️", url_path="match"),
-    st.Page(page_guide, title="화면 안내", icon="🧭", url_path="guide"),
-    st.Page(page_gate, title="안전복 · 작업 전 점검 입력", icon="🥽", url_path="gate"),
-    st.Page(page_receive, title="원장 입고 입력", icon="📥", url_path="receive"),
-    st.Page(page_work, title="공정 작업 입력", icon="🛠️", url_path="work"),
-    st.Page(page_port, title="AMR · 설비 출입구 입력", icon="🚚", url_path="port"),
-    st.Page(page_worktime, title="작업 시간 입력", icon="⌛", url_path="worktime"),
-    st.Page(page_seats, title="지그 좌석판 입력", icon="🔲", url_path="seats"),
-    st.Page(page_rework, title="B급 · REWORK LOT 입력", icon="🏷️", url_path="rework"),
-    st.Page(page_box, title="출하 박스 · 재포장 입력", icon="📦", url_path="box"),
-    st.Page(page_reject, title="자동 배출 입력", icon="🦾", url_path="reject"),
-    st.Page(page_plan, title="[생산관리] 생산계획 관리", icon="🗓️", url_path="plan"),
-    st.Page(page_order, title="[생산관리] 수주 · 출하 관리", icon="🧾", url_path="order"),
-    st.Page(page_claim, title="[품질] 클레임 · 백쉽 관리", icon="📮", url_path="claim"),
-    st.Page(page_clean, title="[품질] 청소 주기 · 이물 관리", icon="🧹", url_path="clean"),
-    st.Page(page_alarm, title="[보전] 알람 · 호출 관리", icon="🚨", url_path="alarm"),
-    st.Page(page_spare, title="[생산기술] 설비 정지 대응 관리", icon="🛑", url_path="spare"),
-    st.Page(page_jig, title="[생산기술] 지그 관리", icon="🧰", url_path="jig"),
-    st.Page(page_safety, title="[안전] 아차사고 · 개선 조치 관리", icon="⚠️", url_path="safety"),
-    st.Page(page_furnace, title="[보전] 열처리 온도 관리", icon="🌡️", url_path="furnace"),
-    st.Page(page_robot, title="[보전] 로봇이 놓친 셀 관리", icon="🫳", url_path="robot"),
-    st.Page(page_line, title="설비 대수 조회", icon="🏭", url_path="line"),
-    st.Page(page_stock, title="[MES 담당자] 재고 · ERP 대조 관리", icon="🔁", url_path="stock"),
-    st.Page(page_practice, title="[MES 담당자] 직접 써 보기", icon="✍️", url_path="practice"),
-    st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),
+    _pg(page_overview, title="생산 현황 조회", icon="📈", url_path="overview", default=True),
+    _pg(page_wip, title="재고 · 재공 현황 조회", icon="🗂️", url_path="wip"),
+    _pg(page_hourly, title="시간대별 생산량 조회", icon="⏱️", url_path="hourly"),
+    _pg(page_lot_history, title="LOT 이력 조회", icon="🧬", url_path="lot"),
+    _pg(page_history, title="작업 실적 · 불량 집계 조회", icon="📋", url_path="history"),
+    _pg(page_trace, title="LOT 역추적 조회", icon="🔍", url_path="trace"),
+    _pg(page_analysis, title="품질 · 설비 분석 조회", icon="📊", url_path="analysis"),
+    _pg(page_match, title="[품질] 정합성 관리", icon="⚖️", url_path="match"),
+    _pg(page_guide, title="화면 안내", icon="🧭", url_path="guide"),
+    _pg(page_gate, title="안전복 · 작업 전 점검 입력", icon="🥽", url_path="gate"),
+    _pg(page_receive, title="원장 입고 입력", icon="📥", url_path="receive"),
+    _pg(page_work, title="공정 작업 입력", icon="🛠️", url_path="work"),
+    _pg(page_port, title="AMR · 설비 출입구 입력", icon="🚚", url_path="port"),
+    _pg(page_worktime, title="표준시간 초과 사유 입력", icon="⌛", url_path="worktime"),
+    _pg(page_seats, title="지그 셀 배치 · 파손 입력", icon="🔲", url_path="seats"),
+    _pg(page_rework, title="B급 · REWORK LOT 입력", icon="🏷️", url_path="rework"),
+    _pg(page_box, title="출하 박스 · 재포장 입력", icon="📦", url_path="box"),
+    _pg(page_reject, title="자동 배출 입력", icon="🦾", url_path="reject"),
+    _pg(page_plan, title="[생산관리] 생산계획 관리", icon="🗓️", url_path="plan"),
+    _pg(page_order, title="[생산관리] 수주 · 출하 관리", icon="🧾", url_path="order"),
+    _pg(page_claim, title="[품질] 클레임 · 백쉽 관리", icon="📮", url_path="claim"),
+    _pg(page_clean, title="[품질] 청소 주기 · 이물 관리", icon="🧹", url_path="clean"),
+    _pg(page_alarm, title="[보전] 알람 · 호출 관리", icon="🚨", url_path="alarm"),
+    _pg(page_spare, title="[생산기술] 설비 정지 대응 관리", icon="🛑", url_path="spare"),
+    _pg(page_jig, title="[생산기술] 지그 관리", icon="🧰", url_path="jig"),
+    _pg(page_safety, title="[안전] 아차사고 · 개선 조치 관리", icon="⚠️", url_path="safety"),
+    _pg(page_furnace, title="[보전] 열처리 온도 관리", icon="🌡️", url_path="furnace"),
+    _pg(page_robot, title="[보전] 로봇 이송 불량 관리", icon="🫳", url_path="robot"),
+    _pg(page_line, title="설비 소요 대수 조회", icon="🏭", url_path="line"),
+    _pg(page_stock, title="[MES 담당자] 재고 · ERP 대조 관리", icon="🔁", url_path="stock"),
+    _pg(page_practice, title="[MES 담당자] 공정 모의 작업", icon="✍️", url_path="practice"),
+    _pg(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),
 ]}
 if locked():
     _P.pop("ai")                                      # 내 PC의 Ollama를 쓰는 화면이라 배포 사이트에서는 뺀다
-_G = {"조회": "👀 조회 · 모두", "작업자": "✋ 작업자 · 스캔과 입력", "생산관리": "📋 관리자 · 생산관리", "품질": "🔬 관리자 · 품질", "생산기술 · 보전": "🔧 관리자 · 생산기술, 보전", "안전": "🦺 관리자 · 안전", "MES 담당자": "💻 MES 담당자"}
+_G = {"조회": "공통 조회", "작업자": "제조 · 작업 입력", "생산관리": "생산관리", "품질": "품질관리", "생산기술 · 보전": "생산기술 · 설비보전", "안전": "안전관리", "MES 담당자": "MES 운영"}
 PAGES = {t: [_P[k] for k in USE if USE[k][0] == g and k in _P] for g, t in _G.items()}      # 쓰는 사람 기준
-_role = st.session_state.get("role_pick", "전체")
 if _role == "전체":
-    MENU = {**PAGES, "👀 조회 · 모두": [_P["guide"]] + PAGES["👀 조회 · 모두"]}
-else:                                                 # 고른 사람이 할 일을 맨 위로 (다른 화면도 지우지 않는다)
-    _do = [k for k in USE if k in _P and any(a == _role for a, _, _ in USE[k][1])]
-    _see = [k for k in USE if k in _P and k not in _do and USE[k][0] == "조회"]
-    MENU = {f"✋ {_role} 할 일": [_P[k] for k in _do], "👀 조회 · 모두": [_P["guide"]] + [_P[k] for k in _see], "다른 부서 화면": [_P[k] for k in USE if k in _P and k not in _do + _see]}
+    MENU = {**PAGES, "공통 조회": [_P["guide"]] + PAGES["공통 조회"]}
+else:                                                 # 고른 사람에게 필요한 화면만 (할 일 먼저, 그다음 보는 화면)
+    _do = sorted([k for k in USE if k in _P and any(a == _role for a, _, _ in USE[k][1])], key=lambda k: not _P[k].title.startswith(f"[{_role}]"))      # 우리 팀이 맡은 화면을 맨 위로
+    MENU = {f"{_role} 업무": [_P[k] for k in _do], "업무 참고 조회": [_P["guide"]] + [_P[k] for k in USE if k in _P and k not in _do]}
 nav = st.navigation(MENU, expanded=True)
 NOW_PAGE = nav.url_path or "overview"
 with st.sidebar:
@@ -3837,7 +3858,7 @@ with st.sidebar:
     st.markdown(f"""<div class="sbstat"><div><b>{_eq.run}/{_eq.total}</b><span>가동 설비</span></div>
 <div class="{'warn' if _al else ''}"><b>{_al}</b><span>열린 알람</span></div><div><b>{_wip}</b><span>작업 중 LOT</span></div></div>""",
                 unsafe_allow_html=True)
-    st.selectbox("누구 메뉴로 볼까요?", ["전체"] + ROLES, key="role_pick")
+    st.selectbox("부서별 화면", ["전체"] + ROLES, key="role_pick", format_func=lambda r: "전체 부서" if r == "전체" else r)
     st.caption("원장 입고 → 가공 → 열처리 → 외관검사 → 필름포장 → 포장검사 → 포장·출하")
     if edit_key() and can_edit():
         if st.button("🔒 보기 전용으로 돌아가기", width="stretch"):
@@ -3857,5 +3878,5 @@ with st.sidebar:
 if NOW_PAGE != "practice":
     _pz = soft("select until_at from v_sim_pause where active")
     if len(_pz):
-        st.info(f"⏸ 가상 공장이 멈춰 있습니다 · {pd.to_datetime(_pz.until_at[0]).tz_convert('Asia/Seoul'):%H:%M}에 다시 돕니다 · 다음에 찍을 번호는 [직접 써 보기]에서 볼 수 있습니다")
+        st.info(f"⏸ 가상 공장이 멈춰 있습니다 · {pd.to_datetime(_pz.until_at[0]).tz_convert('Asia/Seoul'):%H:%M}에 다시 돕니다 · 다음에 찍을 번호는 [공정 모의 작업]에서 볼 수 있습니다")
 nav.run()

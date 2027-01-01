@@ -102,7 +102,7 @@
   // 조회 하나가 실패해도 나머지는 그린다: 실패한 것은 S.fail 에 이름을 남기고 빈 값으로 둔다
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
-    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 치우기", near: "옆 셀 확인", port: "설비 배출구", move: "AMR 운반", amr: "AMR", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
+    rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 제거", near: "인접 셀 확인", port: "설비 배출구", move: "AMR 운반", amr: "AMR", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
     insp: "불량 기록", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
@@ -218,7 +218,7 @@
     if (EXTRA[v]) { if (busy) again = true; else tick(); }                // 그 화면 데이터를 바로 부른다
   }
   // 탭 옆 숫자 = 그 화면에서 지금 봐야 할 것
-  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "설비 세움": "line", "옆 셀 확인": "quality", "배출구": "line", "투입구": "line", "시간 초과": "line", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
+  const AREA = { "청소": "env", "품질": "quality", "품질 HOLD": "quality", "자동 배출": "quality", "B급": "quality", "B급 3일 경과": "quality", "설비 정지": "line", "파편 정지": "line", "인접 셀 확인": "quality", "배출구": "line", "투입구": "line", "시간 초과": "line", "예비기": "line", "멈춘 LOT": "line", "생산 지연": "line", "대기 초과": "line", "재세정": "line", "HOLD": "line",
     "지그 부족": "line", "지그 병목": "line", "노후 지그": "line" };
   const areaOf = (x) => AREA[x.tag] || (/알람|접수/.test(x.tag) ? "alarm" : "home");
   function renderTabs() {
@@ -411,7 +411,7 @@
     const box = (m) => `<div class="sb ${m.bad ? "bad" : m.checked ? "ok" : ""}" title="${esc(m.rule)}"><small>${m.name}</small><b>${m.bad ? `${fmt(m.bad)}건 다름` : m.checked ? "일치" : "-"}</b><span>${m.checked ? `${fmt(m.checked)} ${m.unit}` : "비교할 것 없음"}</span></div>`;
     const sb = sum(sys, (m) => m.bad), sn = sum(sys, (m) => m.checked);
     $("match").innerHTML = `<div class="sb mhero ${bad ? "bad" : n ? "ok" : ""}"><small>실물 = 전산</small><b>${pct}</b><span>${n ? `설비가 직접 센 ${fmt(n)} LOT 중 ${bad ? `${fmt(bad)}개 다름` : "어긋난 것 0"}` : "아직 센 LOT 없음"}</span></div>`
-      + real.map(box).join("") + `<div class="sb"><small>실물에서 잡아낸 것</small><b>${fmt((c.count_diff || 0) + (c.wrong_cell || 0) + (c.wrong_bin || 0))}건</b><span>없어진 셀 ${c.lost || 0} · 엉뚱한 셀 ${(c.wrong_cell || 0) + (c.wrong_bin || 0)}</span></div>`
+      + real.map(box).join("") + `<div class="sb"><small>실물 불일치 검출</small><b>${fmt((c.count_diff || 0) + (c.wrong_cell || 0) + (c.wrong_bin || 0))}건</b><span>없어진 셀 ${c.lost || 0} · 엉뚱한 셀 ${(c.wrong_cell || 0) + (c.wrong_bin || 0)}</span></div>`
       + `<div class="sb ${sb ? "bad" : sn ? "ok" : ""}"><small>전산끼리 비교</small><b>${sb ? `${fmt(sb)}건 다름` : sn ? "일치" : "-"}</b><span>공정 · 박스 · ERP ${fmt(sn)}건</span></div>`;
     $("match").querySelectorAll(".sb").forEach((el) => (el.onclick = openMatch));
   }
@@ -451,7 +451,7 @@
         go: () => { const e = S.eq.find((x) => x.status !== "가동"); e ? openEquip(e.equipment_id) : go("line"); } },
       { l: "열린 알람", dep: ["alarms"], v: S.alarms.length, cls: openHi ? "bad" : S.alarms.length ? "warn" : "ok",
         s: `상 <b>${openHi}</b> · 중·하 <b>${S.alarms.length - openHi}</b>`, go: () => S.alarms[0] && openAlarm(S.alarms[0].alarm_id) },
-      { l: "손 입력 비율", dep: ["entry"], v: hand && hand.hand_pct != null ? `${(+hand.hand_pct).toFixed(1)}<small>%</small>` : "-", cls: hand && +hand.hand_pct > 5 ? "warn" : "ok",
+      { l: "수동 입력 비율", dep: ["entry"], v: hand && hand.hand_pct != null ? `${(+hand.hand_pct).toFixed(1)}<small>%</small>` : "-", cls: hand && +hand.hand_pct > 5 ? "warn" : "ok",
         s: `최근 7일 · 입력 <b>${hand ? fmt(hand.entries) : 0}</b>건`, go: () => openEntry() },
     ];
     $("kpis").innerHTML = k.map((x, i) => failed(...x.dep).length ? `<div class="kpi" data-i="${i}"><div class="l">${x.l}</div>${failBox(failed(...x.dep))}</div>` : `<div class="kpi ${x.cls || ""}" data-i="${i}"><div class="l">${x.l}</div><div class="v">${x.v}</div><div class="s">${x.s}</div>
@@ -672,10 +672,10 @@
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: r.kind === "횡단보도" ? "하" : "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: r.kind === "횡단보도" ? 4 : 1 }));
     S.match.filter((m) => m.bad && m.kind !== "실물" && m.name !== "ERP").forEach((m) => ex.push({ g: "상", tag: "정합성", t: `${m.name} · ${fmt(m.bad)}건 다름`, d: `${m.rule} · ${m.sample}`, go: () => openMatch(), rank: 0 }));
-    S.shard.forEach((r) => ex.push({ g: "상", tag: "설비 세움", t: `${r.name} · 파편 치우기 ${r.stop_min}분째`, d: `${r.lot_id} · ${r.missed} · 다음은 [제조] 치우고 확인`, go: () => openEquip(r.equipment_id), rank: 0 }));
+    S.shard.forEach((r) => ex.push({ g: "상", tag: "파편 정지", t: `${r.name} · 파편 치우기 ${r.stop_min}분째`, d: `${r.lot_id} · ${r.missed} · 다음은 [제조] 치우고 확인`, go: () => openEquip(r.equipment_id), rank: 0 }));
     S.move.forEach((r) => ex.push({ g: r.wrong_name ? "하" : "중", tag: "투입구", t: r.wrong_name ? `${r.code} · 다른 설비에 내려놓음 (${r.wrong_name})` : `${r.to_name} · ${r.code} 바코드를 못 읽음`, d: r.wrong_name ? `AMR ${r.amr_no}이 다시 실어 ${r.to_name}로 가는 중` : `${r.lot_id} · 다음은 [제조] 바코드 직접 찍기`, go: () => openEquip(r.to_equipment), rank: r.wrong_name ? 2 : 1 }));
     S.port.forEach((r) => ex.push({ g: "중", tag: "배출구", t: `${r.equipment_name} · ${r.status === "다름" ? `다른 지그가 읽힘 (${r.wrong_jig})` : "지그 바코드를 못 읽음"}`, d: `${r.lot_id} · ${r.wait_min}분째 · 다음은 [제조] 지그 직접 찍기`, go: () => openEquip(r.equipment_id), rank: 1 }));
-    Object.values(S.near.reduce((o, r) => ((o[r.process_id] = o[r.process_id] || { ...r, n: 0 }).n++, o), {})).forEach((r) => ex.push({ g: "중", tag: "옆 셀 확인", t: `${r.lot_id} · 다시 볼 옆 셀 ${r.n}개`, d: `${r.equipment_name} · ${r.missed_spot} 깨짐 · 다음은 ${r.shard_open ? "[제조] 파편 치우기" : "[품질] 확인"}`, go: () => openEquip(r.equipment_id), rank: 1 }));
+    Object.values(S.near.reduce((o, r) => ((o[r.process_id] = o[r.process_id] || { ...r, n: 0 }).n++, o), {})).forEach((r) => ex.push({ g: "중", tag: "인접 셀 확인", t: `${r.lot_id} · 다시 볼 옆 셀 ${r.n}개`, d: `${r.equipment_name} · ${r.missed_spot} 깨짐 · 다음은 ${r.shard_open ? "[제조] 파편 치우기" : "[품질] 확인"}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.rejo.forEach((r) => ex.push({ g: "중", tag: "자동 배출", t: `${r.lot_id} · ${r.status === "실패" ? "로봇이 못 뺀 셀" : "잘못 뺀 셀"} ${r.qr_code}`, d: `${r.equipment_name} · ${r.defect_name} → ${r.bin} · 다음은 [제조] 꺼내고 스캔 · ${t(r.ordered_at)}`, go: () => openLot(r.lot_id), rank: 1 }));
     S.repack.forEach((r) => ex.push({ g: "중", tag: "재포장", t: `${r.order_no} · ${r.old_n}박스 ${fmt(r.cells)}셀 → 박스당 ${r.new_qty}셀`, d: `상차 막힘 · 다음은 [제조] 이전 박스 스캔 · ${t(r.requested_at)} 지시`, go: () => openRepack(r), rank: 2 }));
     S.erpdiff.forEach((r) => ex.push({ g: "중", tag: "ERP 차이", t: `${r.item} ${mshort(r.model_id)} · MES ${fmt(r.mes_qty)} / ERP ${fmt(r.erp_qty)}`,
@@ -715,7 +715,7 @@
     $("exCount").textContent = ex.length;
     $("exCount").className = "badge" + (ex.some((x) => x.g === "상") ? "" : " zero");
     $("exceptions").innerHTML = ex.length ? ex.map((x, i) => `<div class="ex g${x.g}" data-i="${i}"><span class="tg">${x.tag}</span><div style="min-width:0"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div></div>`).join("")
-      : '<div class="empty">지금 봐야 할 것이 없습니다 ✓</div>';
+      : '<div class="empty">조치가 필요한 항목이 없습니다 ✓</div>';
     $("exceptions").querySelectorAll(".ex").forEach((el) => (el.onclick = () => ex[+el.dataset.i].go()));
   }
 
@@ -807,11 +807,11 @@
     bindLots();
   }
   async function openHolds() {
-    loading("품질 HOLD", "품질 확인을 기다리는 LOT · 셀");
+    loading("품질 HOLD", "품질 확인 대기 LOT · 셀");
     const [rows, past] = await Promise.all([
       rest("v_quality_hold?select=*&released_at=is.null&order=held_at.desc,lot_id"),
       rest("v_quality_hold?select=*&released_at=not.is.null&order=released_at.desc&limit=15")]);
-    drawer("품질 HOLD", "품질 확인을 기다리는 LOT · 셀", `${kv([["HOLD 중", rows.length + "건"], ["셀", fmt(sum(rows, (r) => r.cells)) + "셀"], ["원인", new Set(rows.map((r) => r.reason)).size + "건"]])}
+    drawer("품질 HOLD", "품질 확인 대기 LOT · 셀", `${kv([["HOLD 중", rows.length + "건"], ["셀", fmt(sum(rows, (r) => r.cells)) + "셀"], ["원인", new Set(rows.map((r) => r.reason)).size + "건"]])}
       <div class="note">클레임을 접수하면 의심 셀 중 사내 재공이, 열처리 온도가 벗어나면 로에 있던 LOT이 자동으로 HOLD 됩니다. LOT HOLD는 작업 시작 · 스캔 · 출하가 막히고, 셀 HOLD(B급 대기)는 REWORK LOT 구성에서 빠집니다. 해제는 [품질] 승인 + 사유.</div>
       <div><h3>지금 HOLD</h3>${rows.length ? `<table class="t"><tr><th>원인</th><th>LOT</th><th>구분</th><th>공정</th><th>셀</th><th>HOLD 시작</th></tr>${rows.map((r) => `<tr class="clk" data-lot="${r.lot_id}"><td class="nw">${r.reason}</td><td><b>${r.lot_id}</b></td><td>${r.kind === "LOT" ? (r.lot_type === "REWORK" ? "REWORK LOT" : "LOT") : "B급 대기 셀"}</td><td>${r.lot_status}</td><td>${fmt(r.cells)}</td><td>${t(r.held_at)}</td></tr>`).join("")}</table>` : '<div class="note">HOLD 중인 것이 없습니다</div>'}</div>
       <div><h3>해제 이력</h3>${past.length ? `<table class="t"><tr><th>원인</th><th>LOT</th><th>셀</th><th>해제</th><th>승인자</th><th>사유</th></tr>${past.map((r) => `<tr><td class="nw">${r.reason}</td><td>${r.lot_id}</td><td>${fmt(r.cells)}</td><td>${t(r.released_at)}</td><td>${esc(r.released_by || "-")}</td><td>${esc(r.release_reason)}</td></tr>`).join("")}</table>` : '<div class="note">해제 이력 없음</div>'}</div>`);
@@ -819,7 +819,7 @@
   }
   function openFaults() {
     const f = S.faults, n = (st) => f.filter((x) => x.status === st).length;
-    drawer("고장 접수", "아직 안 끝난 고장 접수", `${kv([["접수", n("접수") + "건"], ["조치 중", n("조치 중") + "건"], ["위험 신호", f.filter((x) => x.safety).length + "건"]])}
+    drawer("고장 접수", "미완료 고장 접수", `${kv([["접수", n("접수") + "건"], ["조치 중", n("조치 중") + "건"], ["위험 신호", f.filter((x) => x.safety).length + "건"]])}
       <div class="note">사람 다침 · 끼임 · 감전 · 쓰러짐이 맨 앞에 옵니다. 이 넷과 타는 냄새 · 가스 냄새 · 연기 · 불꽃 · 누출은 분류 · 긴급도와 상관없이 상 알람 + 당직 호출입니다. 완료된 접수는 여기서 빠집니다.</div>
       ${f.length ? `<table class="t"><tr><th>접수</th><th>상태</th><th>설비</th><th>내용</th><th>분류 → 담당</th><th>긴급도</th></tr>${f.map((x) => `<tr class="clk" data-eq="${x.equipment_id || ""}"><td class="nw">${t(x.reported_at)}</td><td class="nw" style="color:${x.status === "접수" ? "var(--warn)" : "var(--ok)"}">${x.status}</td><td>${x.equipment_id || "-"}</td><td>${x.safety ? `<b style="color:var(--bad)">[${x.safety_words.join(" · ")}]</b> ` : ""}${esc(x.comment)}</td><td>${x.category} → ${x.team}</td><td>${Math.round((+x.urgency || 0) * 100)}%</td></tr>`).join("")}</table>` : '<div class="note">남은 접수가 없습니다</div>'}`);
     $("dBody").querySelectorAll("tr[data-eq]").forEach((tr) => (tr.onclick = () => tr.dataset.eq && openEquip(tr.dataset.eq)));
@@ -986,7 +986,7 @@
   }
   function openEntry() {
     const all = S.entry.find((d) => d.process === "전체");
-    drawer("Entry", "입력 방법 · 최근 7일", `<table class="t"><tr><th>공정</th><th>입력</th><th>손 입력</th><th>비율</th></tr>${PROCESSES.concat(["세정"]).map((p) => S.entry.find((d) => d.process === p)).filter(Boolean).concat(all ? [all] : []).map((r) => `<tr><td>${r.process}</td><td>${fmt(r.entries)}</td><td>${fmt(r.hand)}</td><td>${(+r.hand_pct).toFixed(1)}%</td></tr>`).join("")}</table>
+    drawer("Entry", "입력 방법별 비율 · 최근 7일", `<table class="t"><tr><th>공정</th><th>입력</th><th>수동 입력</th><th>비율</th></tr>${PROCESSES.concat(["세정"]).map((p) => S.entry.find((d) => d.process === p)).filter(Boolean).concat(all ? [all] : []).map((r) => `<tr><td>${r.process}</td><td>${fmt(r.entries)}</td><td>${fmt(r.hand)}</td><td>${(+r.hand_pct).toFixed(1)}%</td></tr>`).join("")}</table>
       <div class="note">작업 시작 · 종료는 LOT 바코드 스캔, 불량은 검사기가 셀별(지그 좌석 / QR)로 보냅니다. 손으로 넣을 때는 사유가 있어야 저장됩니다.</div>`);
   }
   function openMakeup(m) {
@@ -996,7 +996,7 @@
   }
   function openSafety(r) {
     drawer("Safety", r.kind, `${kv([["내용", esc(r.title)], ["다음 담당", "[" + esc(r.next_dept) + "]"], ["시각", t(r.at)]])}<div class="note">${esc(r.detail)}</div>
-      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검 입력]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[AMR · 설비 출입구 입력] → 사람 먼저에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치 관리]에서 진행합니다"}</div>`);
+      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검 입력]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[AMR · 설비 출입구 입력] → 보행자 안전에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치 관리]에서 진행합니다"}</div>`);
   }
   function openRepack(r) {
     drawer("Repack", `${r.order_no} 재포장`, `${kv([["지금", r.old_n + "박스"], ["바뀐 뒤", Math.ceil(r.cells / r.new_qty) + "박스"], ["셀", fmt(r.cells)]])}
