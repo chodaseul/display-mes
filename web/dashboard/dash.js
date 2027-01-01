@@ -679,7 +679,7 @@
     S.rejo.forEach((r) => ex.push({ g: "중", tag: "자동 배출", t: `${r.lot_id} · ${r.status === "실패" ? "로봇이 못 뺀 셀" : "잘못 뺀 셀"} ${r.qr_code}`, d: `${r.equipment_name} · ${r.defect_name} → ${r.bin} · 다음은 [제조] 꺼내고 스캔 · ${t(r.ordered_at)}`, go: () => openLot(r.lot_id), rank: 1 }));
     S.repack.forEach((r) => ex.push({ g: "중", tag: "재포장", t: `${r.order_no} · ${r.old_n}박스 ${fmt(r.cells)}셀 → 박스당 ${r.new_qty}셀`, d: `상차 막힘 · 다음은 [제조] 이전 박스 스캔 · ${t(r.requested_at)} 지시`, go: () => openRepack(r), rank: 2 }));
     S.erpdiff.forEach((r) => ex.push({ g: "중", tag: "ERP 차이", t: `${r.item} ${mshort(r.model_id)} · MES ${fmt(r.mes_qty)} / ERP ${fmt(r.erp_qty)}`,
-      d: `차이 ${r.diff > 0 ? "+" : ""}${fmt(r.diff)}${r.failed_tx ? ` · 전송 실패 ${r.failed_tx}건 → [재고 · ERP 대조]에서 재전송` : " · 원인 확인 필요"} · ${t(r.checked_at)} 대조`, go: () => openErp(), rank: 1 }));
+      d: `차이 ${r.diff > 0 ? "+" : ""}${fmt(r.diff)}${r.failed_tx ? ` · 전송 실패 ${r.failed_tx}건 → [재고 · ERP 대조 관리]에서 재전송` : " · 원인 확인 필요"} · ${t(r.checked_at)} 대조`, go: () => openErp(), rank: 1 }));
     byBox(S.queue.filter((q) => q.film_wait != null && q.film_wait > q.film_limit)).forEach((q) => ex.push({ g: "중", tag: "대기 초과", t: `${q.lot_id} · 외관검사 뒤 ${dur(q.film_wait)}째`,
       d: `제한 ${q.film_limit}분 초과 · 필름포장 막힘 → 재세정 후 바로 필름포장`, go: () => openWait("필름포장"), rank: 1 }));
     byBox(S.queue.filter((q) => q.process === "세정" && q.lot_type === "정규")).forEach((q) => ex.push({ g: "하", tag: "재세정", t: `${q.lot_id} · 재세정 ${q.work_status}`, d: "끝나면 재검사 없이 필름포장", go: () => openLot(q.lot_id), rank: 4 }));
@@ -794,7 +794,7 @@
     const f = S.furnace.find((x) => x.furnace === furnace && x.seq === seq) || {};
     drawer("Heat run", `${furnace} · ${seq}순차`, `${kv([["최근 30일 셀", fmt(f.cells)], ["외관 불량", fmt(f.defects)], ["불량률", (+f.defect_pct || 0).toFixed(2) + "%"]])}
       <div><h3>최근 회차</h3><table class="t"><tr><th>일자</th><th>회차</th><th>원장 박스</th><th>투입</th><th>종료</th></tr>${runs.map((r) => `<tr class="clk" data-lot="${r.lot_id}"><td>${r.run_date}</td><td>${r.heat_run_id}</td><td>${r.lot_id}</td><td>${r.started_at ? hm(r.started_at) : "-"}</td><td>${r.ended_at ? hm(r.ended_at) : "진행 중"}</td></tr>`).join("")}</table></div>
-      <div class="note">반품이 들어오면 현장 화면 [클레임 · 백쉽]에서 "열처리 회차" 기준으로 같은 회차 셀을 묶어 봅니다.</div>`);
+      <div class="note">반품이 들어오면 현장 화면 [클레임 · 백쉽 관리]에서 "열처리 회차" 기준으로 같은 회차 셀을 묶어 봅니다.</div>`);
     bindLots();
   }
 
@@ -960,7 +960,7 @@
   // 공정 앞에 서 있는 LOT: 몇 시간째인지 · 다음에 어디로 들어가는지
   function openErp() {
     drawer("ERP", "MES · ERP 수량 대조", `<table class="t"><tr><th>재고</th><th>모델</th><th>MES</th><th>ERP</th><th>차이</th><th>전송 실패</th></tr>${S.erpdiff.map((r) => `<tr><td>${r.item}</td><td>${mshort(r.model_id)}</td><td>${fmt(r.mes_qty)}</td><td>${fmt(r.erp_qty)}</td><td><b style="color:var(--warn)">${r.diff > 0 ? "+" : ""}${fmt(r.diff)}</b></td><td>${r.failed_tx || "-"}</td></tr>`).join("")}</table>
-      <div class="note">매일 00:10에 실물(셀을 직접 센 수)과 ERP가 받은 전송의 합을 맞춰 봅니다. 재전송은 현장 화면 [재고 · ERP 대조]에서 하고, 같은 건은 두 번 들어가지 않습니다.</div>`);
+      <div class="note">매일 00:10에 실물(셀을 직접 센 수)과 ERP가 받은 전송의 합을 맞춰 봅니다. 재전송은 현장 화면 [재고 · ERP 대조 관리]에서 하고, 같은 건은 두 번 들어가지 않습니다.</div>`);
   }
   let planP = "포장·출하";
   function renderPlan() {
@@ -992,11 +992,11 @@
   function openMakeup(m) {
     drawer("Make-up", `${m.order_no} 보충 투입`, `${kv([["폐기한 LOT", m.scrap_lot_id], ["폐기 셀", fmt(m.cells)], ["상태", m.status]])}
       ${kv([["납기", dueTxt(m.due_date)], ["수주 잔량", fmt(m.remaining)], ["그중 재공", fmt(m.wip)]])}
-      <div class="note">${m.status === "계획 대기" ? "다음은 [생산관리] · 현장 화면 [수주 · 출하]에서 다음 계획에 넣습니다" : `${md(m.plan_date)} 계획에 보충 투입 추가됨 · 그날 [원장 입고 입력]에서 같은 수주 번호로 입고합니다`}</div>`);
+      <div class="note">${m.status === "계획 대기" ? "다음은 [생산관리] · 현장 화면 [수주 · 출하 관리]에서 다음 계획에 넣습니다" : `${md(m.plan_date)} 계획에 보충 투입 추가됨 · 그날 [원장 입고 입력]에서 같은 수주 번호로 입고합니다`}</div>`);
   }
   function openSafety(r) {
     drawer("Safety", r.kind, `${kv([["내용", esc(r.title)], ["다음 담당", "[" + esc(r.next_dept) + "]"], ["시각", t(r.at)]])}<div class="note">${esc(r.detail)}</div>
-      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검 입력]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[AMR · 설비 출입구 입력] → 사람 먼저에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치]에서 진행합니다"}</div>`);
+      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검 입력]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[AMR · 설비 출입구 입력] → 사람 먼저에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치 관리]에서 진행합니다"}</div>`);
   }
   function openRepack(r) {
     drawer("Repack", `${r.order_no} 재포장`, `${kv([["지금", r.old_n + "박스"], ["바뀐 뒤", Math.ceil(r.cells / r.new_qty) + "박스"], ["셀", fmt(r.cells)]])}

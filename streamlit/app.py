@@ -327,7 +327,7 @@ def match_row():
 
 
 def page_match():
-    page_title("Match", "정합성", "설비가 실물을 직접 세고, 전산과 다르면 그 LOT을 바로 HOLD 합니다 · 지금은 가상 설비가 셉니다")
+    page_title("Match", "[품질] 정합성 관리", "설비가 실물을 직접 세고, 전산과 다르면 그 LOT을 바로 HOLD 합니다 · 지금은 가상 설비가 셉니다")
     m, c = match_row()
     d = query("select * from v_count where result = '다름' order by count_id desc limit 200")
     todo, qa = d[d.state == "다시 세기 대기"], d[d.state == "품질 확인 대기"]
@@ -748,7 +748,7 @@ def near_map(g) -> str:
 
 
 def page_robot():
-    page_title("Robot miss", "로봇이 놓친 셀", "셀을 놓치면 그 순간 어느 셀인지 기록하고 설비를 세웁니다 · 파편을 치웠다고 확인해야 다시 돌아갑니다 · 지금은 가상 로봇")
+    page_title("Robot miss", "[보전] 로봇이 놓친 셀 관리", "셀을 놓치면 그 순간 어느 셀인지 기록하고 설비를 세웁니다 · 파편을 치웠다고 확인해야 다시 돌아갑니다 · 지금은 가상 로봇")
     d = query("select * from v_robot order by equipment_id")
     miss, picks = int(d.missed_7d.sum()), int(d.picks_7d.sum())
     metric_row([("놓친 셀 (7일)", f"{miss:,} 셀"), ("떨어뜨림", f"{int(d.dropped_7d.sum()):,} 셀"), ("흡착 실패", f"{int(d.vacuum_7d.sum()):,} 셀"), ("파편 치우느라 멈춘 시간", f"{int(d.stop_min_7d.sum()):,} 분"), ("지금 세운 설비", f"{int(d.stopped.sum())} 대")])
@@ -783,7 +783,7 @@ def page_robot():
             if len(hi):
                 k = int(hi.from_picks.iloc[0])
                 st.info(f"**발견** 6천 번까지는 1만 번에 {b:.1f}셀을 놓치는데, {k // 1000}천 번부터는 {hi['놓침'].iloc[0]:.1f}셀을 놓칩니다  \n**제안** 알람을 기다리지 말고 {k // 1000}천 번쯤에 미리 바꾸기  \n**주의** 가상 로봇의 자료라 실제 교체 시점은 진짜 로봇의 기록으로 다시 봐야 합니다")
-        st.caption("로봇도 모르고 지나간 셀은 다음 공정에서 실물을 셀 때 걸려 HOLD 됩니다 → [정합성]")
+        st.caption("로봇도 모르고 지나간 셀은 다음 공정에서 실물을 셀 때 걸려 HOLD 됩니다 → [정합성 관리]")
     elif tab == "shard":
         if sh.empty:
             st.success("세운 설비가 없습니다.")
@@ -1174,7 +1174,7 @@ def next_step(l, busy):
     if l.status == "완료":
         return "끝났습니다 · 출하 박스가 생겼는지 확인하세요", [], "box"
     if l.hold:
-        return "품질 HOLD 중입니다 · 이유는 [정합성], [열처리 온도], [클레임] 중 한 곳에 있습니다", [], "match"
+        return "품질 HOLD 중입니다 · 이유는 [정합성 관리], [열처리 온도 관리], [클레임 · 백쉽 관리] 중 한 곳에 있습니다", [], "match"
     if l.work_status in ("진행", "HOLD"):
         why = busy[busy.lot_id == l.lot_id].block.iloc[0]
         if why:
@@ -1194,7 +1194,7 @@ def next_step(l, busy):
 
 
 def page_practice():
-    page_title("Practice", "직접 써 보기", "가상 공장을 잠깐 멈추면 LOT을 직접 찍어 볼 수 있습니다 · 시간이 되면 저절로 다시 돌고, 넣은 LOT도 이어받습니다")
+    page_title("Practice", "[MES 담당자] 직접 써 보기", "가상 공장을 잠깐 멈추면 LOT을 직접 찍어 볼 수 있습니다 · 시간이 되면 저절로 다시 돌고, 넣은 LOT도 이어받습니다")
     z = soft("select *, greatest(0, extract(epoch from until_at - now()) / 60)::int as left_min from v_sim_pause order by pause_id desc limit 1")
     on = len(z) and bool(z.active[0])
     if not on:
@@ -1262,7 +1262,7 @@ def page_practice():
 # 열처리 온도 (센서 → 이탈 → HOLD)
 # =========================================================
 def page_furnace():
-    page_title("Furnace sensor", "열처리 온도", "온도가 벗어나면 로에 있던 LOT을 자동으로 HOLD 하고, 품질이 확인한 뒤 풉니다 · 센서 값은 가상")
+    page_title("Furnace sensor", "[보전] 열처리 온도 관리", "온도가 벗어나면 로에 있던 LOT을 자동으로 HOLD 하고, 품질이 확인한 뒤 풉니다 · 센서 값은 가상")
     ss = query("select * from v_sensor_status order by equipment_id")
     ev = query("select * from v_sensor_event order by event_id desc limit 200")
     r0 = ss.iloc[0]
@@ -1351,7 +1351,7 @@ def page_furnace():
 
 
 def page_safety():
-    page_title("Near miss", "아차사고 · 개선 조치", "다칠 뻔한 일을 등록하고, 고칠 때까지 담당과 기한을 따라갑니다")
+    page_title("Near miss", "[안전] 아차사고 · 개선 조치 관리", "다칠 뻔한 일을 등록하고, 고칠 때까지 담당과 기한을 따라갑니다")
     n = query("select * from v_near_miss order by nm_id desc limit 300")
     op = n[n.status != "완료"]
     metric_row([("담당 지정 대기", f"{int((n.status == '접수').sum())} 건"), ("조치 중", f"{int((n.status == '조치 중').sum())} 건"), ("확인 대기", f"{int((n.status == '확인 대기').sum())} 건"), ("기한 지남", f"{int(op.overdue.fillna(False).sum())} 건"), ("완료", f"{int((n.status == '완료').sum())} 건")])
@@ -1604,7 +1604,7 @@ def page_guide():
 # 재고 · 간이 ERP 대조
 # =========================================================
 def page_stock():
-    page_title("Stock & ERP", "재고 · ERP 대조", "작업이 끝날 때마다 재고가 자동으로 움직이고 간이 ERP로 전송됩니다 · 매일 00:10에 실물(MES)과 ERP를 맞춰 봅니다")
+    page_title("Stock & ERP", "[MES 담당자] 재고 · ERP 대조 관리", "작업이 끝날 때마다 재고가 자동으로 움직이고 간이 ERP로 전송됩니다 · 매일 00:10에 실물(MES)과 ERP를 맞춰 봅니다")
     s = query("select * from v_stock order by ord, model_id")
     section("지금 재고", "MES = 셀을 직접 센 수 · ERP = 전송받은 기록의 합 · 원장은 장, 나머지는 셀")
     show_df(s.rename(columns={"item": "재고", "model_id": "모델", "mes_qty": "MES", "erp_qty": "ERP", "diff": "차이"})[["재고", "모델", "MES", "ERP", "차이"]])
@@ -1675,7 +1675,7 @@ def makeup_section():
 
 
 def page_order():
-    page_title("Sales Order", "수주 · 출하", "수주 → 원장 입고(LOT) → 출하 셀 수로 진행률 · 납기 판단")
+    page_title("Sales Order", "[생산관리] 수주 · 출하 관리", "수주 → 원장 입고(LOT) → 출하 셀 수로 진행률 · 납기 판단")
     o = query("select * from v_order_progress order by due_date desc, order_no desc")
     if not o.empty:
         metric_row([("진행 중 수주", f"{int(o.status.isin(['접수', '생산 중']).sum())} 건"),
@@ -1722,7 +1722,7 @@ def page_receive():
     orders = query("""select order_no, model_id, customer_id, remaining, due_date, status from v_order_progress
                       where status in ('접수','생산 중','지연') order by due_date, order_no""")
     if orders.empty:
-        st.info("진행 중인 수주가 없습니다. 먼저 [수주 · 출하] 화면에서 수주를 등록하세요.")
+        st.info("진행 중인 수주가 없습니다. 먼저 [수주 · 출하 관리] 화면에서 수주를 등록하세요.")
     else:
         oi = orders.set_index("order_no")
         with st.form("receive"):
@@ -1804,7 +1804,7 @@ def lot_process(proc):
     held = q[q.qhold]
     if not held.empty:
         st.error("🔒 품질 HOLD · 작업 시작 · 재개 · 출하가 막혀 있습니다: "
-                 + ", ".join(f"{h.lot_id} ({h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [품질] (클레임은 [클레임 · 백쉽], 온도 이탈은 [열처리 온도], 수량 다름은 [정합성])")
+                 + ", ".join(f"{h.lot_id} ({h.qhold_claims})" for h in held.itertuples()) + " · 해제는 [품질] (클레임은 [클레임 · 백쉽 관리], 온도 이탈은 [열처리 온도 관리], 수량 다름은 [정합성 관리])")
     wait = q[(q.work_status == "대기") & ~q.qhold]
     if proc == "필름포장" and (q.film_wait.notna()).any():
         lim = int(q.film_limit.iloc[0])
@@ -2107,7 +2107,7 @@ def page_seats():
         seat = {(r.row_no, r.col_no): r.cell_id for r in seats.itertuples()}
         look = {(int(r.row_no), int(r.col_no)) for r in soft("select row_no, col_no from v_recheck where jig_id = %s and result is null", (jig,)).itertuples()}
         if look:
-            st.warning(f"🔍 노란 자리 {len(look)}개는 다시 볼 옆 셀입니다 → [로봇이 놓친 셀]")
+            st.warning(f"🔍 노란 자리 {len(look)}개는 다시 볼 옆 셀입니다 → [로봇이 놓친 셀 관리]")
         brk = int(query("select count(*) n from break_log where carrier_id = %s", (jig,))["n"][0])
         metric_row([("LOT", ui.loc[jig, "lot_id"]), ("배정 셀", f"{len(seats)} / 100"), ("파손 누적", f"{brk} 건")])
         rows = []
@@ -2337,7 +2337,7 @@ def page_wip():
 
 
 def page_plan():
-    page_title("Production Plan", "생산계획", "매주 금요일 14시에 다음 주 계획 발행 · 오늘과 내일은 확정 구간 · 시간당 목표는 자동 계산")
+    page_title("Production Plan", "[생산관리] 생산계획 관리", "매주 금요일 14시에 다음 주 계획 발행 · 오늘과 내일은 확정 구간 · 시간당 목표는 자동 계산")
     d = query("select * from v_plan_day where plan_date >= current_date - 7 order by plan_date, model_id")
     if d.empty:
         st.info("아직 세운 계획이 없습니다.")
@@ -2937,7 +2937,7 @@ CAUSE_HELP = {
 
 
 def page_claim():
-    page_title("Backship · QMS", "클레임 · 백쉽", "반품 QR → 기준 · 기간을 바꿔가며 의심 범위 조회 → 접수 → 조사 · 종결")
+    page_title("Backship · QMS", "[품질] 클레임 · 백쉽 관리", "반품 QR → 기준 · 기간을 바꿔가며 의심 범위 조회 → 접수 → 조사 · 종결")
     section("백쉽 조회", "반품 셀 하나를 찍고 기준 · 기간을 바꿔가며 같이 의심할 범위를 봅니다")
     qr = st.text_input("반품 QR", key="bs_qr", placeholder="LOT 역추적 화면의 최근 발번 QR을 복사해 넣으세요")
     if qr.strip():
@@ -3191,7 +3191,7 @@ def stopped_lots():
 
 
 def page_spare():
-    page_title("Machine down", "설비 정지 대응", "멈춘 설비 안의 LOT은 [생산기술] 의견 → [품질] 승인으로 처리하고, 오래 걸리면 예비 설비를 켭니다")
+    page_title("Machine down", "[생산기술] 설비 정지 대응 관리", "멈춘 설비 안의 LOT은 [생산기술] 의견 → [품질] 승인으로 처리하고, 오래 걸리면 예비 설비를 켭니다")
     stopped_lots()
     st.divider()
     section("예비 설비", "오래 세워 둔 설비는 바로 켜지 않습니다 · [생산관리] 승인 → [보전] PM → [품질] 승인 뒤에만 LOT을 넣을 수 있습니다")
@@ -3254,7 +3254,7 @@ def page_spare():
 # 청소 주기 · 이물 (근거 없는 주기 → 데이터로 정하고, 밀리면 막고, 미룬 결과까지 확인)
 # =========================================================
 def page_clean():
-    page_title("Clean cycle", "청소 주기 · 이물", "청소 후 며칠째부터 이물이 오르나 → 며칠마다가 제일 덜 손해인가 → 밀리면 투입 막기 → 미룬 결과 확인")
+    page_title("Clean cycle", "[품질] 청소 주기 · 이물 관리", "청소 후 며칠째부터 이물이 오르나 → 며칠마다가 제일 덜 손해인가 → 밀리면 투입 막기 → 미룬 결과 확인")
     cs = query("select * from v_clean_status order by equipment_id")
     if cs.empty:
         st.info("청소 기록이 없습니다.")
@@ -3390,7 +3390,7 @@ def page_clean():
 # 설비 보전 · 지그 관리 (판정 [품질] → 처리 결정 [생산기술] → 수리 [보전] / 폐기 승인 [생산관리])
 # =========================================================
 def page_jig():
-    page_title("Jig", "지그 관리", "틀어짐 판정 [품질] → 수리 · 폐기 결정 [생산기술] → 수리 완료 [보전] · 폐기 최종 승인 [생산관리]")
+    page_title("Jig", "[생산기술] 지그 관리", "틀어짐 판정 [품질] → 수리 · 폐기 결정 [생산기술] → 수리 완료 [보전] · 폐기 최종 승인 [생산관리]")
     st.markdown("""
 ```
 세척 [제조] → 틀어짐 검사 [품질] ─┬ 합격 → 투입 가능 (판정으로 끝)
@@ -3588,7 +3588,7 @@ def page_analysis():
 # 8. 알람 · 텔레그램 호출
 # =========================================================
 def page_alarm():
-    page_title("Alarm & Escalation", "알람", "상 알람 → 1차 당직 텔레그램 → N분 무응답 시 2차 · 3차 자동 상향")
+    page_title("Alarm & Escalation", "[보전] 알람 · 호출 관리", "상 알람 → 1차 당직 텔레그램 → N분 무응답 시 2차 · 3차 자동 상향")
     cfg = query("select key, value from app_config where key in ('telegram_chat_id','escalate_min')")
     cfg = dict(zip(cfg.key, cfg.value))
     tok = int(query("select count(*) n from app_config where key = 'telegram_token'")["n"][0])
@@ -3791,7 +3791,7 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_history, title="작업 실적 · 불량 집계 조회", icon="📋", url_path="history"),
     st.Page(page_trace, title="LOT 역추적 조회", icon="🔍", url_path="trace"),
     st.Page(page_analysis, title="분석 조회", icon="📊", url_path="analysis"),
-    st.Page(page_match, title="정합성", icon="⚖️", url_path="match"),
+    st.Page(page_match, title="[품질] 정합성 관리", icon="⚖️", url_path="match"),
     st.Page(page_guide, title="화면 안내", icon="🧭", url_path="guide"),
     st.Page(page_gate, title="안전복 · 작업 전 점검 입력", icon="🥽", url_path="gate"),
     st.Page(page_receive, title="원장 입고 입력", icon="📥", url_path="receive"),
@@ -3802,19 +3802,19 @@ _P = {x.url_path or "overview": x for x in [
     st.Page(page_rework, title="B급 · REWORK LOT 입력", icon="🏷️", url_path="rework"),
     st.Page(page_box, title="출하 박스 · 재포장 입력", icon="📦", url_path="box"),
     st.Page(page_reject, title="자동 배출 입력", icon="🦾", url_path="reject"),
-    st.Page(page_plan, title="생산계획", icon="🗓️", url_path="plan"),
-    st.Page(page_order, title="수주 · 출하", icon="🧾", url_path="order"),
-    st.Page(page_claim, title="클레임 · 백쉽", icon="📮", url_path="claim"),
-    st.Page(page_clean, title="청소 주기 · 이물", icon="🧹", url_path="clean"),
-    st.Page(page_alarm, title="알람 · 호출", icon="🚨", url_path="alarm"),
-    st.Page(page_spare, title="설비 정지 대응", icon="🛑", url_path="spare"),
-    st.Page(page_jig, title="지그 관리", icon="🧰", url_path="jig"),
-    st.Page(page_safety, title="아차사고 · 개선 조치", icon="⚠️", url_path="safety"),
-    st.Page(page_furnace, title="열처리 온도", icon="🌡️", url_path="furnace"),
-    st.Page(page_robot, title="로봇이 놓친 셀", icon="🫳", url_path="robot"),
+    st.Page(page_plan, title="[생산관리] 생산계획 관리", icon="🗓️", url_path="plan"),
+    st.Page(page_order, title="[생산관리] 수주 · 출하 관리", icon="🧾", url_path="order"),
+    st.Page(page_claim, title="[품질] 클레임 · 백쉽 관리", icon="📮", url_path="claim"),
+    st.Page(page_clean, title="[품질] 청소 주기 · 이물 관리", icon="🧹", url_path="clean"),
+    st.Page(page_alarm, title="[보전] 알람 · 호출 관리", icon="🚨", url_path="alarm"),
+    st.Page(page_spare, title="[생산기술] 설비 정지 대응 관리", icon="🛑", url_path="spare"),
+    st.Page(page_jig, title="[생산기술] 지그 관리", icon="🧰", url_path="jig"),
+    st.Page(page_safety, title="[안전] 아차사고 · 개선 조치 관리", icon="⚠️", url_path="safety"),
+    st.Page(page_furnace, title="[보전] 열처리 온도 관리", icon="🌡️", url_path="furnace"),
+    st.Page(page_robot, title="[보전] 로봇이 놓친 셀 관리", icon="🫳", url_path="robot"),
     st.Page(page_line, title="설비 대수 조회", icon="🏭", url_path="line"),
-    st.Page(page_stock, title="재고 · ERP 대조", icon="🔁", url_path="stock"),
-    st.Page(page_practice, title="직접 써 보기", icon="✍️", url_path="practice"),
+    st.Page(page_stock, title="[MES 담당자] 재고 · ERP 대조 관리", icon="🔁", url_path="stock"),
+    st.Page(page_practice, title="[MES 담당자] 직접 써 보기", icon="✍️", url_path="practice"),
     st.Page(page_ai, title="AI 조회 (Ollama)", icon="🤖", url_path="ai"),
 ]}
 if locked():
