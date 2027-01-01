@@ -32,7 +32,7 @@
       <div id="kpis" class="kpis"></div>
     </section>
     <section class="band" data-v="home">
-      <div class="band-h"><h2>정합성</h2><span class="hint">설비가 실물을 직접 세서 전산과 비교 · 다르면 바로 HOLD · 최근 7일 · 가상 설비</span></div>
+      <div class="band-h"><h2>정합성</h2><span class="hint">최근 7일 · 다르면 바로 HOLD · 가상 설비</span></div>
       <div id="match" class="strip mstrip"></div>
     </section>
     <section class="band" data-v="line quality env alarm">
@@ -59,13 +59,13 @@
       <div id="trend" class="trend"></div>
     </section>
     <section class="card dailycard" data-v="home">
-      <div class="ch"><h2>일별 출하 <span class="muted">최근 7일</span></h2><span class="hint">투입일 기준 · 점선은 오늘 하루 계획</span></div>
+      <div class="ch"><h2>일별 출하 <span class="muted">최근 7일</span></h2><span class="hint">점선 = 하루 계획</span></div>
       <div id="daily" class="chart"></div>
     </section>
 
     <!-- 설비 관제 -->
     <section class="card full" data-v="line">
-      <div class="ch"><h2>라인 사양 · 리드타임</h2><span class="hint">LOT 1개 = 100셀 · 부하 = 하루 계획 ÷ 하루 능력, 공용은 두 제품 합계 · 안 멈추면 = 박스 1개(LOT 5개)가 대기 없이 흐를 때</span></div>
+      <div class="ch"><h2>라인 사양 · 리드타임</h2><span class="hint">LOT 1개 = 100셀 · 부하 = 하루 계획 ÷ 하루 능력</span></div>
       <div id="spec"></div>
     </section>
     <section class="card linecard" data-v="line">
@@ -89,7 +89,7 @@
       <div id="defects" class="quality"></div>
     </section>
     <section class="card half" data-v="quality">
-      <div class="ch"><h2>셀 수율 · 포장 수율</h2><span class="hint">공정이 끝난 날 기준 · 마감된 날만</span></div>
+      <div class="ch"><h2>셀 수율 · 포장 수율</h2><span class="hint">마감된 날만</span></div>
       <h3>셀 수율 (외관검사 합격 ÷ 가공 투입)</h3><div id="yield" class="chart"></div>
       <h3 style="margin-top:12px">포장 수율 (포장검사 첫 합격 ÷ 필름포장 투입)</h3><div id="yield2" class="chart"></div>
     </section>
@@ -98,14 +98,14 @@
       <div id="claims"></div>
     </section>
     <section class="card full" data-v="quality">
-      <div class="ch"><h2>포장검사 자동 배출 <span class="muted">오늘 08시부터</span></h2><span class="hint">로봇이 빼고 배출함에서 QR 확인 · 확인 전에는 LOT을 끝낼 수 없음 · 가상 로봇</span></div>
+      <div class="ch"><h2>포장검사 자동 배출 <span class="muted">오늘 08시부터</span></h2><span class="hint">배출함에서 QR로 확인 · 가상 로봇</span></div>
       <div id="rejr" class="cleans"></div>
     </section>
     <section class="card full" data-v="quality"><div id="loopsB" class="loops"></div></section>
 
     <!-- 환경 · 청소 -->
     <section class="card full" data-v="env">
-      <div class="ch"><h2>열처리기 온도 <span class="muted">최근 24시간</span></h2><span class="hint">노란 선 주의 · 빨간 선 이탈 · 이탈하면 로에 있던 LOT 자동 HOLD · 가상 데이터</span></div>
+      <div class="ch"><h2>열처리기 온도 <span class="muted">최근 24시간</span></h2><span class="hint">빨간 선을 넘으면 자동 HOLD · 가상 데이터</span></div>
       <div id="temps" class="cleans"></div>
       <div id="tev" style="margin-top:12px"></div>
     </section>
@@ -114,7 +114,7 @@
       <div id="gauge" class="gauge"></div>
     </section>
     <section class="card twothird" data-v="env">
-      <div class="ch"><h2>습도 변화 <span class="muted">최근 3일</span></h2><span class="hint">55%를 넘으면 필름 불량 주의 · 가상 데이터</span></div>
+      <div class="ch"><h2>습도 변화 <span class="muted">최근 3일</span></h2><span class="hint">55%를 넘으면 주의 · 가상 데이터</span></div>
       <div id="humid" class="chart"></div>
     </section>
     <section class="card full" data-v="env">
@@ -126,7 +126,7 @@
       <div id="dotage" class="chart"></div>
     </section>
     <section class="card half" data-v="env">
-      <div class="ch"><h2>일별 필름 불량률</h2><span class="hint">최근 14일 · 주황은 습도 55% 이상인 날</span></div>
+      <div class="ch"><h2>일별 필름 불량률</h2><span class="hint">최근 14일 · 주황 = 습도 55% 이상</span></div>
       <div id="film" class="chart"></div>
     </section>
 
@@ -140,7 +140,7 @@
       <div id="faults"></div>
     </section>
     <section class="card full" data-v="alarm">
-      <div class="ch"><h2>로봇 이송 불량 <span class="muted">최근 7일</span></h2><span class="hint">놓치면 설비를 세우고 파편 확인 뒤 재가동 · 막대는 지금 흡착 패드로 집은 횟수 · 가상 로봇</span></div>
+      <div class="ch"><h2>로봇 이송 불량 <span class="muted">최근 7일</span></h2><span class="hint">막대 = 지금 패드로 집은 횟수 · 가상 로봇</span></div>
       <div id="robots" class="cleans"></div>
     </section>
     <section class="card half" data-v="alarm">
