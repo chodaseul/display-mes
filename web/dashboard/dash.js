@@ -992,17 +992,17 @@
   function openMakeup(m) {
     drawer("Make-up", `${m.order_no} 보충 투입`, `${kv([["폐기한 LOT", m.scrap_lot_id], ["폐기 셀", fmt(m.cells)], ["상태", m.status]])}
       ${kv([["납기", dueTxt(m.due_date)], ["수주 잔량", fmt(m.remaining)], ["그중 재공", fmt(m.wip)]])}
-      <div class="note">${m.status === "계획 대기" ? "다음은 [생산관리] · 현장 화면 [수주 · 출하 관리]에서 다음 계획에 넣습니다" : `${md(m.plan_date)} 계획에 보충 투입 추가됨 · 그날 [원장 입고 입력]에서 같은 수주 번호로 입고합니다`}</div>`);
+      <div class="note">${m.status === "계획 대기" ? "다음은 [생산관리] · 현장 화면 [생산계획 관리]에서 다음 계획에 넣습니다" : `${md(m.plan_date)} 계획에 보충 투입 추가됨 · 그날 [원장 입고 입력]에서 같은 수주 번호로 입고합니다`}</div>`);
   }
   function openSafety(r) {
     drawer("Safety", r.kind, `${kv([["내용", esc(r.title)], ["다음 담당", "[" + esc(r.next_dept) + "]"], ["시각", t(r.at)]])}<div class="note">${esc(r.detail)}</div>
-      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[안전복 · 작업 전 점검 입력]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[AMR · 설비 출입구 입력] → 보행자 안전에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치 관리]에서 진행합니다"}</div>`);
+      <div class="note">현장 화면 ${r.kind === "점검 이상" ? "[설비 작업 전 점검 입력]에서 [보전]이 조치하고 다시 점검하면 작업을 시작할 수 있습니다" : r.kind === "횡단보도" ? "[보행자 안전 관리]에서 [안전]이 정합니다: 조치함 · 예산 올림 · 보류(그동안 할 임시 조치와 다시 볼 날 필수)" : "[아차사고 · 개선 조치 관리]에서 진행합니다"}</div>`);
   }
   function openRepack(r) {
     drawer("Repack", `${r.order_no} 재포장`, `${kv([["지금", r.old_n + "박스"], ["바뀐 뒤", Math.ceil(r.cells / r.new_qty) + "박스"], ["셀", fmt(r.cells)]])}
       ${kv([["박스당 (새)", r.new_qty + "셀"], ["지시", esc(r.requested_by)], ["지시시각", t(r.requested_at)]])}
       <div class="note">${esc(r.reason)}</div><div class="note">대상 박스 · ${esc(r.old_boxes)}</div>
-      <div class="note">다음은 [제조] · 현장 화면 [출하 박스 · 재포장 입력]에서 이전 박스를 찍으면 새 번호가 나옵니다. 셀 ID · QR · LOT은 바뀌지 않습니다</div>`);
+      <div class="note">다음은 [제조] · 현장 화면 [재포장 입력]에서 이전 박스를 찍으면 새 번호가 나옵니다. 셀 ID · QR · LOT은 바뀌지 않습니다</div>`);
   }
   function openWait(p) {
     const q = S.queue.filter((x) => x.process === p && x.work_status === "대기").map((x) => ({ ...x, w: x.ready_at ? Math.max(0, mins(x.ready_at)) : 0 }))
