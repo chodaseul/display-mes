@@ -21,6 +21,7 @@
       <span id="src" class="chip">연결 중…</span>
       <span id="clock" class="chip mono">--:--:--</span>
     </div>
+    <div id="models" class="models" role="group" aria-label="제품 선택"></div>
     <nav id="tabs" class="tabs" aria-label="화면 선택"></nav>
   </header>
 
@@ -63,6 +64,10 @@
     </section>
 
     <!-- 설비 관제 -->
+    <section class="card full" data-v="line">
+      <div class="ch"><h2>라인 사양 · 리드타임</h2><span class="hint">LOT 1개 = 100셀 · 부하 = 하루 계획 ÷ 하루 능력, 공용은 두 제품 합계 · 안 멈추면 = 박스 1개(LOT 5개)가 대기 없이 흐를 때</span></div>
+      <div id="spec"></div>
+    </section>
     <section class="card linecard" data-v="line">
       <div class="ch"><h2>공정 라인</h2>
         <div class="legend-s"><span><i class="lamp ok"></i>가동</span><span><i class="lamp warn"></i>주의</span><span><i class="lamp bad"></i>정지</span><span><i class="lamp idle"></i>비어 있음</span>

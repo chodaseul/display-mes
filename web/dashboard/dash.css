@@ -355,3 +355,17 @@ body[data-tab=line] .line3d{height:clamp(440px,calc(100vh - 420px),560px)}
 @media (max-width:1100px){.mstrip{grid-template-columns:repeat(3,1fr)}.mstrip .mhero{grid-column:1/-1}}@media (max-width:640px){.mstrip{grid-template-columns:repeat(2,1fr)}}
 .band-h h2{white-space:nowrap}
 @media (min-width:900px){#robots{grid-template-columns:repeat(3,1fr)}}
+
+/* 제품 고르기 */
+.models{grid-column:1/-1;display:flex;align-items:center;gap:6px}.models[hidden]{display:none}.models small{color:var(--mut);font-size:12px;font-weight:700}
+/* 라인 사양 · 리드타임 */
+.lane+.lane{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.lane-h{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;font-size:13px;color:var(--mut)}.lane-h b{font-size:17px;color:var(--ink)}.lane-h b::before{content:"";display:inline-block;width:5px;height:15px;border-radius:2px;margin-right:8px;vertical-align:-2px;background:var(--blue)}.lane-h b.mb::before{background:var(--vio)}.lane-h b.ma,.lane-h b.mb{background:none}
+.lane-b{display:flex;align-items:stretch;gap:6px;overflow-x:auto}
+.ln{flex:1 1 0;min-width:132px;text-align:left;display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}.ln:hover{border-color:var(--acc)}.ln.hot{border-color:var(--acc)}
+.ln-h{display:flex;justify-content:space-between;align-items:center;font-size:14px}.ln-t{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}.ln-t small{font-size:12px;color:var(--mut);font-weight:600;margin-left:3px}
+.ln .s{font-size:12px;color:var(--mut)}.ln .prog{margin-top:0;height:6px}.ln .prog i{background:var(--blue)}.ln.hot .prog i{background:var(--acc)}.ln-b{display:flex;justify-content:space-between}.ln-b b{color:var(--acc)}
+.lt{display:grid;grid-template-columns:max-content 1fr max-content;gap:7px 12px;align-items:center;margin-top:12px;font-size:13px;color:var(--mut)}.lt b{color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+.lt-b{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden;background:rgba(143,161,178,.12)}.lt-b i{display:block;height:100%;min-width:2px}.lt-b .wk{background:var(--blue)}.lt-b .wt{background:var(--acc)}
+.fl .std b{font-size:13px;color:var(--ink)}.fl .std em{font-style:normal;font-weight:700;color:var(--acc)}
+@media(max-width:700px){.lane-b{flex-wrap:wrap}.lane-b .fa{display:none}.ln{flex:1 1 calc(50% - 6px);min-width:0}.lt{grid-template-columns:1fr max-content}.lt .lt-b{grid-column:1/-1}.lt>:nth-child(1){grid-area:1/1}.lt>:nth-child(3){grid-area:1/2}.lt>:nth-child(2){grid-row:2}.lt>:nth-child(4){grid-area:3/1}.lt>:nth-child(6){grid-area:3/2}.lt>:nth-child(5){grid-row:4}.lane .tlegend{flex-wrap:wrap}}
