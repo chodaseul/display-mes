@@ -981,18 +981,20 @@
     $("dBody").querySelectorAll("tr[data-al]").forEach((tr) => (tr.onclick = () => openAlarm(+tr.dataset.al)));
   }
 
+  const gone = (f) => rest(`lot_cancel?select=lot_id,reason&${f}`).catch(() => []);                  // 입고를 취소한 LOT (표가 아직 없으면 빈 것으로)
   async function openLot(id) {
     loading("LOT", id);
     const all = await rest(`lot?select=lot_id,model_id,order_no,status,hold,created_at,box_id,jig_no&or=(lot_id.eq.${enc(id)},box_id.eq.${enc(id)})&order=lot_id`);
     if (all.length && all[0].lot_id !== id) return openBox(id, all);
-    const [[l], hist, cells] = await Promise.all([
+    const [[l], hist, cells, [off]] = await Promise.all([
       Promise.resolve(all),
       rest(`v_work_done?select=process,equipment_id,worker_name,started_at,ended_at,work_min,in_qty,loss_qty,out_qty&lot_id=eq.${enc(id)}&order=started_at`),
       rest(`cell?select=status&lot_id=eq.${enc(id)}`),
+      gone(`lot_id=eq.${enc(id)}`),
     ]);
     const q = S.queue.find((x) => x.lot_id === id);
     const cnt = {}; cells.forEach((c) => (cnt[c.status] = (cnt[c.status] || 0) + 1));
-    drawer("LOT", id, `${kv([["모델 · 수주", `${l.model_id} · ${l.order_no || "-"}`], ["현재 공정", `${l.status}${q ? " · " + (q.qhold ? "품질 HOLD (" + q.qhold_claims + ")" : q.work_status) : ""}`], ["입고", t(l.created_at)]])}
+    drawer("LOT", id, `${kv([["모델 · 수주", `${l.model_id} · ${l.order_no || "-"}`], ["현재 공정", `${off ? `입고 취소 (${esc(off.reason)})` : l.status}${q ? " · " + (q.qhold ? "품질 HOLD (" + q.qhold_claims + ")" : q.work_status) : ""}`], ["입고", t(l.created_at)]])}
       ${l.jig_no ? `<div class="note">원장 박스 <a href="#" id="lBox" style="color:var(--acc)">${l.box_id}</a>의 ${l.jig_no}번 지그 · 셀 ID는 박스 · 지그 · 행 · 열</div>` : ""}
       ${kv([["정상·출하", fmt((cnt["정상"] || 0) + (cnt["출하"] || 0))], ["불량 (판정 전)", fmt(cnt["불량"] || 0)], ["파손·폐기", fmt((cnt["파손"] || 0) + (cnt["폐기"] || 0))]])}
       <div><h3>공정 이력</h3>${hist.length ? `<table class="t"><tr><th>공정</th><th>설비</th><th>작업자</th><th>시작</th><th>분</th><th>In</th><th>Loss</th><th>Out</th></tr>${hist.map((h) => `<tr><td>${h.process}</td><td>${h.equipment_id || "-"}</td><td>${esc(h.worker_name || "-")}</td><td>${t(h.started_at)}</td><td>${h.work_min ?? "-"}</td><td>${fmt(h.in_qty)}</td><td>${fmt(h.loss_qty)}</td><td>${fmt(h.out_qty)}</td></tr>`).join("")}</table>` : '<div class="note">끝난 공정이 아직 없습니다</div>'}</div>`);
@@ -1000,16 +1002,18 @@
   }
   // 원장 박스: 지그 5개(LOT 5개)가 지금 어디에 있는지
   async function openBox(id, lots) {
-    const [load, done, [bx]] = await Promise.all([
+    const [load, done, [bx], off] = await Promise.all([
       rest(`v_heat_run_load?select=lot_id,equipment_id,seq,slot_no,carrier_id,cells,breaks,defects&box_id=eq.${enc(id)}`),
       rest(`v_work_done?select=lot_id,process,out_qty,loss_qty,started_at,ended_at&lot_id=in.(${lots.map((x) => `"${x.lot_id}"`).join(",")})`),
       rest(`raw_box?select=cust_box_no&box_id=eq.${enc(id)}`),
+      gone(`box_id=eq.${enc(id)}`),
     ]);
     const P = PROCESSES.map((p) => ({ p, d: done.filter((x) => x.process === p) })).filter((x) => x.d.length), mn = (a, k, f) => a.map((x) => x[k]).sort((x, y) => f * (new Date(x) - new Date(y)))[0];
-    drawer("원장 박스", id, `${kv([["고객 박스 번호", bx ? bx.cust_box_no : "-"], ["모델 · 수주", `${lots[0].model_id} · ${lots[0].order_no || "-"}`], ["지그 (LOT)", `${lots.length}개`], ["입고", t(lots[0].created_at)]])}
-      <div><h3>지그별</h3><table class="t"><tr><th>LOT</th><th>지금 공정</th><th>열처리</th><th>지그</th><th>파손</th><th>외관 불량</th></tr>${lots.map((l) => { const h = load.find((x) => x.lot_id === l.lot_id) || {}, q = S.queue.find((x) => x.lot_id === l.lot_id);
-        return `<tr class="clk" data-lot="${l.lot_id}"><td class="nw">${l.lot_id}</td><td>${l.status}${q ? " · " + (q.qhold ? "품질 HOLD" : q.work_status) : ""}</td><td class="nw">${h.equipment_id ? `${h.equipment_id} ${h.seq}순차${h.slot_no ? ` · ${h.slot_no}번 자리` : ""}` : "-"}</td><td>${h.carrier_id || "-"}</td><td>${h.cells ? fmt(h.breaks) : "-"}</td><td>${h.cells ? fmt(h.defects) : "-"}</td></tr>`; }).join("")}</table></div>
-      <div><h3>공정 이력 (지그 ${lots.length}개 합계)</h3>${P.length ? `<table class="t"><tr><th>공정</th><th>끝난 지그</th><th>첫 시작</th><th>마지막 종료</th><th>Loss</th><th>Out</th></tr>${P.map((x) => `<tr><td>${x.p}</td><td>${x.d.length} / ${lots.length}</td><td>${t(mn(x.d, "started_at", 1))}</td><td>${x.d.length === lots.length ? t(mn(x.d, "ended_at", -1)) : "-"}</td><td>${fmt(sum(x.d, (y) => y.loss_qty))}</td><td>${fmt(sum(x.d, (y) => y.out_qty))}</td></tr>`).join("")}</table>` : '<div class="note">끝난 공정이 아직 없습니다</div>'}</div>`);
+    const live = lots.length - off.length;
+    drawer("원장 박스", id, `${kv([["고객 박스 번호", bx ? bx.cust_box_no : "-"], ["모델 · 수주", `${lots[0].model_id} · ${lots[0].order_no || "-"}`], ["LOT (지그)", `${live}개${off.length ? ` · 입고 취소 ${off.length}개` : ""}`], ["입고", t(lots[0].created_at)]])}
+      <div><h3>LOT별 비교</h3><table class="t"><tr><th>LOT</th><th>지금 공정</th><th>열처리</th><th>지그</th><th>파손</th><th>외관 불량</th></tr>${lots.map((l) => { const h = load.find((x) => x.lot_id === l.lot_id) || {}, q = S.queue.find((x) => x.lot_id === l.lot_id);
+        return `<tr class="clk" data-lot="${l.lot_id}"><td class="nw">${l.lot_id}</td><td>${off.some((x) => x.lot_id === l.lot_id) ? "입고 취소" : l.status}${q ? " · " + (q.qhold ? "품질 HOLD" : q.work_status) : ""}</td><td class="nw">${h.equipment_id ? `${h.equipment_id} ${h.seq}순차${h.slot_no ? ` · ${h.slot_no}번 자리` : ""}` : "-"}</td><td>${h.carrier_id || "-"}</td><td>${h.cells ? fmt(h.breaks) : "-"}</td><td>${h.cells ? fmt(h.defects) : "-"}</td></tr>`; }).join("")}</table></div>
+      <div><h3>공정 이력 (LOT ${live}개 합계)</h3>${P.length ? `<table class="t"><tr><th>공정</th><th>끝난 LOT</th><th>첫 시작</th><th>마지막 종료</th><th>Loss</th><th>Out</th></tr>${P.map((x) => `<tr><td>${x.p}</td><td>${x.d.length} / ${live}</td><td>${t(mn(x.d, "started_at", 1))}</td><td>${x.d.length === live ? t(mn(x.d, "ended_at", -1)) : "-"}</td><td>${fmt(sum(x.d, (y) => y.loss_qty))}</td><td>${fmt(sum(x.d, (y) => y.out_qty))}</td></tr>`).join("")}</table>` : '<div class="note">끝난 공정이 아직 없습니다</div>'}</div>`);
     bindLots();
   }
 

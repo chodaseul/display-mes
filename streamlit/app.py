@@ -151,7 +151,7 @@ ROLE_COLOR = {"작업자": "#F0954A", "제조 반장": "#E8B84A", "생산관리"
 USE = {
     "overview": ("조회", []), "wip": ("조회", []), "hourly": ("조회", []), "lot": ("조회", []), "history": ("조회", []), "defect": ("조회", []), "trace": ("조회", []), "seats": ("조회", []), "spec": ("조회", []), "analysis": ("조회", []),
     "ready": ("작업자", [("작업자", "입구 카메라로 안전복 확인, 설비 작업 전 점검", "입력"), ("제조 반장", "카메라 고장 때 눈으로 확인", "승인"), ("보전", "점검 이상 조치", "입력")]),
-    "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고", "입력")]),
+    "receive": ("작업자", [("작업자", "고객 박스 번호 스캔 → 입고, 가공 전 등록 취소", "입력")]),
     "work": ("작업자", [("작업자", "LOT 스캔 → 시작 · 종료, HOLD", "입력")]),
     "trouble": ("작업자", [("작업자", "파편 제거, 바코드 수동 입력, 미배출 셀 회수, 파손 등록, 시간 초과 사유", "입력"), ("품질", "인접 셀 재확인", "입력"), ("보전", "미배출 셀 처리", "입력")]),
     "rework": ("작업자", [("작업자", "이전 QR 스캔 → REWORK LOT", "입력"), ("생산관리", "100셀이 안 찬 REWORK LOT 구성", "승인")]),
@@ -263,6 +263,42 @@ def page_title(eyebrow: str, title: str, sub: str = ""):
 def section(title: str, desc: str = ""):
     st.markdown(f'<div class="sec"><span class="bar"></span><span class="t">{title}</span><span class="d">{desc}</span></div>',
                 unsafe_allow_html=True)
+
+
+STACK_COLORS = ["#4C8DD6", "#5CC8A1", "#C98BDB", "#E8C547"]
+DEFECT_COLORS = {"스크래치": "#4C8DD6", "이물": "#F0954A", "이 나감 (칩핑)": "#5CC8A1", "얼룩": "#C98BDB", "필름 들뜸": "#E8C547", "필름 기포": "#E0708A", "필름 주름": "#4FC3D9",
+                 "필름 불량 (기타)": "#A3A9B5", "로봇이 놓침": "#DCE3EA", "파손": "#D9694F", "분실 (실물 없음)": "#6F7F8F"}
+
+
+def stacked_bars(df, x, y, by, xs, colors, pct=False, ytitle="셀", height=320, under=None):
+    """누적 막대: 칸마다 그 값, 맨 위에 합계를 적는다. 막대가 좁은 화면(폰)에서는 숫자를 세로로 눕힌다."""
+    d = df[df[y] > 0].copy()
+    d["_o"] = d[by].map({k: i for i, k in enumerate(colors)})
+    d = d.sort_values(["_o"])
+    d["_b"] = d.groupby(x)[y].cumsum()
+    d["_a"], d["_m"] = d["_b"] - d[y], d["_b"] - d[y] / 2
+    show = (lambda v: f"{v:.2f}%") if pct else (lambda v: f"{int(v):,}")
+    d["_t"] = d[y].map(show)
+    top = d.groupby(x).agg(합계=(y, "sum"), n=(y, "size")).reset_index()
+    top = top[top.n > 1]
+    top["_t"] = top["합계"].map(show)
+    peak = float(d["_b"].max())
+    px = alt.X(f"{x}:N", sort=xs, scale=alt.Scale(domain=xs, paddingInner=.22, paddingOuter=.1), title=None, axis=alt.Axis(labelAngle=0, labelOverlap=True))
+    need = max((len(v) for v in d["_t"]), default=1) * 6.2 + 4
+    wide, thin = (alt.expr(f"width / {len(xs)} {op} {need:.0f} ? 1 : 0") for op in (">=", "<"))
+    bars = alt.Chart(d).mark_bar(stroke="#0d1721", strokeWidth=1.5).encode(x=px, y=alt.Y("_a:Q", title=ytitle, scale=alt.Scale(domain=[0, peak * 1.18])), y2="_b:Q",
+        color=alt.Color(f"{by}:N", scale=alt.Scale(domain=[k for k in colors if k in set(d[by])], range=[c for k, c in colors.items() if k in set(d[by])]), legend=alt.Legend(orient="top", title=None, columns=3)),
+        tooltip=[x, by, alt.Tooltip("_t:N", title=ytitle)])
+    rows = -(-d[by].nunique() // 3)
+    height += 28 * (rows - 1)
+    size = d[y] / (peak * 1.18) * (height - 60 - 30 * rows)                                   # 칸의 높이 (px). 너무 얇으면 글자를 넣지 않는다
+    tip, mid = [x, by, alt.Tooltip("_t:N", title=ytitle)], dict(x=px, y="_m:Q", text="_t:N")
+    ink, top_ = dict(color="#0d1721", fontWeight=600), dict(x=px, y="합계:Q", text="_t:N")
+    text = [alt.Chart(d[size >= 13]).mark_text(fontSize=11, opacity=wide, **ink).encode(**mid, tooltip=tip),
+            alt.Chart(d[size >= need]).mark_text(fontSize=10, angle=270, opacity=thin, **ink).encode(**mid, tooltip=tip),
+            alt.Chart(top).mark_text(color="#dbe4ec", fontSize=11, dy=-8, opacity=wide).encode(**top_),
+            alt.Chart(top).mark_text(color="#dbe4ec", fontSize=10, angle=270, align="left", dx=4, opacity=thin).encode(**top_)]
+    return alt.layer(bars, *([under] if under is not None else []), *text).properties(height=height)
 
 
 def metric_row(values):
@@ -564,12 +600,15 @@ def page_overview():
     cards("l.model_id", MODEL_COLORS, "모델별 생산 요약")
     cards("h.equipment_id", FURNACE_COLORS, "열처리 호기별 생산 요약")
 
-    section("일자별 생산 Trend")
+    section("일자별 투입 수량", "열처리에 넣은 날 · 모델별 · 맨 위 숫자 = 하루 합계")
     tr = query("""select h.run_date as 일자, l.model_id as 모델, count(*) as 셀
                   from heat_run h join cell c on c.heat_run_id = h.heat_run_id join lot l on l.lot_id = c.lot_id
                   where h.run_date between %s and %s and (%s::text is null or l.model_id = %s) group by 1, 2 order by 1""", (d_from, d_to, m, m))
     if not tr.empty:
-        st.bar_chart(tr, x="일자", y="셀", color="모델", stack=True)
+        tr["일자"] = pd.to_datetime(tr["일자"]).dt.strftime("%m-%d")
+        st.altair_chart(stacked_bars(tr, "일자", "셀", "모델", list(tr["일자"].unique()), dict(zip(model_ids(), STACK_COLORS)), ytitle="투입 (셀)"), width="stretch")
+        explain("투입 = 넣은 셀 수 · 시간대별 생산량 = 그 시간에 끝난 양품 수 · 불량이 있으면 생산량이 투입보다 적습니다")
+        go_link("defect", "ov")
 
     section("현재 공정별 재공")
     wq = query("select process, work_status, count(*)::int n from v_work_queue where %s::text is null or model_id = %s group by 1, 2", (m, m))
@@ -1415,6 +1454,7 @@ def page_practice():
                               and (not exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id) or exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id and m.model_id = l.model_id)) and (l.status <> '열처리' or fn_recipe_now(x.equipment_id) = l.model_id)) as free
                     from raw_box r join lot l using (box_id) left join v_work_queue q on q.lot_id = l.lot_id left join process_history p on p.lot_id = l.lot_id and p.ended_at is null left join equipment e on e.equipment_id = p.equipment_id
                     where r.received_at >= %s order by l.lot_id""", (z.started_at[0],))
+    mine = mine[~mine.lot_id.isin(list(canceled_lots()))]
     section("직접 투입한 LOT", "하나만 끝까지 해 봐도 됩니다")
     if mine.empty:
         st.info("아직 넣은 LOT이 없습니다 → [원장 입고 입력]에서 고객 박스 번호를 넣고 입고하세요")
@@ -1901,6 +1941,50 @@ def page_receive():
     show_df(query("""select b.cust_box_no as "고객 박스 번호", q.box_id as "우리 박스 번호", count(*)::int as "LOT(지그)", sum(q.sheet_count)::int as "원장(장)", min(q.model_id) as 모델, min(q.created_at) as 입고시각
                      from v_work_queue q join raw_box b using (box_id) where q.process = '가공' and q.work_status = '대기' group by 1, 2 order by 6"""),
             "가공 대기 중인 박스가 없습니다.")
+    receive_cancel()
+
+
+def canceled_lots(box=None):
+    """입고를 취소한 LOT → (언제, 누가, 왜). DB에 아직 없으면 빈 것으로 본다"""
+    d = soft("""select x.lot_id, x.canceled_at, w.name, x.reason from lot_cancel x join worker w using (worker_id)""" + (" where x.box_id = %s" if box else ""), (box,) if box else None)
+    return {r.lot_id: (r.canceled_at, r.name, r.reason) for r in d.itertuples(index=False)} if len(d) else {}
+
+
+def receive_cancel():
+    if "n" not in soft("select count(*)::int as n from lot_cancel").columns:
+        return
+    st.divider()
+    section("입고 · LOT 등록 취소", "가공을 시작하기 전까지")
+    w = query("""select b.box_id, b.cust_box_no, b.model_id, l.lot_id, l.status = '가공' and not exists (select 1 from process_history h where h.lot_id = l.lot_id) as ok
+                 from raw_box b join lot l using (box_id) where b.box_id in (select q.box_id from v_work_queue q where q.process = '가공' and q.work_status = '대기') and not exists (select 1 from lot_cancel x where x.lot_id = l.lot_id)
+                 order by b.received_at desc, l.lot_id""")
+    if w.empty or not w.ok.any():
+        st.info("취소할 수 있는 박스가 없습니다 (가공을 시작한 LOT은 취소할 수 없습니다).")
+    else:
+        bi = w.drop_duplicates("box_id").set_index("box_id")
+        b = st.selectbox("박스", list(bi.index), index=None, placeholder="취소할 박스를 고르세요", format_func=lambda k: f"{k} | {bi.cust_box_no[k]} · {bi.model_id[k]}", key="rc_box", disabled=locked())
+        if b:
+            mine = w[w.box_id == b]
+            can, gone = mine[mine.ok].lot_id.tolist(), mine[~mine.ok].lot_id.tolist()
+            if gone:
+                st.warning(f"이미 시작한 LOT {len(gone)}개는 취소할 수 없습니다 · {', '.join(gone)}")
+            with st.form(f"receive_cancel_{b}"):
+                lots = st.multiselect("취소할 LOT (다 고르면 박스 통째로 취소)", can, default=can, key=f"rc_lots_{b}", disabled=locked())
+                c1, c2 = st.columns([1, 2])
+                ws = workers_of("제조")
+                who = c1.selectbox("취소하는 사람 [제조]", list(ws), index=None, placeholder="선택하세요", format_func=lambda k: ws[k], key=f"rc_who_{b}", disabled=locked())
+                why = c2.text_input("취소 사유 (필수)", placeholder="예: 수주를 잘못 고름", key=f"rc_why_{b}", disabled=locked())
+                if st.form_submit_button("등록 취소", type="primary", disabled=locked()):
+                    if not lots or not who or not why.strip():
+                        st.error("🔒 LOT, 취소하는 사람, 사유를 모두 입력해야 합니다")
+                    else:
+                        run("select fn_receive_cancel(%s, %s, %s, %s)", (b, lots, who, why), "{result}")
+        explain("취소하면 원장 재고, ERP, 수주 투입 수량에서 함께 빠집니다 · 박스를 통째로 취소하면 같은 고객 박스 번호로 다시 입고할 수 있습니다")
+    h = query("""select x.canceled_at as "취소 시각", x.box_id as "우리 박스 번호", x.cust_box_no as "고객 박스 번호", string_agg(right(x.lot_id, 2), ' ' order by x.lot_id) as "LOT", max(x.order_no) as 수주, max(w.name) as "취소한 사람", max(x.reason) as "취소 사유"
+                 from lot_cancel x join worker w using (worker_id) group by 1, 2, 3 order by 1 desc limit 20""")
+    if len(h):
+        with st.expander(f"취소 이력 (최근 {len(h)}건)"):
+            show_df(h)
 
 
 # =========================================================
@@ -2639,14 +2723,16 @@ def page_hourly():
         metric_row([(f"{proc} 실적", f"{total:,} 셀"), ("주간 (08~20시)", f"{dayq:,}"), ("야간 (20~08시)", f"{total - dayq:,}")])
         st.caption("이 날짜에는 생산계획이 없어 실적만 표시합니다")
     section(f"{proc} 시간당 목표와 실적", f"{day} 08시부터 · 주황 선 = 목표")
-    x = alt.X("시간대:N", sort=hours, scale=alt.Scale(domain=hours), title=None, axis=alt.Axis(labelAngle=0))
-    act, tgt = one[one["생산량"] > 0], by_h[by_h["목표"] > 0].reset_index().assign(시간대=lambda t: t.h.map(lambda i: hours[i]))
-    bars = alt.Chart(act).mark_bar(size=22).encode(x=x, y=alt.Y("sum(생산량):Q", title="생산량 (셀)"),
-        color=alt.Color("제품:N", scale=alt.Scale(domain=models, range=["#4C8DD6", "#5CC8A1", "#C98BDB", "#E8C547"][:len(models)]), legend=alt.Legend(orient="top", title=None)),
-        tooltip=["시간대", "제품", alt.Tooltip("sum(생산량):Q", title="실적", format=",")])
-    text = alt.Chart(act).mark_text(dy=-9, color="#dbe4ec").encode(x=x, y="sum(생산량):Q", text=alt.Text("sum(생산량):Q", format=","))
-    line = alt.Chart(tgt).mark_tick(color="#F0954A", thickness=3, size=34).encode(x=x, y="목표:Q", tooltip=["시간대", alt.Tooltip("목표:Q", format=",")])
-    st.altair_chart((bars + line + text).properties(height=300), width="stretch")
+    x = alt.X("시간대:N", sort=hours, scale=alt.Scale(domain=hours, paddingInner=.22, paddingOuter=.1), title=None, axis=alt.Axis(labelAngle=0, labelOverlap=True))
+    act, tgt = one.groupby(["시간대", "제품"], as_index=False)["생산량"].sum(), by_h[by_h["목표"] > 0].reset_index().assign(시간대=lambda t: t.h.map(lambda i: hours[i]))
+    line = alt.Chart(tgt).mark_tick(color="#F0954A", thickness=3, width={"band": 1}).encode(x=x, y="목표:Q", tooltip=["시간대", alt.Tooltip("목표:Q", format=",")])
+    if act["생산량"].sum():
+        bars = stacked_bars(act, "시간대", "생산량", "제품", hours, dict(zip(models, STACK_COLORS)), ytitle="생산량 (셀)", height=300, under=line)
+        st.altair_chart(bars, width="stretch")
+    elif len(tgt):
+        st.altair_chart(line.properties(height=300), width="stretch")
+    else:
+        st.info("이 날짜에는 목표와 실적이 없습니다.")
     # 누적: 시간마다 앞서는지 밀리는지
     cum = by_h.cumsum()
     procs = [p for p in LOT_PROCESSES if p != "세정"]
@@ -2685,25 +2771,40 @@ def box_history(box, n):
                         string_agg(distinct e.name, ', ') as 설비명, sum(p.in_qty)::int as 투입, sum(p.loss_qty)::int as 불량, sum(p.bgrade_qty)::int as "B급"
                  from process_history p join lot l using (lot_id) left join worker w using (worker_id) left join equipment e using (equipment_id)
                  where l.box_id = %s group by 1 order by 4""", (box,))
-    metric_row([("고객 박스 번호", b.cust_box_no), ("제품명", b.model_id), ("원장", f"{int(b.sheet_count)}장 · 지그 {n}개"), ("납기", str(b.due_date or "-")), ("출하", f"{int(b.shipped):,} 셀")])
+    off = canceled_lots(box)
+    if off:
+        at, who, why = next(iter(off.values()))
+        st.warning(f"입고 취소한 LOT {len(off)}개 · {', '.join(sorted(off))} · {pd.to_datetime(at).tz_convert('Asia/Seoul'):%m-%d %H:%M} {who} · {why}")
+    n -= len(off)
+    metric_row([("고객 박스 번호", b.cust_box_no), ("제품명", b.model_id), ("원장", f"{int(b.sheet_count) - 10 * len(off)}장 · LOT {n}개"), ("납기", str(b.due_date or "-")), ("출하", f"{int(b.shipped):,} 셀")])
+    if off and n == 0:
+        return
     route = [p for p in WIP_COLS if p != "세정"]
     rows = pd.concat([h, pd.DataFrame({"공정": [p for p in route if p not in set(h["공정"])]})], ignore_index=True)
     rows = rows.sort_values("공정", key=lambda c: c.map(WIP_COLS.index)).reset_index(drop=True)
-    rows["끝난 지그"] = [f"{int(d)} / {n}" if pd.notna(d) else "" for d in rows["done"]]
+    rows["끝난 LOT"] = [f"{int(d)} / {n}" if pd.notna(d) else "" for d in rows["done"]]
     for a, t in (("a", "첫 시작"), ("b", "마지막 종료")):
         rows[t] = pd.to_datetime(rows[a], utc=True).dt.tz_convert("Asia/Seoul").dt.strftime("%m-%d %H:%M")
-    num, cols = ["생산량", "투입", "불량", "B급"], ["공정", "끝난 지그", "첫 시작", "마지막 종료", "생산량", "작업자", "설비명", "투입", "불량", "B급"]
+    num, cols = ["생산량", "투입", "불량", "B급"], ["공정", "끝난 LOT", "첫 시작", "마지막 종료", "생산량", "작업자", "설비명", "투입", "불량", "B급"]
     rows[num] = rows[num].astype("Float64")
     text = [c for c in cols if c not in num]
     rows[text] = rows[text].astype(object).where(rows[text].notna(), "")
-    section(f"{box} 공정 이력", f"지그 {n}개 합계")
+    section(f"{box} 공정 이력", f"LOT {n}개 합계")
     st.dataframe(rows[cols].style.format("{:,.0f}", subset=num, na_rep=""), width="stretch", hide_index=True, placeholder="", height=38 + 35 * len(rows))
-    j = query("""select l.jig_no as 지그, l.lot_id as "LOT", l.status as "지금 위치", x.equipment_id as 열처리기, x.seq as 순차, x.slot_no as "로 자리", x.carrier_id as "지그 번호",
+    j = query("""select l.lot_id as "LOT", l.status as "지금 위치", x.equipment_id as 열처리기, x.seq as 순차, x.slot_no as "로 자리", x.carrier_id as "지그 번호",
                         (select count(*) from cell c where c.lot_id = l.lot_id)::int as 셀, coalesce(x.breaks, 0) as 파손, coalesce(x.defects, 0) as "외관 불량",
                         (select count(*) from cell c where c.lot_id = l.lot_id and c.status in ('출하', '반품'))::int as 출하
                  from lot l left join v_heat_run_load x on x.lot_id = l.lot_id where l.box_id = %s order by 1""", (box,))
-    section("지그별")
+    j["지금 위치"] = j["지금 위치"].mask(j["LOT"].isin(list(off)), "입고 취소")
+    j.insert(j.columns.get_loc("출하"), "불량(%)", (100 * (j["파손"] + j["외관 불량"]) / j["셀"].where(j["셀"] > 0)).astype(float).round(1))
+    section("LOT별 비교", "한 LOT만 불량이 많은지")
+    bad = j["파손"] + j["외관 불량"]
+    i, rest = int(bad.idxmax()), (bad.sum() - bad.max()) / max(1, len(j) - 1)
+    if len(j) > 1 and bad[i] >= 8 and bad[i] >= 3 * max(rest, 1):
+        where = f"{j['열처리기'][i]} 로 자리 {int(j['로 자리'][i])}" if pd.notna(j["로 자리"][i]) else "로 자리"
+        st.warning(f"**발견** {j['LOT'][i]}만 불량 {int(bad[i])}셀 · 나머지 LOT 평균 {rest:.0f}셀 → {where}와 이 LOT의 지그 번호부터 확인하세요")
     show_df(j)
+    explain("원장 박스 1개를 지그 5개에 나눠 담고, 지그 1개가 LOT 1개입니다 · LOT -1은 이 박스의 첫 번째 LOT이고, 가공부터 포장·출하까지 같은 번호로 갑니다")
 
 
 def page_lot_history():
@@ -2719,21 +2820,29 @@ def page_lot_history():
     if hit.empty:
         st.warning(f"'{kw}'에 맞는 {m + ' ' if m else ''}LOT이 없습니다.")
         return
+    gone = canceled_lots()
+    if gone:
+        whole = pd.Series(list(gone)).str.rsplit("-", n=1).str[0].value_counts()
+        hit["status"] = [("입고 취소" if whole.get(r.id, 0) >= r.n else r.status) for r in hit.itertuples()]
     hi = hit.set_index("id")
     lot = hit.id[0] if len(hit) == 1 or hit.id[0] == kw else c2.selectbox(
         f"맞는 것 {len(hit)}개{' (최근 30개)' if len(hit) == 30 else ''}", hit.id, format_func=lambda l: f"{l} | {hi.loc[l, 'model_id']} | {hi.loc[l, 'status']}", key="lh_pick")
     if hi.loc[lot, "box"]:
         nos = query("select jig_no from lot where box_id = %s order by 1", (lot,)).jig_no.astype(int).tolist()
         tail = kw.rsplit("-", 1)[-1]
-        first = f"지그 {tail}" if kw.startswith(lot + "-") and tail.isdigit() and int(tail) in nos else "박스 전체"
-        view = st.segmented_control("보기", ["박스 전체"] + [f"지그 {n}" for n in nos], default=first, key=f"lh_view_{lot}_{first}") or "박스 전체"
+        first = f"LOT -{tail}" if kw.startswith(lot + "-") and tail.isdigit() and int(tail) in nos else "박스 전체"
+        view = st.segmented_control("보기", ["박스 전체"] + [f"LOT -{n}" for n in nos], default=first, key=f"lh_view_{lot}_{first}") or "박스 전체"
         if view == "박스 전체":
             box_history(lot, len(nos))
             return
-        lot = f"{lot}-{view.split()[-1]}"
+        lot = f"{lot}{view.split()[-1]}"
     l = query("""select l.lot_id, l.model_id, l.lot_type, l.status, l.order_no, o.due_date,
                         (select count(*) from cell c where c.current_lot_id = l.lot_id and c.status in ('정상', '리워크', '출하'))::int good
                  from lot l left join sales_order o using (order_no) where l.lot_id = %s""", (lot,)).iloc[0]
+    if lot in gone:
+        at, who, why = gone[lot]
+        st.warning(f"**입고 취소** · {pd.to_datetime(at).tz_convert('Asia/Seoul'):%m-%d %H:%M} · {who} · {why}")
+        return
     h = query("""select p.process as 공정, p.status as 상태, p.started_at, p.ended_at, p.in_qty as 투입, p.loss_qty as 불량, p.bgrade_qty as "B급", p.out_qty as 생산량,
                         w.name as 작업자, e.name as 설비명, p.note as 비고,
                         round(extract(epoch from coalesce(p.ended_at, now()) - p.started_at) / 60 - p.hold_min)::int as "작업(분)"
@@ -2794,6 +2903,9 @@ def defect_summary(d_from, d_to):
                     from v_work_done where ended_at >= %s::date and ended_at < %s::date + 1""", (d_from, d_to))
     if m:
         rows, work = rows[rows["모델"] == m], work[work["모델"] == m]
+    heat = work[work["공정"] == "열처리"]
+    if kw:
+        heat = heat[heat["LOT"].str.contains(kw, regex=False)]
     if proc != "전체":
         rows, work = rows[rows["공정"] == proc], work[work["공정"] == proc]
     if kw:
@@ -2818,15 +2930,24 @@ def defect_summary(d_from, d_to):
         metrics.append(("가장 많은 불량", f"{names[0]} {int(cnt[names[0]].sum()):,}"))
     cnt = cnt.sort_index(ascending=by not in ("일자", "LOT"))
     metric_row(metrics)
+    base = heat if proc == "전체" else work
+    rate = cnt[names].div(base.groupby(by)["in_qty"].sum().reindex(cnt.index), axis=0).mul(100).dropna() if names and not (proc == "전체" and by == "설비") else pd.DataFrame()
+    if len(rate):
+        if by == "LOT":
+            rate = rate.loc[rate.sum(axis=1).sort_values(ascending=False).index[:12]]
+        elif by == "일자":
+            rate = rate.sort_index()
+        lab = [f"{k:%m-%d}" if by == "일자" else str(k).removeprefix("L-") for k in rate.index]
+        long = rate.set_axis(pd.Index(lab, name=by)).rename_axis(columns="불량").stack().rename("비율").reset_index()
+        section({"일자": "그날", "LOT": "LOT", "모델": "모델별", "설비": "설비별"}[by] + " 투입 대비 불량률 (%)", ("불량률 높은 12개 · " if by == "LOT" else "") + f"불량 이름마다 · 분모 = {'열처리' if proc == '전체' else proc}에 넣은 셀 · 맨 위 숫자 = 합계")
+        st.altair_chart(stacked_bars(long, by, "비율", "불량", lab, DEFECT_COLORS, pct=True, ytitle="불량률 (%)", height=340), width="stretch")
+    section("불량 개수")
     table = cnt.reset_index().rename(columns={"index": by})
     table.columns.name = None
     explain("숫자는 셀 개수입니다 · 줄을 누르면 그 줄의 불량 셀이 아래에 나옵니다 · B급으로 살린 셀도 불량 발생으로 세므로 Loss와 다를 수 있습니다")
     pick = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key=f"ds_{proc}_{by}",
                         column_config={**{c: st.column_config.NumberColumn(format="localized") for c in table.columns if c not in (by, "불량률(%)")},
                                        "불량률(%)": st.column_config.NumberColumn(format="%.2f")})
-    if names:
-        st.bar_chart(cnt[names].rename_axis(by).reset_index().astype({by: str}), x=by, y=names, y_label="셀", height=320,
-                     color=["#F0954A", "#4C8DD6", "#5CC8A1", "#C98BDB", "#E8C547", "#E06C75", "#7FB8C9", "#A3A9B5", "#8A6FD1"][:len(names)])
     sel = pick.selection.rows
     if sel and sel[0] < len(table):
         key = table.iloc[sel[0]][by]
