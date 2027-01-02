@@ -1,6 +1,6 @@
 -- =========================================================
 -- 065. 3개 조 교대 · 모델별 열처리 조건 · 잡체인지 스케줄표
---   · 교대: 주야 2교대를 A · B · C 3개 조가 돈다 (주간 2일 → 야간 2일 → 휴무 2일). 생산관리 · 생산기술 · 안전은 주간 고정
+--   · 교대: 주야 2교대를 A · B · C 3개 조가 돈다 (4일 일하고 2일 쉰다: 주간 4일 → 휴무 2일 → 야간 4일 → 휴무 2일). 생산관리 · 생산기술 · 안전은 주간 고정
 --   · 열처리: 로는 전용이 아니다. 모델마다 조건(온도 · 유지 시간)이 다르고, 로에 걸린 조건과 다른 모델은 투입이 막힌다
 --   · 잡체인지: 생산계획(날짜별 모델 박스 수) → 설비별 필요 대수 → 바꿀 설비와 시각. 시각이 되면 [보전]의 할 일이 된다
 --     고장으로 바로 지시하는 잡체인지(064)는 '비상'으로 그대로 쓴다
@@ -15,7 +15,7 @@ update worker set crew = case right(worker_id, 1) when '1' then 'A' when '2' the
 where worker_id in ('W-001', 'W-002', 'W-003', 'W-101', 'W-102', 'W-103', 'W-201', 'W-202', 'W-203', 'W-401', 'W-402', 'W-403') and crew is null;
 
 create or replace function fn_crew(p_at timestamptz) returns text language sql stable as $$          -- 그 시각에 일하는 조
-  select (case fn_shift_of(p_at) when '주간' then array['A', 'C', 'B'] else array['B', 'A', 'C'] end)[1 + (((fn_prod_day(p_at) - date '2027-01-02') % 6 + 6) % 6) / 2] $$;
+  select (case fn_shift_of(p_at) when '주간' then array['A', 'A', 'B', 'B', 'C', 'C'] else array['B', 'C', 'C', 'A', 'A', 'B'] end)[1 + (((fn_prod_day(p_at) - date '2027-01-02') % 12 + 12) % 12) / 2] $$;
 create or replace function fn_on(p_role text, p_at timestamptz default now()) returns text language sql stable as $$      -- 그 시각에 일하는 사람
   select worker_id from worker where active and role = p_role and (crew is null or crew = fn_crew(p_at)) order by crew nulls last, worker_id limit 1 $$;
 -- 알람 당직: 1차 보전 · 2차 반장 · 3차 생산관리. 당직표(duty_roster)에 그날 사람을 따로 적으면 그쪽이 먼저

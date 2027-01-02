@@ -4095,7 +4095,7 @@ def page_alarm():
     duty = soft("select * from v_duty_now order by call_level")
     section("지금 당직", f"{duty['shift'][0]} · {duty['crew'][0]}조" if len(duty) else "")
     show_df(duty.rename(columns={"call_level": "단계", "name": "당직자", "role": "역할"})[["단계", "당직자", "역할"]] if len(duty) else duty)
-    section("교대 편성", "주야 2교대 · 3개 조 · 주간 2일 → 야간 2일 → 휴무 2일")
+    section("교대 편성", "주야 2교대 · 3개 조 · 주간 4일 → 휴무 2일 → 야간 4일 → 휴무 2일")
     cal = soft("select * from v_crew_calendar order by day")
     if len(cal):
         cell = lambda c: f'<td style="background:{CREW_COLORS[c]};text-align:center;font-weight:600">{c}조</td>'
