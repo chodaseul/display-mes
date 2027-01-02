@@ -171,7 +171,7 @@ USE = {
     "line": ("생산기술", []),
     "fault": ("보전", [("작업자", "고장 접수", "입력"), ("보전", "고장 조치", "입력"), ("MES 담당자", "고장 분류 수정", "입력")]),
     "alarm": ("보전", [("보전", "알람 확인 → 조치 → 해제", "입력")]),
-    "jobchange": ("생산관리", [("생산관리", "잡체인지 지시, 되돌리기, 취소", "승인"), ("보전", "기구 교체 완료", "입력")]),
+    "jobchange": ("생산관리", [("생산관리", "날짜별 배분, 비상 지시, 취소", "승인"), ("보전", "기구 교체 완료", "입력"), ("작업자", "열처리 조건 변경 완료", "입력")]),
     "spare": ("보전", [("생산관리", "예비 설비 투입", "승인"), ("보전", "예비 설비 PM 완료", "입력"), ("품질", "예비 설비 품질", "승인")]),
     "furnace": ("보전", [("보전", "온도 이탈 조치 등록", "입력"), ("품질", "온도 이탈 HOLD 해제", "승인")]),
     "pad": ("보전", [("보전", "흡착 패드 교체", "입력")]),
@@ -387,8 +387,11 @@ def workers():
 
 
 def workers_of(*depts):
-    w = query("select worker_id, name from worker where active and dept = any(%s) order by worker_id", (list(depts),))
-    return dict(zip(w.worker_id, w.name))
+    """부서 사람들. 지금 근무 중인 조를 맨 위에 보여 준다"""
+    w = soft("select worker_id, name, crew, fn_crew(now()) as now_crew from worker where active and dept = any(%s) order by (crew is distinct from fn_crew(now()) and crew is not null), worker_id", (list(depts),))
+    if w.empty:
+        w = query("select worker_id, name, null::text as crew, '' as now_crew from worker where active and dept = any(%s) order by worker_id", (list(depts),))
+    return {i: n + (f" · {c}조" + (" 근무 중" if c == k else "") if c else "") for i, n, c, k in zip(w.worker_id, w.name, w.crew, w.now_crew)}
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -1401,7 +1404,7 @@ def page_practice():
     c1.success(f"⏸ 가상 공장이 멈춰 있습니다 · {till:%H:%M}에 저절로 다시 돕니다 ({int(z.left_min[0])}분 남음)")
     if c2.button("▶ 지금 다시 돌리기", width="stretch", disabled=locked()):
         run("select fn_sim_resume()", (), "{result}")
-    who = query("select worker_id, name from worker where worker_id = case fn_shift_of(now()) when '주간' then 'W-001' else 'W-002' end")
+    who = query("select worker_id, name from worker where worker_id = fn_on('작업자', now())")
     st.caption(f"작업자는 **{who.name[0]}** 를 고르세요 (이번 교대에 안전복 확인을 마친 사람입니다). 08시와 20시에 교대하므로, 그 시각을 넘기면 [작업 전 확인 입력]부터 하세요.")
     busy = query("""select p.equipment_id, e.name, p.process, p.lot_id, d.model_id,
                            case when fn_shard_blocked(p.equipment_id) then '파편' when fn_port_open(p.id) then '배출구' when fn_recheck_open(p.id) > 0 then '옆 셀' when fn_reject_open(p.id) > 0 then '배출' when fn_stop_since(p.id) is not null then '멈춤' when p.status = 'HOLD' then 'HOLD' else '' end as block from process_history p join equipment e using (equipment_id)
@@ -1409,7 +1412,7 @@ def page_practice():
     mine = query("""select l.lot_id, l.model_id, l.status, r.cust_box_no, r.box_id, q.work_status, e.name as equipment_name, coalesce(fn_lot_qhold(l.lot_id), false) as hold,
                            (select string_agg(x.name, ', ' order by x.equipment_id) from equipment x where x.process = l.status and x.active and x.status <> '정지' and not fn_shard_blocked(x.equipment_id) and not fn_sensor_blocked(x.equipment_id)
                               and not exists (select 1 from process_history h where h.equipment_id = x.equipment_id and h.ended_at is null and not (l.status = '열처리' and h.lot_id in (select b.lot_id from lot b where b.box_id = l.box_id)))
-                              and (not exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id) or exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id and m.model_id = l.model_id))) as free
+                              and (not exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id) or exists (select 1 from model_equipment m where m.equipment_id = x.equipment_id and m.model_id = l.model_id)) and (l.status <> '열처리' or fn_recipe_now(x.equipment_id) = l.model_id)) as free
                     from raw_box r join lot l using (box_id) left join v_work_queue q on q.lot_id = l.lot_id left join process_history p on p.lot_id = l.lot_id and p.ended_at is null left join equipment e on e.equipment_id = p.equipment_id
                     where r.received_at >= %s order by l.lot_id""", (z.started_at[0],))
     section("직접 투입한 LOT", "하나만 끝까지 해 봐도 됩니다")
@@ -1974,9 +1977,13 @@ def lot_process(proc):
                 pick = st.selectbox("재세정할 LOT", list(over.lot_id), disabled=locked())
                 if st.form_submit_button("재세정 보내기", type="primary", disabled=locked()):
                     run("select fn_reclean_send(%s)", (pick,), "{result}")
+    rc = soft("select equipment_id, model_id, round(temp_set)::int as temp from v_furnace_recipe").set_index("equipment_id") if proc == "열처리" else pd.DataFrame()
     eqs = query("""select e.equipment_id, e.name, e.status, e.models, e.kind, coalesce(p.lot_id, '') busy
                    from v_equipment e left join process_history p on p.equipment_id = e.equipment_id and p.ended_at is null and p.started_at > now() - interval '24 hours'
                    where e.process = %s and e.active order by 1""", (proc,)).drop_duplicates("equipment_id")
+    if len(rc):                                            # 열처리기는 전용이 아니라 지금 걸린 조건으로 가린다
+        eqs["name"] = [f"{n} · {rc.loc[i, 'model_id'].replace('DP-', '')} 조건 {rc.loc[i, 'temp']}℃" if i in rc.index else n for i, n in zip(eqs.equipment_id, eqs.name)]
+        explain("로에 걸린 조건과 다른 모델은 투입이 막힙니다 · 조건은 생산계획에 맞춰 [잡체인지 관리]의 스케줄표대로 바꿉니다")
     if proc == "세정":
         explain("REWORK LOT의 세정과, 필름포장 대기시간을 넘긴 LOT의 재세정을 합니다 · REWORK LOT은 [B급 · REWORK LOT 입력]에서 이전 QR을 전부 스캔해야 시작할 수 있습니다 (인터락)")
     if proc == "가공":
@@ -2555,7 +2562,7 @@ def page_plan():
         tb = sl.pivot(index=["no", "model_id", "kind"], columns="process", values="end_at")[[p for p in LOT_PROCESSES if p != "세정"]].reset_index()
         tb.columns.name = None
         show_df(tb.rename(columns={"no": "순번", "model_id": "제품명", "kind": "구분"}))
-    explain("투입 시각 + 공정 표준시간 + 설비 대수로 계산합니다 · 열처리 전용 호기가 하루 3순차라 A100은 6박스, B200은 3박스가 최대입니다 · 폐기 LOT 보충은 자동으로 더해집니다")
+    explain("투입 시각 + 공정 표준시간 + 설비 대수로 계산합니다 · 열처리기 1대가 하루 3박스라 그날 배정된 호기 수 × 3박스가 최대입니다 (배정은 [잡체인지 관리]) · 폐기 LOT 보충은 자동으로 더해집니다")
     st.divider()
     makeup_section()
     st.divider()
@@ -3467,52 +3474,124 @@ def page_stoplot():
                          from stop_lot s join worker o on o.worker_id = s.opinion_by left join worker a on a.worker_id = s.approved_by order by s.id desc limit 40"""), "아직 처리한 LOT이 없습니다.")
 
 
+CREW_COLORS = {"A": "rgba(127,179,240,.20)", "B": "rgba(111,211,160,.18)", "C": "rgba(240,194,74,.18)"}
+JCS_CSS = """<style>table.jcs{border-collapse:separate;border-spacing:2px;font-size:12px;white-space:nowrap}table.jcs th,table.jcs td{padding:5px 7px;border:0;border-radius:4px}
+table.jcs th{font-weight:600;opacity:.85;text-align:left}table.jcs th small{opacity:.7;font-weight:400}table.jcs td{text-align:center}table.jcs td.jc{outline:2px solid #F0954A;outline-offset:-2px;font-weight:700}table.jcs td.jc small{display:block;color:#F0954A;font-weight:600}</style>"""
+
+
+def jc_board(e, hp, plan):
+    """설비 × (날짜 · 주간/야간): 칸 색 = 그때 돌리는 제품, 주황 테두리 = 잡체인지"""
+    cr = soft("select * from v_crew_calendar order by day")
+    d0 = pd.Timestamp(cr.day.iloc[0]).tz_localize("Asia/Seoul")
+    last = pd.Timestamp(max(plan.plan_date)).tz_localize("Asia/Seoul") if len(plan) else d0
+    days = [d0 + pd.Timedelta(days=i) for i in range(min(8, max(2, (last - d0).days + 1)))]
+    cr = cr.astype({"day": str}).set_index("day")
+    head = "<tr><th rowspan=2>설비</th>" + "".join(f"<th colspan=2 style='text-align:center'>{d:%m-%d} {'월화수목금토일'[d.weekday()]}</th>" for d in days) + "</tr><tr>"
+    for d in days:
+        k = f"{d:%Y-%m-%d}"
+        for name, col in [("주간", "day_crew"), ("야간", "night_crew")]:
+            head += f"<th style='text-align:center'>{name}<br><small>{cr.loc[k, col] + '조' if k in cr.index else ''}</small></th>"
+    rows, run = "", hp[hp.status.isin(["예정", "교체 대기", "교체 완료"])].copy()
+    run["at"] = pd.to_datetime(run.done_at.where(run.status == "교체 완료", run.plan_at.fillna(run.ordered_at)), utc=True).dt.tz_convert("Asia/Seoul")
+    for x in e.itertuples():
+        mine = run[run.equipment_id == x.equipment_id].sort_values("at")
+        cells, cur = "", mine[mine["at"] < days[0] + pd.Timedelta(hours=8)].to_model.iloc[-1] if (mine["at"] < days[0] + pd.Timedelta(hours=8)).any() else (mine.from_model.iloc[0] if len(mine) else x.model_id)
+        for d in days:
+            for h in (8, 20):
+                a = d + pd.Timedelta(hours=h)
+                hit = mine[(mine["at"] >= a) & (mine["at"] < a + pd.Timedelta(hours=12))]
+                if len(hit):
+                    cur = hit.to_model.iloc[-1]
+                    tip = " / ".join(f"{r.from_model} → {r.to_model} · {r.status}" for r in hit.itertuples())
+                    cells += f"<td class='jc' title='{tip}' style='background:{MODEL_COLORS[cur][1]}'>⇄ {cur.replace('DP-', '')}<small>{'✓ ' if hit.status.iloc[-1] == '교체 완료' else ''}{hit['at'].iloc[-1]:%H:%M}</small></td>"
+                else:
+                    cells += f"<td style='background:{MODEL_COLORS[cur][1]}'>{cur.replace('DP-', '')}</td>"
+        rows += f"<tr><th>{x.name}</th>{cells}</tr>"
+    if len(plan):
+        pv = plan.pivot_table(index="plan_date", columns="model_id", values="lots", aggfunc="sum")
+        pv.index = pv.index.astype(str)
+        rows = "<tr><th>열처리 계획(박스)</th>" + "".join(f"<td colspan=2>{' · '.join(f'{m[3:]} <b>{int(v)}</b>' for m, v in pv.loc[f'{d:%Y-%m-%d}'].dropna().items()) if f'{d:%Y-%m-%d}' in pv.index else '발행 전'}</td>" for d in days) + "</tr>" + rows
+    st.markdown(f'<div style="overflow-x:auto"><table class="sm jcs">{head}</tr>{rows}</table></div>' + JCS_CSS, unsafe_allow_html=True)
+
+
 def page_jobchange():
-    page_title("Job change", "[생산관리] 잡체인지 관리", "지시 [생산관리] → 기구 교체 [보전] → 바꾼 제품 투입")
-    explain("지시한 순간부터 교체가 끝날 때까지 그 설비에는 LOT을 넣을 수 없습니다. 하던 LOT은 마저 끝냅니다")
-    explain("열처리기는 투입 계획이 로마다 정해져 있어 잡체인지하지 않습니다. 바꾸면 원래 제품 설비가 하나도 안 남는 경우도 막습니다")
-    e = soft("select * from v_job_equipment order by equipment_id")
-    if e.empty:
+    page_title("Job change", "[생산관리] 잡체인지 관리", "생산계획 → 스케줄표 → 교체 [보전] · 조건 변경 [제조] → 바꾼 제품 투입")
+    explain("생산계획의 날짜별 박스 수로 설비가 몇 대 필요한지 계산해, 모자란 제품으로 바꿀 설비와 시각을 정합니다. 계획이 바뀌면 아직 안 한 예정만 다시 짭니다")
+    explain("예정 시각이 되면 그 설비의 투입이 막히고 할 일이 뜹니다. 하던 LOT은 마저 끝냅니다")
+    explain("열처리기는 기구가 아니라 조건(온도 · 유지 시간)을 바꿉니다. 로에 걸린 조건과 다른 모델은 투입이 막힙니다")
+    explain("표의 날짜는 08시부터 다음 날 08시까지입니다. 밤 12시부터 들어가는 물량을 준비해야 해서 교체는 대개 전날 야간에 합니다")
+    e, hp = soft("select * from v_job_equipment order by equipment_id"), soft("select * from v_job_change order by coalesce(plan_at, ordered_at)")
+    rc = soft("select * from v_furnace_recipe order by equipment_id")
+    if e.empty or rc.empty:
         st.info("준비 중입니다.")
         return
-    wait = soft("select * from v_job_change where status = '교체 대기' order by id")
+    wait = hp[hp.status == "교체 대기"] if len(hp) else hp
+    todo = hp[hp.status == "예정"] if len(hp) else hp
+    done = hp[(hp.status == "교체 완료") & (pd.to_datetime(hp.done_at, utc=True) > pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=7))] if len(hp) else hp
+    late = done.late_min.dropna() if len(done) else []
+    metric_row([("지금 할 일", f"{len(wait)}건"), ("예정", f"{len(todo)}건"), ("최근 7일 교체", f"{len(done)}건 · {int(done.jc_min.sum()) if len(done) else 0}분"), ("계획보다 늦은 시간 (평균)", f"{max(0, round(sum(late) / len(late)))}분" if len(late) else "-")])
     for j in wait.itertuples():
+        heat = j.process == "열처리"
         with st.container(border=True):
-            st.markdown(f"**{j.name}** · {j.from_model} → **{j.to_model}** · {j.took_min}분째")
-            st.caption(f"{j.reason} · 교체 약 {int(j.jc_min or 0)}분")
+            st.markdown(f"**{j.name}** · {j.from_model} → **{j.to_model}** · {int(j.took_min)}분째" + ("" if j.kind == "계획" else " · 🚨 비상"))
+            st.caption(f"{j.reason} · {'조건 변경' if heat else '기구 교체'} 약 {int(j.jc_min or 0)}분")
             if isinstance(j.in_lot, str):
-                st.info(f"하던 LOT {j.in_lot} 작업이 끝나면 교체할 수 있습니다")
+                st.info(f"하던 LOT {j.in_lot} 작업이 끝나면 바꿀 수 있습니다")
             c1, c2 = st.columns([2, 1])
-            bj, pc = workers_of("보전"), workers_of("생산관리")
+            bj, pc = workers_of("제조" if heat else "보전"), workers_of("생산관리")
             with c1, st.form(f"jc_done_{j.id}"):
-                w = st.selectbox("교체한 사람 (보전)", list(bj), index=None, placeholder="선택하세요", format_func=lambda x: bj[x], disabled=locked())
-                note = st.text_input("교체 내용", placeholder="예: 지그 가이드 · 흡착 패드 교체, 시운전 확인", disabled=locked())
-                if st.form_submit_button("기구 교체 완료", type="primary", disabled=locked() or isinstance(j.in_lot, str)):
+                w = st.selectbox(f"바꾼 사람 ({'제조' if heat else '보전'})", list(bj), index=None, placeholder="선택하세요", format_func=lambda x: bj[x], disabled=locked())
+                note = st.text_input("바꾼 내용", placeholder="예: 조건 불러오기 · 온도 도달 확인" if heat else "예: 지그 가이드 · 흡착 패드 교체, 시운전 확인", disabled=locked())
+                if st.form_submit_button("조건 변경 완료" if heat else "기구 교체 완료", type="primary", disabled=locked() or isinstance(j.in_lot, str)):
                     run("select fn_job_change_done(%s, %s, %s)", (int(j.id), w, note), "{result}")
             with c2, st.form(f"jc_cancel_{j.id}"):
                 w = st.selectbox("담당자 (생산관리)", list(pc), format_func=lambda x: pc[x], disabled=locked())
                 note = st.text_input("취소 사유", disabled=locked())
                 if st.form_submit_button("지시 취소", disabled=locked()):
                     run("select fn_job_change_cancel(%s, %s, %s)", (int(j.id), w, note), "{result}")
-    section("지금 맡은 제품")
-    show_df(e.assign(상태=["잡체인지 중" if c else s for c, s in zip(e.changing, e.status)], 지금=e.model_id, 원래=e.home_model.fillna("-"), 교체=[f"{int(x or 0)}분" for x in e.jc_min])
-            .rename(columns={"process": "공정", "name": "설비", "지금": "지금 제품", "원래": "원래 제품", "교체": "교체 시간"})[["공정", "설비", "상태", "지금 제품", "원래 제품", "교체 시간"]])
-    section("잡체인지 지시")
-    ok = e[~e.changing & (e.status != "정지")].set_index("equipment_id")
-    c1, c2 = st.columns(2)
-    eq = c1.selectbox("설비", list(ok.index), format_func=lambda x: f"{ok.loc[x, 'name']} (지금 {ok.loc[x, 'model_id']})", disabled=locked(), key="jc_eq")
-    if eq:
-        with st.form("jc_order"):
-            pc, others = workers_of("생산관리"), [m for m in model_ids() if m != ok.loc[eq, "model_id"]]
-            c1, c2, c3 = st.columns([1, 1, 2])
-            to = c1.selectbox("바꿀 제품", others, disabled=locked())
-            w = c2.selectbox("지시한 사람 (생산관리)", list(pc), index=None, placeholder="선택하세요", format_func=lambda x: pc[x], disabled=locked())
-            why = c3.text_input("사유 (필수)", placeholder="예: 가공기 3호기 부품 교체 · 반나절 정지 예상", disabled=locked())
-            if st.form_submit_button("잡체인지 지시", type="primary", disabled=locked()):
-                run("select fn_job_change_order(%s, %s, %s, %s)", (eq, to, w, why), "{result}")
+    section("잡체인지 스케줄표", "칸 색 = 그때 돌리는 제품 · 주황 테두리 = 바꾸는 시각")
+    plan = soft("select plan_date, model_id, lots, frozen from v_plan_day where plan_date >= fn_prod_day(now()) order by 1, 2")
+    jc_board(pd.concat([e[["equipment_id", "name", "model_id"]], rc[["equipment_id", "name", "model_id"]]]).sort_values("equipment_id"), hp if len(hp) else pd.DataFrame(columns=["equipment_id", "status", "done_at", "plan_at", "ordered_at", "from_model", "to_model"]), plan)
+    if len(todo):
+        show_df(todo.assign(바꿀제품=todo.from_model.str[3:] + " → " + todo.to_model.str[3:], 근무=todo["shift"] + " " + todo.crew + "조", 담당=["[제조] 조건 변경" if p == "열처리" else "[보전] 기구 교체" for p in todo.process], 겹침=[f"⚠ {x}" if isinstance(x, str) else "-" for x in todo.overlap])
+                .rename(columns={"plan_at": "예정 시각", "name": "설비", "jc_min": "소요(분)", "reason": "이유 (계획 변화)", "바꿀제품": "바꿀 제품"})[["예정 시각", "근무", "설비", "바꿀 제품", "담당", "소요(분)", "겹침", "이유 (계획 변화)"]])
+    section("모델별 열처리 조건")
+    hr = soft("select * from heat_recipe order by model_id")
+    on = rc.groupby("model_id").name.agg(lambda x: ", ".join(n.replace("열처리 ", "") for n in x))
+    show_df(pd.DataFrame({"제품": hr.model_id, "온도": [f"{t:.0f}℃" for t in hr.temp_set.astype(float)], "올리기": [f"{x}분" for x in hr.up_min], "유지": [f"{x}분" for x in hr.hold_min], "식히기": [f"{x}분" for x in hr.cool_min], "지금 이 조건인 로": hr.model_id.map(on).fillna("-")}))
+    explain("열처리 조건의 숫자는 가정값입니다. 합은 표준시간 360분으로 같습니다")
+    pc = workers_of("생산관리")
+    with st.expander("날짜별 배분 바꾸기 [생산관리]"):
+        days = sorted({d for d, f in zip(plan.plan_date, plan.frozen) if not f}) if len(plan) else []
+        if not days:
+            st.info("확정 구간(오늘 · 내일) 뒤로 발행된 계획이 없습니다. 다음 주 계획은 금요일 14시에 발행합니다.")
+        else:
+            st.caption("열처리기 1대가 하루 3박스입니다. 그날 돌릴 제품을 바꾸면 생산계획과 스케줄표가 같이 바뀝니다")
+            with st.form("jc_mix"):
+                c1, c2, c3, c4 = st.columns(4)
+                d = c1.selectbox("날짜", days, format_func=lambda x: f"{x:%m-%d}", disabled=locked())
+                f = c2.selectbox("열처리기", list(rc.equipment_id), format_func=lambda x: dict(zip(rc.equipment_id, rc.name))[x], index=min(1, len(rc) - 1), disabled=locked())
+                m = c3.selectbox("돌릴 제품", list(hr.model_id), disabled=locked())
+                w = c4.selectbox("담당자 (생산관리)", list(pc), format_func=lambda x: pc[x], disabled=locked())
+                why = st.text_input("사유 (필수)", placeholder="예: B200 수주 증가", disabled=locked())
+                if st.form_submit_button("배분 바꾸고 스케줄 다시 짜기", type="primary", disabled=locked()):
+                    run("select fn_plan_furnace_set(%s, %s, %s, %s, %s)", (d, f, m, w, why), "{result}")
+    with st.expander("비상 잡체인지 지시 [생산관리]"):
+        st.caption("고장처럼 계획에 없던 일로 바로 바꿔야 할 때만 씁니다. 지시한 순간부터 투입이 막힙니다")
+        al = pd.concat([e[["equipment_id", "name", "status", "model_id", "changing"]], rc[["equipment_id", "name", "status", "model_id", "changing"]]])
+        ok = al[~al.changing & (al.status != "정지")].set_index("equipment_id")
+        eq = st.selectbox("설비", list(ok.index), format_func=lambda x: f"{ok.loc[x, 'name']} (지금 {ok.loc[x, 'model_id']})", disabled=locked(), key="jc_eq")
+        if eq:
+            with st.form("jc_order"):
+                c1, c2, c3 = st.columns([1, 1, 2])
+                to = c1.selectbox("바꿀 제품", [m for m in model_ids() if m != ok.loc[eq, "model_id"]], disabled=locked())
+                w = c2.selectbox("지시한 사람 (생산관리)", list(pc), index=None, placeholder="선택하세요", format_func=lambda x: pc[x], disabled=locked())
+                why = c3.text_input("사유 (필수)", placeholder="예: 가공기 3호기 부품 교체 · 반나절 정지 예상", disabled=locked())
+                if st.form_submit_button("비상 잡체인지 지시", type="primary", disabled=locked()):
+                    run("select fn_job_change_order(%s, %s, %s, %s)", (eq, to, w, why), "{result}")
     section("잡체인지 이력")
-    show_df(soft("""select j.ordered_at as 지시시각, j.name as 설비, j.from_model as 이전, j.to_model as 이후, j.reason as 사유, a.name as 지시, b.name as 교체, j.took_min as "걸린 시간(분)", j.status as 상태
-                    from v_job_change j join worker a on a.worker_id = j.ordered_by left join worker b on b.worker_id = j.done_by order by j.id desc limit 30"""), "아직 잡체인지한 적이 없습니다.")
+    show_df(soft("""select coalesce(j.plan_at, j.ordered_at) as 예정시각, j.done_at as 완료시각, j.name as 설비, j.from_model as 이전, j.to_model as 이후, j.kind as 구분, b.name as "바꾼 사람", j.late_min as "계획보다 늦은(분)", j.reason as 이유, j.status as 상태
+                    from v_job_change j left join worker b on b.worker_id = j.done_by where j.status in ('교체 완료', '취소') order by j.id desc limit 30"""), "아직 잡체인지한 적이 없습니다.")
 
 
 def page_spare():
@@ -3803,9 +3882,8 @@ def page_analysis():
     tabs = st.tabs(["열처리 호기 × 순차", "설비 보전 · MTTR", "지그 수명 × 파손", "일별 실적", "불량 예측 (결정트리)", "습도 × 필름 불량"])
 
     with tabs[0]:
-        section("열처리 회차별 외관 불량률", "열처리기마다 전용 제품이 있습니다")
-        df = query("select furnace, seq, cells, defects, defect_pct from v_defect_by_furnace_seq")
-        df = df[df.furnace.map(only) == md].reset_index(drop=True) if md else df
+        section("열처리 회차별 외관 불량률", "고른 제품을 돌린 회차만" if md else "")
+        df = query("select furnace, seq, cells, defects, defect_pct from v_defect_by_furnace_model where model_id = %s order by 1, 2", (md,)) if md else query("select furnace, seq, cells, defects, defect_pct from v_defect_by_furnace_seq")
         if not df.empty:
             df["회차"] = df.furnace + " · " + df.seq.astype(str) + "순차"
             st.bar_chart(df, x="회차", y="defect_pct", y_label="외관 불량률 (%)", color="#F0954A")
@@ -4014,11 +4092,15 @@ def page_alarm():
                 "아직 호출 기록이 없습니다. (상 알람만 텔레그램 호출)")
 
     st.divider()
-    section("금일 당직표")
-    show_df(query("""select d.shift as 근무, d.call_level as 단계, w.name as 당직자, w.role as 역할
-                     from duty_roster d join worker w using (worker_id)
-                     where d.duty_date = (select max(duty_date) from duty_roster where duty_date <= current_date)
-                     order by 1, 2"""))
+    duty = soft("select * from v_duty_now order by call_level")
+    section("지금 당직", f"{duty['shift'][0]} · {duty['crew'][0]}조" if len(duty) else "")
+    show_df(duty.rename(columns={"call_level": "단계", "name": "당직자", "role": "역할"})[["단계", "당직자", "역할"]] if len(duty) else duty)
+    section("교대 편성", "주야 2교대 · 3개 조 · 주간 2일 → 야간 2일 → 휴무 2일")
+    cal = soft("select * from v_crew_calendar order by day")
+    if len(cal):
+        cell = lambda c: f'<td style="background:{CREW_COLORS[c]};text-align:center;font-weight:600">{c}조</td>'
+        st.markdown('<div style="overflow-x:auto"><table class="sm jcs"><tr><th></th>' + "".join(f"<th>{d:%m-%d}<br><small>{'월화수목금토일'[d.weekday()]}</small></th>" for d in pd.to_datetime(cal.day)) + "</tr>"
+                    + "".join(f"<tr><th>{k}</th>{''.join(cell(c) for c in cal[col])}</tr>" for k, col in [("주간", "day_crew"), ("야간", "night_crew"), ("휴무", "off_crew")]) + "</table></div>" + JCS_CSS, unsafe_allow_html=True)
 
     st.divider()
     with st.expander("알람 시험 (텔레그램이 실제로 발송됩니다)"):

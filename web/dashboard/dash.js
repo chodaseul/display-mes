@@ -76,7 +76,7 @@
     const lotM = {}; R.queue.forEach((q) => { lotM[q.lot_id] = q.model_id; if (q.box_id) lotM[q.box_id] = q.model_id; });
     const byLot = (k) => (R[k] || []).filter((x) => !lotM[x.lot_id] || lotM[x.lot_id] === mdl);          // 모델 칸이 없는 것은 LOT으로 찾는다
     const keys = ["queue", "done", "doneToday", "doneYday", "bwait", "rlots", "stopl", "makeup", "repack", "plan", "planh", "pland", "late", "erpdiff", "insp", "holds"];
-    return { ...R, ...Object.fromEntries(keys.map((k) => [k, only(k)])), ...Object.fromEntries(["delay", "shard", "near", "port", "move", "rejo", "heats"].map((k) => [k, byLot(k)])), eq: R.eq.filter((e) => own(e.equipment_id)), furnace: R.furnace.filter((f) => own(f.furnace)) };
+    return { ...R, ...Object.fromEntries(keys.map((k) => [k, only(k)])), ...Object.fromEntries(["delay", "shard", "near", "port", "move", "rejo", "heats"].map((k) => [k, byLot(k)])), eq: R.eq.filter((e) => own(e.equipment_id)) };
   }
   function renderModels() {
     $("models").hidden = !MDL_TABS.includes(tab);
@@ -96,7 +96,8 @@
   const SPEC = () => "v_line_spec?select=*&order=model_id,ord";
   const EXTRA = {                                                       // 그 화면을 볼 때만 부르는 조회
     home: { spec: SPEC },
-    line: { spec: SPEC, leadt: () => "v_lead_time?select=*&order=model_id", leadp: () => "v_lead_process?select=model_id,process,work_min,wait_min" },
+    line: { spec: SPEC, leadt: () => "v_lead_time?select=*&order=model_id", leadp: () => "v_lead_process?select=model_id,process,work_min,wait_min",
+      sched: () => "v_job_change?select=id,equipment_id,name,process,from_model,to_model,status,kind,plan_at,done_at,jc_min,shift,crew,late_min,overlap,reason&kind=eq." + enc("계획") + "&plan_at=gte." + enc(new Date(Date.now() - 2 * 864e5).toISOString()) + "&status=neq." + enc("취소") + "&order=plan_at&limit=12" },
     quality: {
       insp: () => "v_defect_kind?select=model_id,defect_code,n&day=gte." + kstDate(-5),
       codes: () => "defect_code?select=defect_code,name",
@@ -123,7 +124,7 @@
   const SRC_NAME = { eq: "설비", jigs: "지그", queue: "재공 LOT", heats: "열처리", done: "작업 실적", daily: "일별 실적",
     alarms: "알람", stops: "정지 손실", resp: "알람 응답", calls: "알람 호출", furnace: "회차별 불량률", bwait: "B급 대기",
     rlots: "REWORK LOT", faults: "고장 접수", claims: "클레임", holds: "품질 HOLD", repack: "재포장", safety: "안전", match: "정합성", caught: "정합성", shard: "파편 제거", near: "인접 셀 확인", port: "설비 배출구", move: "AMR 운반", amr: "AMR", pause: "가상 공장", rejo: "자동 배출", rejr: "자동 배출", clean: "청소 주기", spare: "예비 설비", stopl: "멈춘 LOT", makeup: "보충 투입", erpdiff: "ERP 대조", ysplit: "셀 · 포장 수율", entry: "입력 방법", plan: "생산계획", late: "생산 지연", delay: "지연 담당", planh: "시간당 목표", pland: "날짜별 계획",
-    insp: "불량 기록", jobc: "잡체인지", spec: "라인 사양", leadt: "리드타임", leadp: "리드타임", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
+    insp: "불량 기록", jobc: "잡체인지", sched: "잡체인지 스케줄", recipe: "열처리 조건", duty: "당직", spec: "라인 사양", leadt: "리드타임", leadp: "리드타임", codes: "불량 코드", claimv: "클레임", envr: "온습도", envd: "일별 온습도", dotage: "청소 후 이물", temps: "열처리 온도", tstat: "열처리 온도", tev: "온도 이탈", robots: "로봇이 놓친 셀" };
   async function load() {
     const today = prodStart(0), yday = prodStart(-1);
     const fail = {};
@@ -138,12 +139,14 @@
       stops: "v_stop_loss?select=shift,stop_minutes,lost_cells,run_at&run_at=not.is.null",
       resp: "v_alarm_response?select=shift,ack_minutes&grade=eq." + enc("상") + "&acked_at=not.is.null",
       calls: "alarm?select=alarm_id,grade,equipment_id,message,status,call_level,occurred_at,acked_at&call_off=is.false&is_test=is.false&message=not.like." + enc("[시험]*") + "&grade=eq." + enc("상") + "&order=occurred_at.desc&limit=4",
-      furnace: "v_defect_by_furnace_seq?select=furnace,seq,cells,defects,defect_pct,refreshed_at&seq=lte.3",
+      furnace: (scoped() ? `v_defect_by_furnace_model?model_id=eq.${mdl}&` : "v_defect_by_furnace_seq?") + "select=furnace,seq,cells,defects,defect_pct,refreshed_at&seq=lte.3",
       bwait: "v_bgrade_wait?select=model_id,cells,oldest,ready,to_full,due_at,overdue,age_days&order=model_id",
       rlots: "v_rework_lot?select=lot_id,model_id,status,created_at,cells,scanned,shipped,bgrade_again,scrapped,from_lots,carrier_id,early_by,early_reason&order=created_at.desc&limit=12",
       faults: "fault_report?select=report_id,equipment_id,comment,category,team,urgency,reported_at,status,safety,human,safety_words,alarm_id,acted_at&status=neq." + enc("완료") + "&order=human.desc,safety.desc,reported_at.desc&limit=40",
       claims: "claim?select=claim_id,status,received_at,cause_type&status=neq." + enc("종결"),
       holds: "v_quality_hold?select=hold_id,claim_id,reason,lot_id,model_id,lot_status,kind,cells,held_at&released_at=is.null&order=held_at.desc",
+      recipe: "v_furnace_recipe?select=equipment_id,model_id,temp_set",
+      duty: "v_duty_now?select=call_level,shift,crew,name&order=call_level",
       jobc: "v_job_change?select=id,equipment_id,name,from_model,to_model,reason,ordered_at,in_lot,took_min,jc_min&status=eq." + enc("교체 대기"),
       spare: "v_spare?select=equipment_id,name,process,state,next_dept,reason,approved_at,pm_at,qa_at,main_id,main_name,main_status,main_stop_at,prep_min",
       stopl: "v_stop_lot?select=process_id,lot_id,model_id,process,equipment_id,equipment_name,stop_at,cells,state,next_dept,reason&order=stop_at",
@@ -188,6 +191,7 @@
     const t0 = new Date(today).getTime();                     // 시각은 글자가 아니라 시간값으로 비교 (+09:00 / Z 섞임)
     const doneToday = D.done.filter((d) => new Date(d.ended_at).getTime() >= t0);
     const doneYday = D.done.filter((d) => new Date(d.ended_at).getTime() < t0);
+    D.recipe.forEach((r) => { const e = D.eq.find((x) => x.equipment_id === r.equipment_id); if (e) { e.models = r.model_id; e.recipe = Math.round(r.temp_set); } });      // 열처리기는 지금 걸린 조건의 모델로 본다
     setLine(D.eq);
     RAW = { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, (RAW && RAW[k]) || []])), ...D, loaded: { ...((RAW && RAW.loaded) || {}), [at]: true }, lotHeat, doneToday, doneYday, callRows, fail, at: new Date() };
     S = scoped() ? pick(RAW) : RAW;
@@ -217,7 +221,7 @@
       if (S.fail.done) $("trendNote").innerHTML = "";
       part("kpis", [], renderKpis); part("match", ["match", "caught"], renderMatch); part("flow", ["eq", "queue"], renderFlow); part("plan", ["plan", "planh", "late"], renderPlan); part("trend", ["done", "planh"], renderTrend); part("daily", ["daily"], renderDaily);
     } else if (tab === "line") {
-      part("spec", ["spec"], renderSpec); part("line", ["eq", "queue"], renderLine); part("loops", [], renderLoops);
+      part("spec", ["spec"], renderSpec); part("sched", ["sched"], renderSched); part("line", ["eq", "queue"], renderLine); part("loops", [], renderLoops);
     } else if (tab === "quality") {
       part("quality", ["furnace"], renderQuality); part("defects", ["insp"], renderDefects); part("yield", ["ysplit"], renderYield);
       part("claims", ["claimv"], renderClaims); part("rejr", ["rejr"], renderReject); part("loopsB", [], renderLoopB);
@@ -412,6 +416,14 @@
     $("spec").querySelectorAll(".ln").forEach((el) => (el.onclick = () => openProcess(el.dataset.p)));
   }
 
+  // 잡체인지 스케줄표: 생산계획에서 나온 교체 시각
+  function renderSched() {
+    $("sched").innerHTML = S.sched.length ? `<div class="tw"><table class="t"><tr><th>예정</th><th>근무</th><th>설비</th><th>바꿀 제품</th><th>담당</th><th>소요</th><th>상태</th></tr>${S.sched.map((r) => {
+      const ht = r.process === "열처리", st = r.status === "교체 완료" ? `완료 ${t(r.done_at)}${r.late_min > 15 ? ` · <span style="color:var(--warn)">${dur(r.late_min)} 늦음</span>` : ""}` : r.status === "교체 대기" ? '<b style="color:var(--warn)">지금 할 일</b>' : "예정";
+      return `<tr class="clk" data-eq="${r.equipment_id}" title="${esc(r.reason)}"><td class="nw">${t(r.plan_at)}</td><td class="nw">${r.shift} ${r.crew}조</td><td class="nw">${esc(r.name)}</td><td class="nw"><em class="md ${mcls(r.from_model)}">${mshort(r.from_model)}</em> → <em class="md ${mcls(r.to_model)}">${mshort(r.to_model)}</em></td><td class="nw">${ht ? "[제조] 조건" : "[보전] 기구"}</td><td>${r.jc_min}분</td><td class="nw">${st}${r.overlap ? ` · ⚠ ${esc(r.overlap)}와 겹침` : ""}</td></tr>`; }).join("")}</table></div>` : '<div class="empty">이번 계획에는 바꿀 설비가 없습니다</div>';
+    $("sched").querySelectorAll("tr[data-eq]").forEach((tr) => (tr.onclick = () => openEquip(tr.dataset.eq)));
+  }
+
   // 종합: 공정 한눈에
   function renderFlow() {
     $("flow").innerHTML = LINE.map((L, i) => {
@@ -427,9 +439,8 @@
   // ---------------------------------------------------------------- 상단 교대
   function renderShift() {
     const h = nowHour(), day = h >= 8 && h < 20;
-    const on = day ? ["W-101", "W-201"] : ["W-102", "W-202"];
-    const nm = (id) => (workers[id] || {}).name || id;
-    $("shift").innerHTML = `<span>근무 <b>${day ? "주간 08–20" : "야간 20–08"}</b></span><span>1차 <b>${esc(nm(on[0]))}</b></span><span>2차 <b>${esc(nm(on[1]))}</b></span><span>3차 <b>${esc(nm("W-301"))}</b></span>`;
+    const d = S ? S.duty : [], nm = (l) => esc((d.find((x) => x.call_level === l) || {}).name || "-");
+    $("shift").innerHTML = `<span>근무 <b>${day ? "주간 08–20" : "야간 20–08"}${d.length ? ` · ${d[0].crew}조` : ""}</b></span><span>1차 <b>${nm(1)}</b></span><span>2차 <b>${nm(2)}</b></span><span>3차 <b>${nm(3)}</b></span>`;
   }
 
   // ---------------------------------------------------------------- ① 오늘 생산
@@ -582,7 +593,7 @@
         const line2 = w ? `<small>${st === "HOLD" ? "HOLD" : e.status === "정지" ? `정지 · ${(S.stopl.find((x) => x.lot_id === w.lot_id) || {}).state || "의견 대기"}` : left ? `${dur(left)} 남음` : "곧 종료"}</small>` : "";
         const head = w ? `<span>${no}${chip}<strong>${pct}%</strong></span>${line2}` : `<span>${no}${e.models && !e.spare ? `<em class="md ${mcls(e.models)}">${mshort(e.models)}</em>` : ""}${st === "가동" ? "비어 있음" : st}</span>`;
         list.push({ id, proc: L.p, models: e.models || null, spare: !!e.spare, dead: dead(e), off: standby(e), head, wait: waits[id] || 0, run: !!w && w.work_status === "진행",
-          name: `${e.name} · ${dead(e) ? "미사용" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`, status: st,
+          name: `${e.name} · ${dead(e) ? "미사용" : e.spare ? "예비" : e.recipe ? `${mshort(e.models)} 조건 ${e.recipe}℃` : e.models ? mshort(e.models) + " 전용" : "공용"}`, status: st,
           lampCls: standby(e) ? "idle" : e.status !== "가동" ? LAMP[e.status] : w ? (w.work_status === "HOLD" ? "warn" : "ok") : "idle",
           late: !!w && S.late.some((x) => x.lot_id === w.box_id), jigs: w ? (h ? (w.jig_no ? ws.length : 5) : 1) : 0, lot: w ? (h ? boxOf(w.lot_id) : w.lot_id) : null, seq: h ? h.seq : null, pct, left: w ? (st === "HOLD" ? "HOLD 중" : `${dur(el)} 경과 · ${dur(left)} 남음`) : "" });
       });
@@ -712,7 +723,7 @@
       if (r.state !== "예비 대기") ex.push({ g: "중", tag: "예비기", t: `${r.name} · ${r.state}`, d: r.state === "투입 중" ? `${r.main_name} 대신 가동 · ${r.main_status === "정지" ? "주 설비 정지 중" : "주 설비 복구됨 · [생산관리] 예비 대기 전환"}` : `다음은 [${r.next_dept}] · 사유 ${r.reason}`, go, rank: 1 });
       else if (r.main_status === "정지") ex.push({ g: "중", tag: "예비기", t: `${r.name} 투입 검토 [생산관리]`, d: `${r.main_name} 정지 ${r.main_stop_at ? mins(r.main_stop_at) + "분째" : ""} · 준비에 약 ${r.prep_min}분, 그보다 오래 걸릴 고장이면 승인`, go, rank: 1 });
     });
-    (S.jobc || []).forEach((r) => ex.push({ g: "중", tag: "잡체인지", t: `${r.name} · ${mshort(r.from_model)} → ${mshort(r.to_model)}`, d: `${r.in_lot ? `${r.in_lot} 작업이 끝나면 [보전] 기구 교체` : `다음은 [보전] 기구 교체 · 약 ${r.jc_min}분`} · 지시 ${dur(Math.max(0, r.took_min))}째 · 그동안 투입 막힘`, go: () => openEquip(r.equipment_id), rank: 2 }));
+    (S.jobc || []).forEach((r) => ex.push({ g: "중", tag: "잡체인지", t: `${r.name} · ${mshort(r.from_model)} → ${mshort(r.to_model)}`, d: `${r.in_lot ? `${r.in_lot} 작업이 끝나면 ` : "다음은 "}${r.equipment_id.startsWith("HT") ? "[제조] 조건 변경" : "[보전] 기구 교체"}${r.in_lot ? "" : ` · 약 ${r.jc_min}분`} · 지시 ${dur(Math.max(0, r.took_min))}째 · 그동안 투입 막힘`, go: () => openEquip(r.equipment_id), rank: 2 }));
     S.stopl.filter((r) => r.state !== "계속 진행").forEach((r) => ex.push({ g: "중", tag: "멈춘 LOT", t: `${r.lot_id} · ${r.equipment_name} 안에 ${fmt(r.cells)}셀`,
       d: r.state === "승인 대기" ? `[생산기술] 폐기 의견 → [품질] 승인 대기 · ${r.reason}` : `[생산기술] 의견 대기 (폐기 / 계속)${r.stop_at ? ` · ${dur(Math.max(0, mins(r.stop_at)))}째` : ""}`, go: () => openEquip(r.equipment_id), rank: 1 }));
     S.safety.filter((r) => !r.detail.startsWith("조치 대기")).forEach((r) => ex.push({ g: r.kind === "횡단보도" ? "하" : "중", tag: r.kind, t: r.title, d: `${r.detail} · 다음은 [${r.next_dept}] · ${t(r.at)}`, go: () => openSafety(r), rank: r.kind === "횡단보도" ? 4 : 1 }));
@@ -959,7 +970,7 @@
     ]);
     const cur = S.queue.filter((q) => q.equipment_id === id && q.work_status !== "대기");
     const d = S.doneToday.filter((x) => x.equipment_id === id);
-    drawer("Equipment", `${e.name} (${id})`, `${kv([["상태", standby(e) ? `<span style="color:var(--mut)">${dead(e) ? "미사용" : (spareOf(id) || {}).state || "예비 대기"}</span>` : `<span style="color:var(--${LAMP[e.status] || "ok"})">${e.status}</span>`], ["공정", `${e.process} · ${dead(e) ? "안 씀" : e.spare ? "예비" : e.models ? mshort(e.models) + " 전용" : "공용"}`], ["오늘 처리", `${d.length} LOT · ${fmt(sum(d, (x) => x.out_qty))}셀`]])}
+    drawer("Equipment", `${e.name} (${id})`, `${kv([["상태", standby(e) ? `<span style="color:var(--mut)">${dead(e) ? "미사용" : (spareOf(id) || {}).state || "예비 대기"}</span>` : `<span style="color:var(--${LAMP[e.status] || "ok"})">${e.status}</span>`], ["공정", `${e.process} · ${dead(e) ? "안 씀" : e.spare ? "예비" : e.recipe ? `${mshort(e.models)} 조건 ${e.recipe}℃` : e.models ? mshort(e.models) + " 전용" : "공용"}`], ["오늘 처리", `${d.length} LOT · ${fmt(sum(d, (x) => x.out_qty))}셀`]])}
       ${S.stopl.filter((r) => r.equipment_id === id).map((r) => `<div><h3>멈춘 설비 안의 LOT · ${r.state}</h3><div class="note">${r.lot_id} · ${fmt(r.cells)}셀 · ${r.next_dept ? `다음은 [${r.next_dept}] ${r.state === "승인 대기" ? "폐기 승인" : "의견 (폐기 / 계속)"}` : "복구되면 이어서 작업"}${r.reason ? `<br>근거 · ${esc(r.reason)}` : ""}</div></div>`).join("")}
       ${e.spare ? spareSteps(id) : dead(e) ? '<div class="note">보유한 설비지만 지금 구성(12대)에서는 쓰지 않습니다 · LOT을 넣으면 DB가 막습니다</div>' : ""}
       ${cur.length ? `<div><h3>작업 중</h3><table class="t"><tr><th>LOT</th><th>상태</th><th>작업자</th><th>경과</th></tr>${byBox(cur).map((c) => `<tr class="clk" data-lot="${c.lot_id}"><td class="nw">${c.label}</td><td>${c.work_status}</td><td>${c.worker_name || "-"}</td><td>${dur(c.elapsed_min)}</td></tr>`).join("")}</table></div>` : '<div class="note">지금 작업 중인 LOT 없음</div>'}
