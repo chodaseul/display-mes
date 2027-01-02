@@ -163,7 +163,7 @@ USE = {
     "ship": ("생산관리", [("생산관리", "재포장 지시", "입력"), ("생산관리", "출하 취소", "승인")]),
     "claim": ("품질", [("품질", "반품 QR 조회, 클레임 접수, 원인 · 조치 입력, 종결", "입력"), ("품질", "반품 입고, HOLD 해제", "승인")]),
     "match": ("품질", [("작업자", "수량 불일치 LOT 재확인", "입력"), ("품질", "수량 불일치 HOLD 해제", "승인")]),
-    "stoplot": ("품질", [("생산기술", "정지 LOT 폐기 / 계속 의견", "입력"), ("품질", "정지 LOT 폐기", "승인")]),
+    "stoplot": ("품질", [("생산기술", "정지 LOT 폐기 / 계속 / 재투입 의견", "입력"), ("생산관리", "재투입할 설비 배정 ([반장]도 가능)", "입력"), ("품질", "정지 LOT 폐기", "승인")]),
     "mix": ("품질", [("품질", "회차 혼적 예외", "승인")]),
     "clean": ("품질", [("작업자", "청소 완료, 미루기 요청", "입력"), ("보전", "청소 완료", "입력"), ("품질", "미루기, 주기 변경", "승인")]),
     "stdtime": ("생산기술", [("생산기술", "공정별 여유율 변경", "입력")]),
@@ -1076,7 +1076,7 @@ def page_pad():
 # =========================================================
 OVER_REASON = ["종료를 늦게 찍음", "설비 정지", "파편 · 재확인", "자재 · 지그 대기", "작업이 오래 걸림"]
 OVER_GO = {"종료 확인 필요": ("실물이 끝났으면 LOT을 다시 찍어 종료", "work"), "설비 정지": ("보전이 조치 중인지 확인", "fault"), "파편 치우기": ("파편을 치우고 세 곳 확인", "robot"), "옆 셀 확인": ("깨진 자리 옆 셀 다시 보기", "robot"),
-           "못 뺀 셀": ("셀을 꺼내고 QR 찍기", "reject"), "배출구 지그 확인": ("배출구에 있는 지그 번호 찍기", "port"), "멈춘 LOT 의견": ("계속 / 폐기 의견 등록", "stoplot"), "멈췄다 다시 돎": ("멈춘 만큼 늦어진 것이라 기다리면 됨", "work")}
+           "못 뺀 셀": ("셀을 꺼내고 QR 찍기", "reject"), "배출구 지그 확인": ("배출구에 있는 지그 번호 찍기", "port"), "멈춘 LOT 의견": ("폐기 / 계속 / 재투입 의견 등록", "stoplot"), "멈췄다 다시 돎": ("멈춘 만큼 늦어진 것이라 기다리면 됨", "work")}
 
 
 def time_bars(d) -> str:
@@ -3551,9 +3551,10 @@ def page_line():
 # 설비 정지 대응: 멈춘 설비 안의 LOT (생산기술 의견 → 품질 승인) + 예비 설비 (생산관리 승인 → 보전 PM → 품질 승인 → 투입 → 예비 대기)
 # =========================================================
 def page_stoplot():
-    page_title("Stopped lot", "[품질] 정지 설비 LOT 판정 관리", "[생산기술] 의견 → 폐기면 [품질] 승인")
+    page_title("Stopped lot", "[품질] 정지 설비 LOT 판정 관리", "폐기 · 계속 · 다른 설비로 다시 투입")
     explain("설비가 복구된 뒤에도 의견이 있어야 작업을 끝낼 수 있습니다")
     sl = query("select * from v_stop_lot order by stop_at")
+    can_move = "ok" in (x := soft("select to_regproc('fn_stop_reassign') is not null as ok")).columns and bool(x.ok[0])
     if sl.empty:
         st.success("판단을 기다리는 LOT이 없습니다.")
     for r in sl.itertuples():
@@ -3575,7 +3576,28 @@ def page_stoplot():
                             st.error("🔒 승인자와 확인 내용을 모두 입력해야 합니다")
                         else:
                             run("select fn_stop_approve(%s, %s, %s, %s)", (r.lot_id, w, ok, note), "{result}")
-            else:
+                continue
+            if r.state == "설비 배정 대기":
+                st.warning(f"**[생산기술] 다른 설비로 다시 투입** · {r.reason}")
+                tg = query("select * from fn_stop_targets(%s)", (r.lot_id,))
+                good = tg[tg.ok.astype(bool)].set_index("equipment_id").name.to_dict() if len(tg) else {}
+                for x in (tg[~tg.ok.astype(bool)] if len(tg) else tg).itertuples():
+                    st.caption(f"🔒 {x.name} · {x.why}")
+                if good:
+                    pm = query("select worker_id, name from worker where active and (dept = '생산관리' or role = '반장') order by (worker_id = fn_on('반장', now())) desc, worker_id").set_index("worker_id").name.to_dict()
+                    with st.form(f"stop_mv_{r.process_id}"):
+                        c1, c2 = st.columns(2)
+                        eq = c1.selectbox("보낼 설비", list(good), index=None, placeholder="선택하세요", format_func=lambda k: good[k], disabled=locked())
+                        w = c2.selectbox("배정하는 사람 [생산관리] · [반장]", list(pm), index=None, placeholder="선택하세요", format_func=lambda k: pm[k], disabled=locked())
+                        if st.form_submit_button("설비 배정 · 다시 투입", type="primary", disabled=locked()):
+                            if not eq or not w:
+                                st.error("🔒 보낼 설비와 배정하는 사람을 모두 골라야 합니다")
+                            else:
+                                run("select fn_stop_reassign(%s, %s, %s)", (r.lot_id, eq, w), "{result}")
+                else:
+                    st.info("지금 보낼 수 있는 설비가 없습니다 → 예비 설비를 먼저 투입하거나, 아래에서 의견을 바꾸세요")
+                    go_link("spare", f"st{r.process_id}")
+            with st.expander("의견 바꾸기 [생산기술]") if r.state == "설비 배정 대기" else st.container():
                 if r.state == "계속 진행":
                     st.info(f"계속 진행으로 판단했습니다 · {r.reason} · 이제 작업을 끝낼 수 있습니다. 상황이 바뀌면 다시 판단할 수 있습니다.")
                 ts = workers_of("생산기술")
@@ -3583,7 +3605,10 @@ def page_stoplot():
                     c1, c2 = st.columns([1, 2])
                     w = c1.selectbox("의견 (생산기술)", list(ts), index=None, placeholder="선택하세요", format_func=lambda x: ts[x], disabled=locked())
                     why = c2.text_input("근거 (필수)", placeholder="예: 이송 중 멈춰 셀 손상 우려 · 정상과 구분 어려움", disabled=locked())
-                    op = st.radio("판단", ["폐기", "계속"], horizontal=True, captions=["[품질] 승인으로 넘어갑니다", "복구 후 이어서 작업합니다"], disabled=locked())
+                    ops = {"폐기": "[품질] 승인으로 넘어갑니다", "계속": "복구되면 그 설비에서 이어서 작업합니다"}
+                    if can_move and r.process != "열처리":
+                        ops["재투입"] = "다른 설비로 옮깁니다 · [생산관리] 또는 [반장]이 설비 배정"
+                    op = st.radio("판단", list(ops), horizontal=True, captions=list(ops.values()), disabled=locked())
                     if st.form_submit_button("의견 올리기", type="primary", disabled=locked()):
                         if not w or not why.strip():
                             st.error("🔒 의견을 낸 사람과 근거를 모두 입력해야 합니다")
@@ -3591,7 +3616,7 @@ def page_stoplot():
                             run("select fn_stop_opinion(%s, %s, %s, %s)", (r.lot_id, w, op, why), "{result}")
     with st.expander("처리 이력"):
         show_df(query("""select s.opinion_at as 의견시각, s.lot_id as "LOT", s.equipment_id as 설비, s.opinion as 의견, o.name as "의견 낸 사람", s.reason as 근거,
-                                s.status as 결과, a.name as 승인자, s.approve_note as "확인 내용", s.scrapped as "폐기 셀"
+                                s.status as 결과, a.name as "승인 · 배정", s.approve_note as "확인 내용", s.scrapped as "폐기 셀"
                          from stop_lot s join worker o on o.worker_id = s.opinion_by left join worker a on a.worker_id = s.approved_by order by s.id desc limit 40"""), "아직 처리한 LOT이 없습니다.")
 
 
