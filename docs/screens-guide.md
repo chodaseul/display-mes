@@ -106,19 +106,19 @@
 | [MES 담당자] 공정 모의 작업 | 가상 공장을 잠깐 멈추고 LOT을 직접 찍어 봅니다. 넣은 LOT이 지금 어느 공정인지, 다음에 무엇을 찍을지, 막혔으면 왜 막혔고 어느 화면에서 푸는지 알려 줍니다. 시간이 되면 저절로 다시 돌고 넣은 LOT도 이어받습니다 |
 | AI 조회 (Ollama) | 자연어로 데이터 조회 · 문서 검색 (내 PC 전용) |
 
-![공정 작업 · 바코드 스캔](screens/work.png)
+![공정 작업 입력 · 바코드 스캔](screens/work.png)
 
-![재고 · ERP 대조 · 전송 실패 1건을 찾아낸 화면](screens/stock.png)
+![재고 · ERP 대조 관리 · MES와 ERP 수량 비교](screens/stock.png)
 
 ![재고 · 재공 현황](screens/wip.png)
 
 ![시간대별 생산량](screens/hourly.png)
 
-![불량 셀 여러 개 한 번에 조회](screens/trace_many.png)
+![LOT 역추적 조회 · 여러 개 한 번에](screens/trace_many.png)
 
 ![LOT 이력 조회](screens/lot.png)
 
-![불량 집계 · 개수로 보고, 누르면 셀까지](screens/history.png)
+![불량 집계 조회 · 개수로 보고, 누르면 셀까지](screens/history.png)
 
 ### 분석: 데이터로 찾은 것과 결정
 
@@ -131,4 +131,4 @@
 | 일별 실적 | 투입 · 출하 · 불량 · 파손 · 수율 추이 | - |
 | 습도 × 필름 불량 | 습도가 55% 이상인 날 필름 불량률이 더 높음 (가상 데이터) | 55%를 넘으면 제습기부터 확인 |
 
-![분석](screens/analysis.png)
+![품질 · 설비 분석 조회](screens/analysis.png)

@@ -60,13 +60,17 @@ L-261229-09-1 (LOT = 지그 1개 · 100셀)  +  2행 10열  →  L-261229-09-1-0
 
 ![관제 화면](docs/screens/dashboard_3d.png)
 
-**공정 작업**: 바코드 칸 하나로 시작과 종료를 합니다.
+**공정 작업 입력**: 바코드 칸 하나로 시작과 종료를 합니다.
 
-![공정 작업 화면](docs/screens/work.png)
+![공정 작업 입력 화면](docs/screens/work.png)
 
-**LOT 역추적**: QR 하나로 지그 자리와 REWORK LOT까지 찾습니다.
+**LOT 역추적 조회**: QR 하나로 지그 자리와 REWORK LOT까지 찾습니다.
 
-![LOT 역추적 화면](docs/screens/trace.png)
+![LOT 역추적 조회 화면](docs/screens/trace.png)
+
+**잡체인지 스케줄표**: 제품별 생산량이 바뀌는 날, 어느 설비를 몇 시에 바꿀지 생산계획에서 계산합니다.
+
+![잡체인지 스케줄표 화면](docs/screens/jobchange.png)
 
 ## 링크
 
@@ -74,8 +78,8 @@ L-261229-09-1 (LOT = 지그 1개 · 100셀)  +  2행 10열  →  L-261229-09-1-0
 |---|---|
 | 관제 화면 | https://display-mes.vercel.app |
 | 현장 화면 (보기 전용) | https://display-mes.streamlit.app |
-| 구성도 · 사용 매뉴얼 (PDF 9쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
-| 기능 설명 (안전 · 품질 · AMR · 생산계획 등) | [docs/features.md](docs/features.md) |
+| 구성도 · 사용 매뉴얼 (PDF 10쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
+| 기능 설명 (안전 · 품질 · AMR · 생산계획 · 잡체인지 등) | [docs/features.md](docs/features.md) |
 | 화면 안내 | [docs/screens-guide.md](docs/screens-guide.md) |
 | 데이터베이스와 DB 파일 목록 | [docs/database.md](docs/database.md) |
 | 실행 방법 · 폴더 구조 · 기술 스택 | [docs/setup.md](docs/setup.md) |
