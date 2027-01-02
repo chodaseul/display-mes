@@ -77,7 +77,7 @@ L-261229-09-1 (LOT = 지그 1개 · 100셀)  +  2행 10열  →  L-261229-09-1-0
 | 보기 | 주소 |
 |---|---|
 | 관제 화면 | https://display-mes.vercel.app |
-| 현장 화면 (보기 전용) | https://display-mes.streamlit.app |
+| 현장 화면 (보기 전용) | https://display-mes.streamlit.app (한동안 안 쓰면 잠듭니다. 가운데 버튼을 누르면 켜집니다) |
 | 구성도 · 사용 매뉴얼 (PDF 10쪽) | [docs/Display_MES_구성도_매뉴얼.pdf](docs/Display_MES_구성도_매뉴얼.pdf) |
 | 기능 설명 (안전 · 품질 · AMR · 생산계획 · 잡체인지 등) | [docs/features.md](docs/features.md) |
 | 화면 안내 | [docs/screens-guide.md](docs/screens-guide.md) |
